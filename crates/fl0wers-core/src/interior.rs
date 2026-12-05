@@ -1161,7 +1161,10 @@ mod tests {
         let it = floors(&outer, 0.0, 4.0, 4.0, &[door], "apartment", 3, 1, 8, None);
         assert!(it.furniture.tri_count() > 0);
         for p in &it.furniture.positions {
-            assert!(p[0] > -0.01 && p[0] < 12.01 && p[1] > -0.01 && p[1] < 9.01, "{p:?}");
+            assert!(
+                p[0] > -0.01 && p[0] < 12.01 && p[1] > -0.01 && p[1] < 9.01,
+                "{p:?}"
+            );
             assert!(((p[0] - 6.0).powi(2) + p[1].powi(2)).sqrt() > 0.9, "{p:?}");
         }
     }
