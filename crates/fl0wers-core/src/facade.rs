@@ -95,6 +95,8 @@ pub struct FacadeMeshes {
     pub frame: Mesh,
     pub slab: Mesh,
     pub door: Mesh,
+    /// Where the doors are: (x, y, outward normal x, y), for gameplay markers.
+    pub doors_at: Vec<[f64; 4]>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -684,6 +686,9 @@ pub fn build_facade(
                             ); // canopy
                         }
                         st.doors += 1;
+                        let ds = door_s(margin, bw, door_bay);
+                        out.doors_at
+                            .push([base[0] + u[0] * ds, base[1] + u[1] * ds, n[0], n[1]]);
                         taken = door_bay;
                     }
                     Ground::Portal if bw >= 2.2 => {
@@ -723,7 +728,15 @@ pub fn build_facade(
                             );
                         }
                         st.doors += 1;
+                        out.doors_at
+                            .push([base[0] + u[0] * ds, base[1] + u[1] * ds, n[0], n[1]]);
                         taken = door_bay;
+                    }
+                    Ground::Shopfront => {
+                        // the shop windows are drawn with the storeys; mark the way in
+                        let ds = door_s(margin, bw, door_bay);
+                        out.doors_at
+                            .push([base[0] + u[0] * ds, base[1] + u[1] * ds, n[0], n[1]]);
                     }
                     Ground::Loading => {
                         // roller doors in every other bay
@@ -744,6 +757,13 @@ pub fn build_facade(
                                     0.08,
                                 );
                                 st.doors += 1;
+                                let ds = door_s(margin, bw, k);
+                                out.doors_at.push([
+                                    base[0] + u[0] * ds,
+                                    base[1] + u[1] * ds,
+                                    n[0],
+                                    n[1],
+                                ]);
                             }
                         }
                     }

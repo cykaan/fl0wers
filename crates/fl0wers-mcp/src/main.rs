@@ -202,6 +202,10 @@ impl Server {
                 .add_json(&text)
                 .map_err(|e| format!("{p}: {e}"))?;
         }
+        if a["gameplay"].as_bool() == Some(true) {
+            o.gameplay = true;
+            o.gameplay_markers = a["gameplay_markers"].as_bool().unwrap_or(true);
+        }
         if let Some(id) = a["style"].as_str() {
             o.style_all = Some(id.to_string());
         }
@@ -265,6 +269,32 @@ impl Server {
         std::fs::write(&glb_path, glb::write(&scene))
             .map_err(|e| format!("cannot write {}: {e}", glb_path.display()))?;
 
+        let mut gp_text = String::new();
+        if let Some(g) = scene.gameplay.as_ref() {
+            let p = out_dir.join(format!("{name}.gameplay.json"));
+            let v = g.to_json(stats.centre, stats.terrain_base.is_some());
+            std::fs::write(&p, serde_json::to_string(&v).unwrap_or_default())
+                .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
+            gp_text = format!(
+                "\nGameplay: {} spawn points, {} cover points, {} loot points ({}), {:.0}% of the open ground connected; grid {}x{} cells of {} m. Written to {}{}.",
+                g.spawns.len(),
+                g.cover.len(),
+                g.loot.len(),
+                {
+                    let mut k: BTreeMap<&str, usize> = BTreeMap::new();
+                    for l in &g.loot {
+                        *k.entry(l.kind.as_str()).or_default() += 1;
+                    }
+                    k.iter().map(|(a, b)| format!("{a} {b}")).collect::<Vec<_>>().join(", ")
+                },
+                g.connected * 100.0,
+                g.nx,
+                g.ny,
+                g.cell,
+                p.display(),
+                if o.gameplay_markers { " (shown as posts: green spawns, yellow cover, blue loot)" } else { "" }
+            );
+        }
         let view = parse_view(a["view"].as_str().unwrap_or("iso"))?;
         let size = size_of(a)?;
         let png = render::to_png(&render::render_focus(&scene, view, size, None), size);
@@ -273,7 +303,7 @@ impl Server {
             .map_err(|e| format!("cannot write {}: {e}", png_path.display()))?;
 
         let text = format!(
-            "Built level '{name}' in {ms:.1} ms from {source}.\n{}\nFiles: {} (glTF binary, Y-up metres), {}\nAttribution (required, keep with the level): {}",
+            "Built level '{name}' in {ms:.1} ms from {source}.\n{}{gp_text}\nFiles: {} (glTF binary, Y-up metres), {}\nAttribution (required, keep with the level): {}",
             report(&stats),
             glb_path.display(),
             png_path.display(),
@@ -589,6 +619,8 @@ fn tools() -> Value {
                     "terrain": {"type": "string", "enum": ["auto", "flat"], "description": "'auto': real ground from Copernicus GLO-30 (30 m), downloaded and cached in out_dir/dem (a tile is ~25 MB). Default flat."},
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
+                    "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
+                    "gameplay_markers": {"type": "boolean", "description": "Show the gameplay points as coloured posts in the level (default true when gameplay is on)."},
                     "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},
                     "style_file_path": {"type": "string", "description": "JSON file {\"<way id>\": \"<style id>\"}, e.g. styles read from street photos (tools/style-eval/photo_style.py)."},
                     "style_for": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Style per building: {\"<OSM way id>\": \"<style id>\"}. Wins over style."},
@@ -754,6 +786,22 @@ mod tests {
             .unwrap();
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("test_house 1"), "{text}");
+        let r = s
+            .handle(&call(
+                "build_level",
+                json!({"name": "gp", "osm_path": osm, "out_dir": dir, "size": 128, "gameplay": true}),
+            ))
+            .unwrap();
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("Gameplay:") && text.contains("spawn points"),
+            "{text}"
+        );
+        let g: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("gp.gameplay.json")).unwrap())
+                .unwrap();
+        assert!(!g["spawns"].as_array().unwrap().is_empty());
+        assert!(!g["cover"].as_array().unwrap().is_empty());
         let r = s
             .handle(&call(
                 "build_level",

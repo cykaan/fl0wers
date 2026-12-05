@@ -28,6 +28,8 @@ OPTIONS:
       --style-for <way>=<id> draw one building (OSM way id) in this style (repeatable)
       --style-file <file>    styles per building from a JSON file of way id -> style id
                              (e.g. from street photos: tools/style-eval/photo_style.py)
+      --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
+      --gameplay-markers     also show those points as coloured posts in the level and preview
       --list-styles          list the available styles (built-in and --style-pack) and exit
       --heights <file.json>  building heights from another dataset where the map has none
                              (see tools/heights/README.md)
@@ -77,6 +79,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut opts = BuildOptions::default();
     let mut styles_report: Option<&String> = None;
     let mut list_styles = false;
+    let mut gameplay_out: Option<&String> = None;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--out" => out = Some(need(&mut it, a)?),
@@ -144,6 +147,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.style_for.insert(w, id.trim().to_string());
             }
             "--list-styles" => list_styles = true,
+            "--gameplay" => {
+                gameplay_out = Some(need(&mut it, a)?);
+                opts.gameplay = true;
+            }
+            "--gameplay-markers" => {
+                opts.gameplay = true;
+                opts.gameplay_markers = true;
+            }
             "--style-file" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -216,6 +227,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
     if let Some(path) = out {
         std::fs::write(path, glb::write(&scene))
             .map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    if let (Some(path), Some(g)) = (gameplay_out, scene.gameplay.as_ref()) {
+        let text = serde_json::to_string(&g.to_json(st.centre, st.terrain_base.is_some()))
+            .unwrap_or_default();
+        std::fs::write(path, text).map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     if let Some(path) = styles_report {
         let rows: Vec<serde_json::Value> = st

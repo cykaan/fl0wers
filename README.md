@@ -92,9 +92,13 @@ Early (v0.8). This is the first working slice:
 - [x] World styles (chosen from tags such as `building:architecture`, or set by an agent): church (also picked for Christian places of worship), European city block, Soviet panel block, Mediterranean house, timber-frame house. Styles may set their own storey height and assumed storeys.
 - [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included, and can define, preview and apply their own building styles
 
+- [x] Gameplay layer (`--gameplay file.json`, MCP `gameplay: true`): a walkability grid (2 m cells: building, open ground, road, too steep; plus heights on real terrain), cover points every 4 m along walls (corners marked), loot points at doors by kind of building (shop, home, workshop, office, public, landmark), and spawn points spread over the open ground. `--gameplay-markers` shows them as coloured posts.
+
+![Gameplay markers in Malatya: yellow cover, blue loot at a door, green spawn](docs/gameplay_malatya.png)
+
 Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
-gameplay markers (cover, spawn, loot), `.osm.pbf` input and an Unreal level manifest.
+indoor layouts, `.osm.pbf` input and an Unreal level manifest.
 
 ## Numbers (release build, one laptop-class CPU core)
 

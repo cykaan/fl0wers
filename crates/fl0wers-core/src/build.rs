@@ -49,6 +49,8 @@ pub struct Part {
 #[derive(Debug, Default)]
 pub struct Scene {
     pub parts: Vec<Part>,
+    /// Walkability, cover, loot and spawn points (when `BuildOptions::gameplay`).
+    pub gameplay: Option<crate::gameplay::Gameplay>,
     /// Data attribution written into exported files.
     pub attribution: String,
 }
@@ -96,6 +98,10 @@ pub struct BuildOptions {
     /// Styles set by the caller: per OSM way id, and one for every building that is not a
     /// place of worship (per-way wins). Ids must be in `styles`.
     pub style_for: BTreeMap<i64, String>,
+    /// Compute the gameplay layer (walkable grid, cover, loot, spawns) and, with
+    /// `gameplay_markers`, show it as small coloured posts in the scene.
+    pub gameplay: bool,
+    pub gameplay_markers: bool,
     pub style_all: Option<String>,
     /// Building heights from another dataset, used where the map has none.
     pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
@@ -116,6 +122,8 @@ impl Default for BuildOptions {
             styles: Default::default(),
             heights: None,
             style_for: BTreeMap::new(),
+            gameplay: false,
+            gameplay_markers: false,
             style_all: None,
             terrain: None,
         }
@@ -148,6 +156,8 @@ pub struct Stats {
     pub styles: BTreeMap<String, usize>,
     /// Small domes placed on flat roofs by a style (medreses, hans).
     pub roof_domes: usize,
+    /// Gameplay layer: spawns, cover points, loot points.
+    pub gameplay: [usize; 3],
     /// Workshop halls given a sawtooth roof.
     pub sawtooth_roofs: usize,
     /// Buildings drawn plain because the map said too little.
@@ -767,6 +777,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         (a.len(), a.get(a.len() / 2).copied().unwrap_or(0.0))
     };
 
+    let mut g_buildings: Vec<crate::gameplay::GBuilding> = Vec::new();
+    let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
+    let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
+
     // 3. Build each candidate.
     let mut bins = Bins::default();
     for (i, c) in cands.iter().enumerate() {
@@ -1017,6 +1031,17 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             .map(|p| gz(p[0], p[1]))
             .fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(z), b.max(z)));
         let lift = if z_lo.is_finite() { z_lo as f32 } else { 0.0 };
+        if opts.gameplay && min_z < 0.5 {
+            g_buildings.push(crate::gameplay::GBuilding {
+                way: c.way,
+                ring: c.outer.clone(),
+                ground_z: lift as f64,
+                style: choice
+                    .as_ref()
+                    .map(|ch| ch.style.clone())
+                    .unwrap_or_default(),
+            });
+        }
         if !c.is_part && z_hi - z_lo > 0.5 {
             st.buildings_on_slope += 1;
         }
@@ -1179,6 +1204,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 };
                 let mut fm = FacadeMeshes::default();
                 let fs = facade::build_facade(&inp, &blocked, &mut fm);
+                if opts.gameplay {
+                    let style = ch.style.clone();
+                    for d in &fm.doors_at {
+                        g_doors.push((c.way, style.clone(), [d[0], d[1], d[2], d[3], lift as f64]));
+                    }
+                }
                 fm.walls.lift(lift);
                 bins.get(wall_m).append(&fm.walls);
                 for (dst, mut src) in [
@@ -1224,6 +1255,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     / 1000.0;
                 // on terrain the ground grid is coarser than the road, so float roads a bit higher
                 let lift = if base.is_some() { 0.25 } else { 0.03 };
+                if opts.gameplay {
+                    g_roads.push((line.clone(), width));
+                }
                 let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
                 r.drape(gz);
                 roads.append(&r);
@@ -1310,6 +1344,40 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 mesh: g,
             },
         );
+        if opts.gameplay {
+            let gp = crate::gameplay::compute(glo, ghi, &g_buildings, &g_doors, &g_roads, &gz, 8);
+            st.gameplay = [gp.spawns.len(), gp.cover.len(), gp.loot.len()];
+            if opts.gameplay_markers {
+                for (name, col, list, h) in [
+                    ("gameplay_spawns", [0.15f32, 0.75, 0.25], &gp.spawns, 3.0),
+                    ("gameplay_cover", [0.95, 0.8, 0.1], &gp.cover, 1.2),
+                    ("gameplay_loot", [0.2, 0.45, 0.95], &gp.loot, 1.6),
+                ] {
+                    let mut m = Mesh::default();
+                    for k in list.iter() {
+                        let w = if h > 2.0 { 0.8 } else { 0.25 };
+                        let ring = [
+                            [k.x - w, k.y - w],
+                            [k.x + w, k.y - w],
+                            [k.x + w, k.y + w],
+                            [k.x - w, k.y + w],
+                        ];
+                        if let Some(mut post) = mesh::extrude(&ring, 0.0, h) {
+                            post.lift(k.z as f32);
+                            m.append(&post);
+                        }
+                    }
+                    if !m.indices.is_empty() {
+                        scene.parts.push(Part {
+                            name: name.into(),
+                            material: mat(name, col, 0.6),
+                            mesh: m,
+                        });
+                    }
+                }
+            }
+            scene.gameplay = Some(gp);
+        }
     }
     scene.attribution = "Map data (c) OpenStreetMap contributors, ODbL".to_string();
     if let (Some(t), Some(_)) = (opts.terrain.as_ref(), base) {
