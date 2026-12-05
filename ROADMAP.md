@@ -1,0 +1,44 @@
+# Fl0wers roadmap: draw every kind of building in its own style
+
+Today every building without a clear type is drawn with one "modern apartment" rule set,
+so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m area,
+290 of 307 buildings are tagged only `building=yes`; 4 have `start_date` and none has
+`building:architecture`. The style must usually be inferred, not read.
+
+## Principles
+
+- Decide first, draw second: every building gets a type + style, a confidence and the reason.
+- Evidence order: street photos > explicit tags (`building:architecture`, `building=*`,
+  `historic`, `heritage`, `start_date`, `building:material`, `roof:material`) > context
+  (country/region, historic district, neighbours) > form (footprint, storeys, courtyard,
+  domes) > the region's most common type.
+- Unsure means plain: a wrong detail (balconies on a mosque) looks worse than a missing one.
+- Styles are data, not code: a new style is one file, which an AI agent can write too.
+
+## Architecture
+
+1. Style detection (new): type, style, confidence, reason per building.
+2. Style packs (files): storey height, window shape and spacing, balcony rule, roof, eaves,
+   materials, palette.
+3. Facade grammar: building → storeys → bays → elements; ground floor, middle, attic.
+4. Element library: rectangular / round / pointed-arch windows, oriel (cumba), eaves,
+   arcade, cornice, shutters, curtain wall, sawtooth roof.
+
+## Phases (each closes only when its gate is measured)
+
+| Phase | Scope | Gate |
+| --- | --- | --- |
+| 1. Style foundation | detection layer, style file format, current apartment + mosque rules as files, "unsure = plain", style + reason in the report | Malatya and Sultanahmet same or better; zero balconies on mosques and historic buildings |
+| 2. Turkey's historic fabric | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
+| 3. Turkey's modern range | gecekondu, mass housing, early Republic public buildings, industrial, malls, office towers; L/U hipped roofs, sawtooth, mansard | 80% on 5 test areas; 1 km² still builds in under 1 s |
+| 4. World styles + agent-written styles | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
+| 5. Learning style from photos | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
+
+## Measures
+
+- Hand-labelled test set: at least 30 buildings per style.
+- Wrong-detail count (balconies on mosques, historic houses, industrial buildings): zero.
+- Photo vs. Fl0wers side-by-side sheet regenerated on every release.
+- The style layer may add at most 20% to build time.
+
+The Turkish working copy of this roadmap, with diagrams, is kept as a shared doc.

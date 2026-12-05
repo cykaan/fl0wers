@@ -127,6 +127,8 @@ Options: `--view iso|top`, `--size <px>`, `--focus <lat,lon,r>` (close-up previe
 - `crates/fl0wers-mcp`: the MCP server (`fl0wers-mcp`)
 - `tools/`: elevation grid cutter (`dem/`) and the street-photo facade pipeline (`mapillary-pilot/`)
 
+See [ROADMAP.md](ROADMAP.md) for how Fl0wers will draw every kind of building in its own style.
+
 ## Data licence note
 
 OpenStreetMap data is © OpenStreetMap contributors and licensed under the ODbL.
