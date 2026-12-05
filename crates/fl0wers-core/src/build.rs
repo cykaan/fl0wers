@@ -93,6 +93,10 @@ pub struct BuildOptions {
     pub evidence: Option<std::sync::Arc<Evidence>>,
     /// Building styles (built-in packs plus any added with `--style-pack`).
     pub styles: std::sync::Arc<style::StyleSet>,
+    /// Styles set by the caller: per OSM way id, and one for every building that is not a
+    /// place of worship (per-way wins). Ids must be in `styles`.
+    pub style_for: BTreeMap<i64, String>,
+    pub style_all: Option<String>,
     /// Building heights from another dataset, used where the map has none.
     pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
     /// Real ground heights. Without it the ground is flat at z = 0.
@@ -111,6 +115,8 @@ impl Default for BuildOptions {
             evidence: None,
             styles: Default::default(),
             heights: None,
+            style_for: BTreeMap::new(),
+            style_all: None,
             terrain: None,
         }
     }
@@ -837,6 +843,14 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 );
                 ch.style = "plain".into();
             }
+            // a style set by the caller (an agent or the user) wins
+            let set_one = opts.style_for.get(&c.way).filter(|_| c.way != 0);
+            let set_all = opts.style_all.as_ref().filter(|_| !worship);
+            if let Some(id) = set_one.or(set_all) {
+                if opts.styles.styles.contains_key(id) {
+                    ch = style::choice(id, 1.0, format!("set by the caller (was: {})", ch.style));
+                }
+            }
             ch
         });
         // a dataset height that contradicts a low-rise style is dropped (default height instead)
@@ -1040,6 +1054,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         let roof_m = mat(&format!("roofs_{}", colour_key(roof_c)), roof_c, 0.85);
         // Mosques mapped as a single outline: put a lead dome on the flat roof.
         if worship
+            && choice.as_ref().is_none_or(|ch| ch.style == "mosque")
             && !c.is_part
             && used == RoofShape::Flat
             && opts.guess_roofs

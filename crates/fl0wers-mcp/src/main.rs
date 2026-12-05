@@ -9,7 +9,7 @@
 mod osmfetch;
 
 use fl0wers_core::{
-    build, build_from_osm, facade, glb, render, terrain, BuildOptions, Scene, Stats,
+    build, build_from_osm, facade, glb, render, style, terrain, BuildOptions, Scene, Stats,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -27,6 +27,8 @@ struct Level {
 
 struct Server {
     levels: BTreeMap<String, Level>,
+    /// Built-in styles plus those defined in this session with define_style.
+    styles: Arc<style::StyleSet>,
 }
 
 fn main() {
@@ -43,6 +45,7 @@ fn main() {
     }
     let mut srv = Server {
         levels: BTreeMap::new(),
+        styles: Default::default(),
     };
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
@@ -105,6 +108,9 @@ impl Server {
                     "build_level" => self.build_level(&args),
                     "render_level" => self.render_level(&args),
                     "list_levels" => Ok(self.list_levels()),
+                    "list_styles" => Ok(self.list_styles()),
+                    "define_style" => self.define_style(&args),
+                    "preview_style" => self.preview_style(&args),
                     _ => return Some(error(id, -32602, &format!("unknown tool '{name}'"))),
                 };
                 match res {
@@ -163,7 +169,10 @@ impl Server {
         };
 
         // 2. options
-        let mut o = BuildOptions::default();
+        let mut o = BuildOptions {
+            styles: self.styles.clone(),
+            ..Default::default()
+        };
         if let Some(v) = a["default_levels"].as_u64() {
             o.default_levels = v.clamp(1, 60) as u32;
         }
@@ -191,6 +200,25 @@ impl Server {
             Arc::make_mut(&mut o.styles)
                 .add_json(&text)
                 .map_err(|e| format!("{p}: {e}"))?;
+        }
+        if let Some(id) = a["style"].as_str() {
+            o.style_all = Some(id.to_string());
+        }
+        if let Some(m) = a["style_for"].as_object() {
+            for (w, id) in m {
+                let w: i64 = w
+                    .parse()
+                    .map_err(|_| format!("style_for: '{w}' is not an OSM way id"))?;
+                let id = id.as_str().ok_or("style_for values must be style ids")?;
+                o.style_for.insert(w, id.to_string());
+            }
+        }
+        for id in o.style_all.iter().chain(o.style_for.values()) {
+            if !o.styles.styles.contains_key(id) {
+                return Err(format!(
+                    "unknown style '{id}' (see list_styles, or add it with define_style)"
+                ));
+            }
         }
         if let Some(p) = a["heights_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
@@ -277,6 +305,95 @@ impl Server {
         ]))
     }
 
+    fn list_styles(&self) -> Value {
+        let mut text = String::from("Building styles (id: name - what it draws):\n");
+        for s in self.styles.styles.values() {
+            text.push_str(&format!("\n{}: {}", s.id, s.name));
+            if !s.aliases.is_empty() {
+                text.push_str(&format!(" [aliases: {}]", s.aliases.join(", ")));
+            }
+            if !s.regions.is_empty() {
+                text.push_str(&format!(" [regions: {}]", s.regions.join(" ")));
+            }
+            text.push_str(&format!("\n  {}", s.about));
+        }
+        text.push_str("\n\nTo add a style, call define_style with a JSON object in this format:\n");
+        text.push_str(style::FORMAT_HELP);
+        text.push_str("\n\nExample (the built-in Ottoman house):\n");
+        text.push_str(
+            style::BUILTIN
+                .iter()
+                .find(|t| t.contains("\"ottoman_house\""))
+                .copied()
+                .unwrap_or(""),
+        );
+        json!([{"type": "text", "text": text}])
+    }
+
+    fn define_style(&mut self, a: &Value) -> Result<Value, String> {
+        let v = a
+            .get("style")
+            .ok_or("give the style as a JSON object (see list_styles)")?;
+        let text = serde_json::to_string(v).map_err(|e| e.to_string())?;
+        let mut set = (*self.styles).clone();
+        let ids = set.add_json(&text)?;
+        if let Some(p) = a["save_path"].as_str() {
+            let pretty = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
+            std::fs::write(p, pretty).map_err(|e| format!("cannot write {p}: {e}"))?;
+        }
+        self.styles = Arc::new(set);
+        let summary: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                let s = self.styles.get(id);
+                format!(
+                    "{id}: storey {} m, {} storeys by default, bays {:.1}-{:.1} m, {:?} windows, ground {:?}, balconies {:.0}%, roof {}{}",
+                    s.storey.map(|x| format!("{x:.1}")).unwrap_or("default".into()),
+                    s.default_storeys.map(|x| format!("{x:.0}")).unwrap_or("default".into()),
+                    s.bay_min, s.bay_max, s.shape, s.ground, s.balcony_chance * 100.0,
+                    s.roof.clone().unwrap_or("guessed".into()),
+                    if s.jetty.is_some() { ", projecting upper storeys" } else { "" }
+                )
+            })
+            .collect();
+        Ok(json!([{"type": "text", "text": format!(
+            "Defined {} (for this session{}). Look at it with preview_style, then use it in build_level with style (every building) or style_for (chosen buildings).\n{}",
+            ids.join(", "),
+            a["save_path"].as_str().map(|p| format!("; saved to {p}, reusable with style_pack_paths")).unwrap_or_default(),
+            summary.join("\n")
+        )}]))
+    }
+
+    fn preview_style(&mut self, a: &Value) -> Result<Value, String> {
+        let id = a["style"]
+            .as_str()
+            .ok_or("give style: a style id (see list_styles)")?;
+        if !self.styles.styles.contains_key(id) {
+            return Err(format!("unknown style '{id}' (see list_styles)"));
+        }
+        let o = BuildOptions {
+            styles: self.styles.clone(),
+            style_all: Some(id.to_string()),
+            ..Default::default()
+        };
+        let (scene, st) =
+            build_from_osm(&sample_street(a["storeys"].as_u64()), &o).map_err(|e| e.to_string())?;
+        let view = parse_view(a["view"].as_str().unwrap_or("iso:200"))?;
+        let size = size_of(a)?;
+        let png = render::to_png(
+            &render::render_focus(&scene, view, size, Some(([0.0, 14.0], 46.0))),
+            size,
+        );
+        Ok(json!([
+            {"type": "text", "text": format!(
+                "Style '{id}' on a sample street of four buildings (a small house, a row house, a long block, an L-shaped corner block){}: {} windows, {} doors, {} balconies, {} shop windows.",
+                a["storeys"].as_u64().map(|n| format!(", {n} storeys")).unwrap_or_default(),
+                st.windows, st.doors, st.balconies, st.shop_windows
+            )},
+            {"type": "image", "data": base64(&png), "mimeType": "image/png"}
+        ]))
+    }
+
     fn list_levels(&self) -> Value {
         let text = if self.levels.is_empty() {
             "No levels built yet. Call build_level first.".to_string()
@@ -297,6 +414,59 @@ impl Server {
         };
         json!([{"type": "text", "text": text}])
     }
+}
+
+/// A small made-up street to show a style on: four buildings of different sizes along a road.
+fn sample_street(storeys: Option<u64>) -> String {
+    let (lat0, lon0) = (45.0_f64, 10.0_f64);
+    let k = 111_195.0_f64;
+    let kx = k * lat0.to_radians().cos();
+    let mut nodes = String::new();
+    let mut ways = String::new();
+    let mut nid = 1;
+    let lv = storeys
+        .map(|n| format!("<tag k=\"building:levels\" v=\"{}\"/>", n.clamp(1, 40)))
+        .unwrap_or_default();
+    let shapes: [&[(f64, f64)]; 4] = [
+        &[(0.0, 0.0), (9.0, 0.0), (9.0, 10.0), (0.0, 10.0)],
+        &[(13.0, 0.0), (21.0, 0.0), (21.0, 12.0), (13.0, 12.0)],
+        &[(25.0, 0.0), (55.0, 0.0), (55.0, 13.0), (25.0, 13.0)],
+        &[
+            (59.0, 0.0),
+            (81.0, 0.0),
+            (81.0, 24.0),
+            (69.0, 24.0),
+            (69.0, 12.0),
+            (59.0, 12.0),
+        ],
+    ];
+    for (w, sh) in shapes.iter().enumerate() {
+        let first = nid;
+        let mut refs = String::new();
+        for (x, y) in sh.iter() {
+            let (la, lo) = (lat0 + (y + 6.0) / k, lon0 + (x - 40.0) / kx);
+            nodes.push_str(&format!(
+                "<node id=\"{nid}\" lat=\"{la:.8}\" lon=\"{lo:.8}\"/>"
+            ));
+            refs.push_str(&format!("<nd ref=\"{nid}\"/>"));
+            nid += 1;
+        }
+        refs.push_str(&format!("<nd ref=\"{first}\"/>"));
+        ways.push_str(&format!(
+            "<way id=\"{}\">{refs}<tag k=\"building\" v=\"yes\"/>{lv}</way>",
+            w + 1
+        ));
+    }
+    let (a, b) = (nid, nid + 1);
+    nodes.push_str(&format!(
+        "<node id=\"{a}\" lat=\"{lat0:.8}\" lon=\"{:.8}\"/><node id=\"{b}\" lat=\"{lat0:.8}\" lon=\"{:.8}\"/>",
+        lon0 - 50.0 / kx,
+        lon0 + 50.0 / kx
+    ));
+    ways.push_str(&format!(
+        "<way id=\"9\"><nd ref=\"{a}\"/><nd ref=\"{b}\"/><tag k=\"highway\" v=\"residential\"/></way>"
+    ));
+    format!("<?xml version=\"1.0\"?><osm version=\"0.6\">{nodes}{ways}</osm>")
 }
 
 fn parse_view(v: &str) -> Result<render::View, String> {
@@ -400,6 +570,8 @@ fn tools() -> Value {
                     "heights_path": {"type": "string", "description": "Building heights from another dataset ({\"source\", \"buildings\": {way id: metres}}; see tools/heights/ms_heights.py), used where the map has none."},
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
+                    "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},
+                    "style_for": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Style per building: {\"<OSM way id>\": \"<style id>\"}. Wins over style."},
                     "view": view.clone(),
                     "size": size.clone()
                 }
@@ -417,6 +589,42 @@ fn tools() -> Value {
                     "size": size,
                     "focus": {"type": "object", "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}, "radius_m": {"type": "number", "description": "Default 40."}}, "required": ["lat", "lon"]}
                 }
+            },
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "list_styles",
+            "title": "List building styles",
+            "description": "List the building styles Fl0wers can draw (Ottoman house, mosque, apartment block, workshop hall, TOKİ block, European city block, Soviet panel block, church, ...) with what each looks like, plus the JSON format for writing a new one and an example.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "define_style",
+            "title": "Define a building style",
+            "description": "Add or replace a building style for this session from a JSON description (format: see list_styles): window shape and spacing, storey height, ground floor, balconies, projecting upper storeys, roof, wall colours. Check it with preview_style, then use it in build_level via style or style_for. Give save_path to keep it as a file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "style": {"type": "object", "description": "The style pack: an object with at least \"id\" (see list_styles for every field)."},
+                    "save_path": {"type": "string", "description": "Also write it to this .json file (reusable with style_pack_paths)."}
+                },
+                "required": ["style"]
+            }
+        },
+        {
+            "name": "preview_style",
+            "title": "Preview a building style",
+            "description": "Draw a style on a small made-up street (four buildings of different sizes) and return the picture, to check a style before using it on a real place.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "style": {"type": "string", "description": "Style id."},
+                    "storeys": {"type": "integer", "minimum": 1, "maximum": 40, "description": "Storeys to draw (default: the style's default)."},
+                    "view": {"type": "string", "description": "Camera (default 'iso:200')."},
+                    "size": {"type": "integer", "minimum": 128, "maximum": 2048}
+                },
+                "required": ["style"]
             },
             "annotations": {"readOnlyHint": true}
         },
@@ -447,6 +655,7 @@ mod tests {
     fn handshake_and_tool_list() {
         let mut s = Server {
             levels: BTreeMap::new(),
+            styles: Default::default(),
         };
         let r = s.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
@@ -462,7 +671,77 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, ["build_level", "render_level", "list_levels"]);
+        assert_eq!(
+            names,
+            [
+                "build_level",
+                "render_level",
+                "list_styles",
+                "define_style",
+                "preview_style",
+                "list_levels"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_agent_defines_previews_and_applies_a_style() {
+        let mut s = Server {
+            levels: BTreeMap::new(),
+            styles: Default::default(),
+        };
+        let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let r = s.handle(&call("list_styles", json!({}))).unwrap();
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("ottoman_house") && text.contains("default_storeys"));
+        let st = json!({"id": "test_house", "storey_height": 3.2, "default_storeys": 2,
+            "windows": {"paired": true}, "jetty": {"depth": 0.5}, "roof": {"shape": "hipped", "eaves": 0.8}});
+        let r = s
+            .handle(&call("define_style", json!({"style": st})))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        let r = s
+            .handle(&call(
+                "preview_style",
+                json!({"style": "test_house", "size": 128}),
+            ))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        assert_eq!(r["result"]["content"][1]["type"], "image");
+        // a bad style is refused and leaves the set as it was
+        let r = s
+            .handle(&call(
+                "define_style",
+                json!({"style": {"id": "x", "bays": {"min": 0.1}}}),
+            ))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], true);
+        assert!(!s.styles.styles.contains_key("x"));
+        let r = s
+            .handle(&call("preview_style", json!({"style": "nope"})))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], true);
+        // used in a build, per building
+        let dir = std::env::temp_dir().join(format!("fl0wers-mcp-style-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let osm = dir.join("in.osm");
+        std::fs::write(&osm, sample_street(None)).unwrap();
+        let r = s
+            .handle(&call(
+                "build_level",
+                json!({"name": "st", "osm_path": osm, "out_dir": dir, "size": 128, "style_for": {"2": "test_house"}}),
+            ))
+            .unwrap();
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("test_house 1"), "{text}");
+        let r = s
+            .handle(&call(
+                "build_level",
+                json!({"name": "st", "osm_path": osm, "out_dir": dir, "style": "nope"}),
+            ))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -482,6 +761,7 @@ mod tests {
         .unwrap();
         let mut s = Server {
             levels: BTreeMap::new(),
+            styles: Default::default(),
         };
         let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": args}});
         let r = s

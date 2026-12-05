@@ -1,0 +1,52 @@
+{
+  "about": "Ottoman timber-frame house of Safranbolu: a closed stone ground floor with small windows, two upper storeys of white plaster with many tall windows in pairs, the upper storeys projecting over the street on every open side, a wide-eaved hipped tile roof.",
+  "aliases": [
+    "safranbolu",
+    "konak"
+  ],
+  "balconies": {
+    "chance": 0
+  },
+  "bays": {
+    "margin": 0.6,
+    "max": 1.8,
+    "min": 1.4
+  },
+  "default_storeys": 3,
+  "ground": "entrance",
+  "ground_windows": {
+    "head": 2.0,
+    "sill": 1.4,
+    "width": 0.4
+  },
+  "id": "safranbolu_house",
+  "jetty": {
+    "depth": 0.6,
+    "from_storey": 1,
+    "walls": "all_open"
+  },
+  "name": "Safranbolu house",
+  "palette": [
+    "#f4efe4",
+    "#f1ebdd",
+    "#efe8d8"
+  ],
+  "regions": [
+    "TR"
+  ],
+  "roof": {
+    "eaves": 1.0,
+    "shape": "hipped"
+  },
+  "storey_height": 3.0,
+  "windows": {
+    "head": 2.3,
+    "max_width": 0.8,
+    "min_width": 0.5,
+    "paired": true,
+    "shape": "rect",
+    "sill": 0.7,
+    "sills": true,
+    "width": 0.6
+  }
+}

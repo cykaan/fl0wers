@@ -31,7 +31,7 @@ so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m
 | 1. Style foundation (done in 0.6) | detection layer, style file format, current apartment + mosque rules as files, "unsure = plain", style + reason in the report | Malatya and Sultanahmet same or better; zero balconies on mosques and historic buildings |
 | 2. Turkey's historic fabric (closed at 62%: drawing done in 0.7, gate not met, accepted) | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
 | 3. Turkey's modern range | gecekondu, mass housing, early Republic public buildings, industrial, malls, office towers; L/U hipped roofs, sawtooth, mansard | 80% on 5 test areas; 1 km² still builds in under 1 s |
-| 4. World styles + agent-written styles | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
+| 4. World styles + agent-written styles (done in 0.8) | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
 | 5. Learning style from photos | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
 
 ## Phase 1 result
@@ -95,6 +95,29 @@ area still builds in under 0.1 s. Mansard roofs and offices in shopping streets 
 ![TOKİ](docs/phase3_toki.png)
 
 ![OSTİM](docs/phase3_ostim.png)
+
+## Phase 4 result (0.8)
+
+World styles as files: church (also chosen for Christian places of worship instead of the mosque
+style), European city block, Soviet panel block, Mediterranean house, timber-frame house. They
+are picked from `building:architecture` (and aliases) or set by the caller; picking them from
+the country alone is left for later, since one country holds many styles.
+
+Agents can now write styles: `list_styles` (styles + the file format + an example),
+`define_style` (checked, refused with a clear message if wrong), `preview_style` (a made-up
+street of four buildings), and `build_level` with `style` / `style_for`. CLI: `--style`,
+`--style-for`, `--list-styles`.
+
+Gate met: driving the MCP server as an agent would, a "Safranbolu house" was written from a
+two-sentence description (closed stone ground floor with small windows, two white upper storeys
+with paired tall windows projecting on every open side, wide-eaved hipped roof), previewed, and
+applied to Safranbolu's old town (16 houses; mosques keep their own style):
+`tools/style-examples/safranbolu_house.json`.
+
+![Safranbolu](docs/phase4_safranbolu.png)
+
+Known limit: hipped and gabled roofs are drawn only on simple (convex) outlines; L-shaped
+buildings fall back to a flat roof.
 
 ## Measures
 

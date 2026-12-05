@@ -1,0 +1,15 @@
+{
+  "id": "mediterranean_house",
+  "name": "Mediterranean whitewashed house",
+  "aliases": ["cycladic", "greek_island", "whitewashed", "andalusian"],
+  "about": "One to three low storeys of whitewashed masonry: small, deep windows, a door on the street, a flat roof. No balconies.",
+  "storey_height": 2.9,
+  "default_storeys": 2,
+  "bays": {"min": 2.8, "max": 4.0, "margin": 0.8},
+  "windows": {"shape": "rect", "width": 0.3, "min_width": 0.6, "max_width": 0.9, "sill": 1.0, "head": 2.1, "sills": false},
+  "ground": "entrance",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "flat"},
+  "palette": ["#f4f2ec", "#f0ede4", "#f7f5f0", "#ebe6da"],
+  "regions": ["GR", "CY", "ES", "PT", "MA", "TN", "IT", "MT"]
+}

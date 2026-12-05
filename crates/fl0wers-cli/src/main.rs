@@ -24,6 +24,9 @@ OPTIONS:
       --facade-evidence <file.json>  windows observed in street photos (replaces the rules on those walls)
       --style-pack <file.json>  add or replace building styles (repeatable; see styles/*.json)
       --styles-report <file.json>  write each building's style, confidence and reason
+      --style <id>           draw every building (except places of worship) in this style
+      --style-for <way>=<id> draw one building (OSM way id) in this style (repeatable)
+      --list-styles          list the available styles (built-in and --style-pack) and exit
       --heights <file.json>  building heights from another dataset where the map has none
                              (see tools/heights/README.md)
       --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
@@ -71,6 +74,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut focus: Option<(f64, f64, f64)> = None;
     let mut opts = BuildOptions::default();
     let mut styles_report: Option<&String> = None;
+    let mut list_styles = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--out" => out = Some(need(&mut it, a)?),
@@ -125,6 +129,19 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .map_err(|e| format!("{path}: {e}"))?;
             }
             "--styles-report" => styles_report = Some(need(&mut it, a)?),
+            "--style" => opts.style_all = Some(need(&mut it, a)?.to_string()),
+            "--style-for" => {
+                let v = need(&mut it, a)?;
+                let (w, id) = v
+                    .split_once('=')
+                    .ok_or_else(|| format!("--style-for wants <way id>=<style id>, got '{v}'"))?;
+                let w: i64 = w
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("--style-for: '{w}' is not a way id"))?;
+                opts.style_for.insert(w, id.trim().to_string());
+            }
+            "--list-styles" => list_styles = true,
             "--heights" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -152,6 +169,17 @@ fn run(args: Vec<String>) -> Result<(), String> {
             s if s.starts_with('-') => return Err(format!("unknown option '{s}'")),
             _ if input.is_none() => input = Some(a),
             s => return Err(format!("unexpected argument '{s}'")),
+        }
+    }
+    if list_styles {
+        for s in opts.styles.styles.values() {
+            println!("{:20} {}\n{:20} {}", s.id, s.name, "", s.about);
+        }
+        return Ok(());
+    }
+    for id in opts.style_all.iter().chain(opts.style_for.values()) {
+        if !opts.styles.styles.contains_key(id) {
+            return Err(format!("unknown style '{id}' (see --list-styles)"));
         }
     }
     let input = input.ok_or("missing <input.osm>")?;

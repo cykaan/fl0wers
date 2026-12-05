@@ -38,6 +38,16 @@ Tools:
 | `build_level` | `lat`, `lon`, `radius_m` (or `osm_path`), options (storeys, facade detail, terrain, photo evidence). Returns the report and the preview image. |
 | `render_level` | Looks at a built level again: `view` (`iso`, `top`, `iso:<bearing>`), `focus` on a point, `size`. No rebuild. |
 | `list_levels` | Levels built in this session and their files. |
+| `list_styles` | The building styles Fl0wers can draw, what each looks like, and the JSON format for a new one. |
+| `define_style` | Adds a style for the session from a JSON description (optionally saved as a file). |
+| `preview_style` | Draws a style on a small made-up street and returns the picture. |
+
+`build_level` takes `style` (every building in one style) or `style_for` (`{"<way id>": "<style>"}`).
+An agent can describe a style it has never seen, check it and use it, all in one conversation:
+[`tools/style-examples/safranbolu_house.json`](tools/style-examples/safranbolu_house.json) was
+written that way from a two-sentence description.
+
+![A Safranbolu house style written by an agent, on the preview street](docs/phase4_safranbolu_preview.png)
 
 Claude Desktop (`claude_desktop_config.json`), with the binary from the
 [releases page](https://github.com/cykaan/fl0wers/releases) or `cargo build --release`:
@@ -55,7 +65,7 @@ Levels are written to `./fl0wers-out` (or `out_dir`). The binary is about 2.8 MB
 
 ## Status
 
-Early (v0.7). This is the first working slice:
+Early (v0.8). This is the first working slice:
 
 - [x] OSM XML (`.osm`) reader
 - [x] Local metre projection around the data's centre
@@ -78,7 +88,9 @@ Early (v0.7). This is the first working slice:
 - [x] Places of worship (also when drawn by `building:part`s inside a mosque outline): pointed-arch windows and a portal, no balconies or shop fronts
 - [x] Building styles as data: each building gets a style (`apartment`, `house`, `shop_apartment`, `generic`, `mosque`, `plain`) with a confidence and a reason; when the map says too little it is drawn `plain` (no balconies or shop fronts that could be wrong). Styles are JSON packs (`crates/fl0wers-core/styles/`); add your own with `--style-pack`, see every decision with `--styles-report`. Windows can be rectangular, round-arched or pointed-arched.
 - [x] Turkish historic fabric: `ottoman_house` (upper storeys projecting over the street, rows of tall narrow windows, small ground-floor windows, hipped tile roof with wide eaves, painted walls) and `kulliye` (cut stone, round-arched windows, portal, rows of small domes on the roof, an arcade round the courtyard). Chosen from timber material, historic tags, Ottoman monument names (medrese, hamam, türbe, han…) and, in Turkey, from being in a historic quarter (landmarks within 200 m). Measured on a hand-labelled set: `tools/style-eval`.
-- [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included
+- [x] Modern Turkey: workshop halls (roller doors, sawtooth roofs), stores and malls, offices (ribbon windows), public buildings, gecekondu, TOKİ tower blocks. Buildings without a type take a style from the land-use area they stand in and the size of their neighbours. Measured with a hold-out test: `tools/style-eval`.
+- [x] World styles (chosen from tags such as `building:architecture`, or set by an agent): church (also picked for Christian places of worship), European city block, Soviet panel block, Mediterranean house, timber-frame house. Styles may set their own storey height and assumed storeys.
+- [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included, and can define, preview and apply their own building styles
 
 Planned next: real terrain downloaded automatically in `build_level`, a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
@@ -120,7 +132,7 @@ terrain: ground at the centre 975 m above sea level, 35.6 m relief across the le
 
 Options: `--view iso|top`, `--size <px>`, `--focus <lat,lon,r>` (close-up preview),
 `--default-levels <n>`, `--level-height <m>`, `--tree-height <m>`, `--no-roof-guess`,
-`--facade-detail <full|low>`, `--no-facades`, `--facade-evidence <file.json>`, `--terrain <file.asc>`, `--style-pack <file.json>`, `--styles-report <file.json>`, `--view iso:<bearing>`, `--json`. Run `fl0wers --help` for the full list.
+`--facade-detail <full|low>`, `--no-facades`, `--facade-evidence <file.json>`, `--terrain <file.asc>`, `--style-pack <file.json>`, `--styles-report <file.json>`, `--style <id>`, `--style-for <way>=<id>`, `--list-styles`, `--heights <file.json>`, `--view iso:<bearing>`, `--json`. Run `fl0wers --help` for the full list.
 
 ## Layout
 

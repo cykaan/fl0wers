@@ -297,7 +297,39 @@ pub struct StyleSet {
     pub styles: BTreeMap<String, Style>,
 }
 
-const BUILTIN: [&str; 14] = [
+/// How a style pack file is written (for people and agents writing new styles).
+pub const FORMAT_HELP: &str = r##"A style pack is a JSON object (or a list of them). Every field but "id" is optional.
+  id              unique name, letters/digits/_ (a pack with an existing id replaces that style)
+  name, about     human name and a one-paragraph description of what the style draws
+  aliases         other names; building:architecture=<alias> in the map picks this style
+  regions         ISO country codes where it belongs (informational)
+  storey_height   metres floor to floor (default: the build's, 3.0)
+  default_storeys storeys when the map gives no height
+  bays            {"min", "max", "margin"}: window spacing along a wall, metres (1.2-12)
+  windows         {"shape": "rect"|"round_arch"|"pointed_arch", "width": fraction of a bay,
+                   "min_width", "max_width" (m), "sill", "head" (m above each floor),
+                   "sills": bool, "paired": bool (two narrow panes per bay)}
+  ground_windows  {"sill", "head", "width"}: ground-floor windows when they differ
+  rows            [{"z0", "z1", "width", "min_width", "max_width", "min_wall"}]: fixed window
+                   rows instead of storeys (halls: mosques, churches, workshops)
+  ground          "entrance" | "shopfront" | "portal" | "windows" | "loading"
+  balconies       {"chance": 0-1 per wall, "min_storeys", "depth" (m)}
+  jetty           {"depth" (m), "from_storey", "walls": "main"|"all_open"}: upper storeys
+                   projecting over the street (cumba)
+  roof            {"shape": "flat"|"gabled"|"hipped"|"pyramidal"|"skillion"|"dome",
+                   "eaves" (m overhang)}
+  sawtooth        {"spacing", "height", "min_area"}: north-light teeth on large flat roofs
+  roof_domes      {"spacing", "radius"}: rows of small domes on a flat roof
+  courtyard       "arcade": arched openings round courtyards
+  palette         ["#rrggbb", ...]: wall colours, one picked per building"##;
+
+/// The built-in style packs as JSON text (examples for anyone writing a new one).
+pub const BUILTIN: [&str; 19] = [
+    include_str!("../styles/church.json"),
+    include_str!("../styles/european_block.json"),
+    include_str!("../styles/soviet_panel.json"),
+    include_str!("../styles/mediterranean_house.json"),
+    include_str!("../styles/timber_house.json"),
     include_str!("../styles/gecekondu.json"),
     include_str!("../styles/toki_block.json"),
     include_str!("../styles/industrial.json"),
@@ -475,7 +507,7 @@ pub struct Choice {
     pub reason: String,
 }
 
-fn choice(style: &str, confidence: f32, reason: impl Into<String>) -> Choice {
+pub fn choice(style: &str, confidence: f32, reason: impl Into<String>) -> Choice {
     Choice {
         style: style.into(),
         confidence,
@@ -493,6 +525,11 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         let what = get("religion")
             .map(|r| format!("place of worship (religion={r})"))
             .unwrap_or_else(|| "place of worship".into());
+        let christian =
+            get("religion") == Some("christian") || matches!(b, "church" | "cathedral" | "chapel");
+        if christian && set.styles.contains_key("church") {
+            return choice("church", 0.85, what);
+        }
         return choice("mosque", 0.85, what);
     }
     // 2. said outright in the map
@@ -772,7 +809,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 14);
+        assert_eq!(s.styles.len(), 19);
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
         assert_eq!(s.get("mosque").rows.len(), 2);

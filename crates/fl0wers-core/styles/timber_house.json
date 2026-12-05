@@ -1,0 +1,15 @@
+{
+  "id": "timber_house",
+  "name": "Timber-frame suburban house",
+  "aliases": ["american_house", "suburban_house", "clapboard", "colonial", "craftsman", "nordic_house"],
+  "about": "One or two storeys with painted wooden siding: double-hung windows in pairs, a door with a porch roof, a gabled roof with a wide overhang. No balconies.",
+  "storey_height": 2.9,
+  "default_storeys": 2,
+  "bays": {"min": 3.0, "max": 4.2, "margin": 1.0},
+  "windows": {"shape": "rect", "width": 0.35, "min_width": 0.7, "max_width": 1.0, "sill": 0.8, "head": 2.2, "sills": true, "paired": true},
+  "ground": "entrance",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "gabled", "eaves": 0.6},
+  "palette": ["#e9e4d8", "#c9d3d8", "#d8c9a8", "#b8c4b0", "#f0ece4", "#9fb0bf", "#c8a890"],
+  "regions": ["US", "CA", "NO", "SE", "FI", "NZ", "AU"]
+}

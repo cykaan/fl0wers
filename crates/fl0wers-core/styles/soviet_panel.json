@@ -1,0 +1,15 @@
+{
+  "id": "soviet_panel",
+  "name": "Soviet-era panel block",
+  "aliases": ["panel", "panelak", "plattenbau", "khrushchyovka", "brezhnevka", "prefab"],
+  "about": "Five to sixteen storeys of identical prefab panels: one window per panel on every storey, no sills, entrances along the long wall, enclosed loggias on some walls, a flat roof, grey or pale render.",
+  "storey_height": 2.8,
+  "default_storeys": 9,
+  "bays": {"min": 3.0, "max": 3.2, "margin": 0.3},
+  "windows": {"shape": "rect", "width": 0.45, "min_width": 1.2, "max_width": 1.5, "sill": 0.85, "head": 2.3, "sills": false},
+  "ground": "entrance",
+  "balconies": {"chance": 0.5, "min_storeys": 3, "depth": 1.0},
+  "roof": {"shape": "flat"},
+  "palette": ["#c8c8c4", "#d6d2c8", "#b9bdc0", "#e0dccf", "#c2c8c0"],
+  "regions": ["RU", "UA", "BY", "KZ", "PL", "CZ", "SK", "HU", "RO", "BG", "LT", "LV", "EE", "DE", "GE", "AM", "AZ"]
+}
