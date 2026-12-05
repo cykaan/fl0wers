@@ -29,7 +29,7 @@ so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m
 | Phase | Scope | Gate |
 | --- | --- | --- |
 | 1. Style foundation (done in 0.6) | detection layer, style file format, current apartment + mosque rules as files, "unsure = plain", style + reason in the report | Malatya and Sultanahmet same or better; zero balconies on mosques and historic buildings |
-| 2. Turkey's historic fabric (drawing done in 0.7; gate not met) | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
+| 2. Turkey's historic fabric (closed at 62%: drawing done in 0.7, gate not met, accepted) | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
 | 3. Turkey's modern range | gecekondu, mass housing, early Republic public buildings, industrial, malls, office towers; L/U hipped roofs, sawtooth, mansard | 80% on 5 test areas; 1 km² still builds in under 1 s |
 | 4. World styles + agent-written styles | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
 | 5. Learning style from photos | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
@@ -61,6 +61,18 @@ Turkey; 3D-GloBFP does, and separates the two styles in Odunpazarı but not in S
 (Ottoman houses estimated at 20–35 m), where it made things worse (harmful 1 → 8). Heights are
 now an input (`--heights`) that raises buildings but does not choose styles; the score stays
 62%. Details: `tools/heights/README.md`.
+
+## Phase 3 baseline (before any change)
+
+Five 1 km² test areas (OSM, Dec 2026), each built in under 0.25 s, so the speed gate holds today.
+
+| Area | Buildings | Map says | Fl0wers draws today |
+| --- | --- | --- | --- |
+| Altındağ, Ankara (gecekondu) | 884 | 819 `yes`, 19 with storeys | 409 plain, 392 Ottoman house (castle landmarks make it a "historic quarter") |
+| Kayaşehir, İstanbul (TOKİ) | 130 | 65 `apartments`, 70 with storeys | 65 apartment, 36 plain |
+| Bakanlıklar, Ankara (early Republic) | 356 | 208 `yes`, 42 `office`, 122 with storeys | 174 plain, 89 apartment, 54 generic, 26 Ottoman house |
+| OSTİM, Ankara (industrial) | 793 | 704 `industrial`, 1 with storeys | 622 generic, 108 shop + homes |
+| Levent, İstanbul (towers, malls) | 841 | 766 `yes`, 19 with storeys | 778 plain |
 
 ## Measures
 
