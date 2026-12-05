@@ -349,6 +349,62 @@ pub struct BuildingShape<'a> {
     pub across: bool,
     /// Downslope compass direction in degrees for skillion roofs.
     pub direction: Option<f64>,
+    /// Roof overhang beyond the walls in metres (hipped and pyramidal roofs).
+    pub eaves: f64,
+    /// How far out from the walls the roof plane meets the wall-top height (a jetty's
+    /// depth, so the projecting storeys stay under the roof); 0 = at the walls.
+    pub eaves_from: f64,
+}
+
+/// The ring moved outward by `d` (CCW ring: outside is right of each edge), mitred,
+/// with very sharp corners clamped.
+pub fn offset_ring(ring: &[P2], d: f64) -> Vec<P2> {
+    let n = ring.len();
+    (0..n)
+        .map(|i| {
+            let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+            let nrm = |p: P2, q: P2| {
+                let e = sub(q, p);
+                let l = len(e).max(1e-9);
+                [e[1] / l, -e[0] / l]
+            };
+            let (n1, n2) = (nrm(a, b), nrm(b, c));
+            let k = (1.0 + n1[0] * n2[0] + n1[1] * n2[1]).max(0.25);
+            [
+                b[0] + (n1[0] + n2[0]) * d / k,
+                b[1] + (n1[1] + n2[1]) * d / k,
+            ]
+        })
+        .collect()
+}
+
+/// Distance from a point to the nearest edge of a ring.
+pub fn dist_to_ring(ring: &[P2], p: P2) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            let e = sub(b, a);
+            let t = (((p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1])
+                / (e[0] * e[0] + e[1] * e[1]).max(1e-12))
+            .clamp(0.0, 1.0);
+            len(sub(p, [a[0] + e[0] * t, a[1] + e[1] * t]))
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+/// Underside of an overhang: a downward-facing band between the wall ring and the eaves ring.
+fn soffit(inner: &[P2], outer: &[P2], z: f64, m: &mut Mesh) {
+    let n = inner.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        m.quad(
+            p3(inner[i], z),
+            p3(outer[i], z),
+            p3(outer[j], z),
+            p3(inner[j], z),
+        );
+    }
 }
 
 /// Build walls and roof. Returns the roof shape actually used (falls back to flat
@@ -428,6 +484,21 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
                     flat_top(outer, s.holes, z, roof);
                 }
                 RoofShape::Gabled => gabled(orient_quad(outer, s.across), z, s.roof_h, roof, wall),
+                RoofShape::Hipped | RoofShape::Pyramidal if s.eaves > 0.01 => {
+                    // continue the roof planes down past the walls to the eaves line
+                    let (short, _) = short_long(outer);
+                    let pitch = s.roof_h / (short / 2.0).max(0.5);
+                    let from = s.eaves_from.clamp(0.0, s.eaves);
+                    let ring = offset_ring(outer, s.eaves);
+                    let ze = z - (s.eaves - from) * pitch;
+                    let rise = s.roof_h + s.eaves * pitch;
+                    if used == RoofShape::Hipped {
+                        hipped(orient_quad(&ring, s.across), ze, rise, roof);
+                    } else {
+                        profile_roof(&ring, centroid(outer), ze, rise, PYRAMID, roof);
+                    }
+                    soffit(outer, &ring, ze, roof);
+                }
                 RoofShape::Hipped => hipped(orient_quad(outer, s.across), z, s.roof_h, roof),
                 RoofShape::Pyramidal | RoofShape::Cone => {
                     profile_roof(outer, centroid(outer), z, s.roof_h, PYRAMID, roof)
@@ -462,6 +533,8 @@ mod tests {
     fn run(shape: RoofShape, ring: &[P2]) -> (RoofShape, Mesh, Mesh) {
         let (mut wall, mut roof) = (Mesh::default(), Mesh::default());
         let s = BuildingShape {
+            eaves: 0.0,
+            eaves_from: 0.0,
             outer: ring,
             holes: &[],
             min_z: 0.0,

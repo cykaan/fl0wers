@@ -1,7 +1,8 @@
 //! Download OpenStreetMap data around a point.
 //!
 //! Overpass (made for reading map data) is tried first, with only what Fl0wers uses:
-//! buildings and building parts, roads and paths, trees and places of worship. If no
+//! buildings and building parts, roads and paths, trees, places of worship, and the
+//! historic objects, heritage sites and museums that tell a historic quarter. If no
 //! Overpass server answers, the main OSM API (everything in the box, small areas only)
 //! is the fallback. Set FL0WERS_OVERPASS to use another Overpass server.
 
@@ -28,7 +29,9 @@ pub fn overpass_query(b: [f64; 4]) -> String {
     let bb = format!("{:.7},{:.7},{:.7},{:.7}", b[0], b[1], b[2], b[3]);
     format!(
         "[out:xml][timeout:90];(way[\"building\"]({bb});way[\"building:part\"]({bb});relation[\"building\"]({bb});\
-         relation[\"type\"=\"multipolygon\"][\"building\"]({bb});way[\"highway\"]({bb});node[\"natural\"=\"tree\"]({bb}););(._;>;);out body;"
+         relation[\"type\"=\"multipolygon\"][\"building\"]({bb});way[\"highway\"]({bb});node[\"natural\"=\"tree\"]({bb});\
+         nwr[\"historic\"]({bb});nwr[\"heritage\"]({bb});nwr[\"tourism\"~\"^(museum|attraction)$\"]({bb});\
+         nwr[\"amenity\"=\"place_of_worship\"]({bb}););(._;>;);out body;"
     )
 }
 

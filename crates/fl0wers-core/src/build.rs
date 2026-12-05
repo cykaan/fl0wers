@@ -137,6 +137,8 @@ pub struct Stats {
     pub balconies_from_photo: usize,
     /// Buildings drawn with each style.
     pub styles: BTreeMap<String, usize>,
+    /// Small domes placed on flat roofs by a style (medreses, hans).
+    pub roof_domes: usize,
     /// Buildings drawn plain because the map said too little.
     pub styles_unsure: usize,
     /// Per building (OSM way id): the style, how sure, and why.
@@ -647,6 +649,23 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     }
     let mut facades = FacadeMeshes::default();
 
+    // Context for choosing styles: the country, and landmarks of a historic quarter
+    // (named Ottoman monuments, historic or heritage objects, notable places of worship, museums).
+    let turkey = style::in_turkey(st.centre[0], st.centre[1]);
+    let mut landmarks: Vec<P2> = Vec::new();
+    for nd in osm.nodes.values() {
+        if style::is_landmark(&nd.tags) {
+            landmarks.push(proj.xy(nd.lat, nd.lon));
+        }
+    }
+    for w in &osm.ways {
+        if style::is_landmark(&w.tags) {
+            if let Some(p) = w.refs.first().and_then(|r| osm.nodes.get(r)) {
+                landmarks.push(proj.xy(p.lat, p.lon));
+            }
+        }
+    }
+
     // 3. Build each candidate.
     let mut bins = Bins::default();
     for (i, c) in cands.iter().enumerate() {
@@ -672,6 +691,47 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         };
         let levels = tag_levels.or(photo_levels);
         let area = mesh::signed_area(&c.outer).abs();
+
+        // Style: decided before the roof and colours, which it may set.
+        let ctr = roof::centroid(&c.outer);
+        let near = landmarks
+            .iter()
+            .filter(|p| (p[0] - ctr[0]).powi(2) + (p[1] - ctr[1]).powi(2) < 200.0 * 200.0)
+            .count();
+        let lv_est = levels
+            .or_else(|| parse_num(t, "height").map(|h| (h / lh).floor().max(1.0)))
+            .unwrap_or(opts.default_levels as f64);
+        let known = levels.is_some() || parse_num(t, "height").is_some();
+        let choice = (opts.facades && gets_facade(t)).then(|| {
+            let mut ch = style::detect(
+                &opts.styles,
+                &style::Facts {
+                    tags: t,
+                    worship,
+                    levels: lv_est,
+                    levels_known: known,
+                    turkey,
+                    landmarks: near,
+                    area,
+                    is_part: c.is_part,
+                },
+            );
+            if ch.confidence < style::MIN_CONFIDENCE && ch.style != "plain" {
+                ch.reason = format!(
+                    "{} (unsure, drawn plain instead of {})",
+                    ch.reason, ch.style
+                );
+                ch.style = "plain".into();
+            }
+            ch
+        });
+        let sty = choice.as_ref().map(|ch| opts.styles.get(&ch.style));
+        // projecting upper storeys must stay under the roof
+        let jetty_d = sty
+            .and_then(|s| s.jetty.as_ref())
+            .filter(|j| lv_est > j.from_storey as f64 && !c.is_part)
+            .map(|j| j.depth)
+            .unwrap_or(0.0);
         let (mut shape, mut guessed) = (RoofShape::Flat, false);
         if let Some((s, approx)) = t.get("roof:shape").and_then(|v| RoofShape::from_osm(v)) {
             shape = s;
@@ -702,9 +762,16 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                         | "garage"
                 )
             );
+            let style_roof = sty
+                .filter(|_| !c.is_part && !worship)
+                .and_then(|s| s.roof.as_deref())
+                .and_then(RoofShape::from_osm);
             if minaret {
                 shape = RoofShape::Cone;
                 guessed = true;
+            } else if let Some((s_, _)) = style_roof {
+                shape = s_;
+                guessed = s_ != RoofShape::Flat;
             } else if !worship
                 && house_like
                 && lv <= 3.0
@@ -758,6 +825,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         let wall_c = t
             .get("building:colour")
             .and_then(|v| parse_colour(v))
+            .or_else(|| {
+                sty.filter(|s| !s.palette.is_empty()).map(|s| {
+                    s.palette[(facade::seed_of(&c.outer) % s.palette.len() as u64) as usize]
+                })
+            })
             .unwrap_or(if worship { C_STONE } else { C_PLASTER });
         let wall_m = mat(&format!("walls_{}", colour_key(wall_c)), wall_c, 0.9);
 
@@ -802,6 +874,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             roof_h,
             across,
             direction,
+            eaves: if c.is_part || t.contains_key("roof:shape") {
+                0.0
+            } else {
+                sty.map(|s| s.eaves + jetty_d).unwrap_or(0.0)
+            },
+            eaves_from: jetty_d,
         };
         let used = roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh);
         if used != shape {
@@ -838,6 +916,33 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 *st.roofs.entry("dome".into()).or_default() += 1;
             }
         }
+        // rows of small domes on the flat roof (medreses, hans)
+        if let (Some((sp, r)), RoofShape::Flat, false) =
+            (sty.and_then(|s| s.roof_domes), used, c.is_part)
+        {
+            let lead = mat(&format!("roofs_{}", colour_key(C_LEAD)), C_LEAD, 0.6);
+            let b = c.bbox;
+            let mut domes = Mesh::default();
+            let mut y = b[1] + sp / 2.0;
+            while y < b[3] {
+                let mut x = b[0] + sp / 2.0;
+                while x < b[2] {
+                    let p = [x, y];
+                    let fits = roof::contains(&c.outer, p)
+                        && !c.holes.iter().any(|h| roof::contains(h, p))
+                        && roof::dist_to_ring(&c.outer, p) > r * 1.05
+                        && c.holes.iter().all(|h| roof::dist_to_ring(h, p) > r * 1.05);
+                    if fits {
+                        roof::dome_on_top(p, r, wall_top, &mut domes);
+                        st.roof_domes += 1;
+                    }
+                    x += sp;
+                }
+                y += sp;
+            }
+            domes.lift(lift);
+            bins.get(lead).append(&domes);
+        }
         *st.roofs.entry(used.name().into()).or_default() += 1;
         // facade relief seen in photos (bay windows, projecting entrance blocks)
         if opts.facades && opts.evidence.is_some() {
@@ -853,34 +958,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
         wall_mesh.lift(lift);
         roof_mesh.lift(lift);
-        bins.get(wall_m).append(&wall_mesh);
+        bins.get(wall_m.clone()).append(&wall_mesh);
         bins.get(roof_m).append(&roof_mesh);
 
         if opts.facades {
             let seed = facade::seed_of(&c.outer);
             let lv = levels.unwrap_or((wall_top - min_z) / lh);
-            let known = levels.is_some() || parse_num(t, "height").is_some();
-            let choice = gets_facade(t).then(|| {
-                let mut ch = style::detect(
-                    &opts.styles,
-                    &style::Facts {
-                        tags: t,
-                        worship,
-                        levels: lv,
-                        levels_known: known,
-                    },
-                );
-                if ch.confidence < style::MIN_CONFIDENCE && ch.style != "plain" {
-                    ch.reason = format!(
-                        "{} (unsure, drawn plain instead of {})",
-                        ch.reason, ch.style
-                    );
-                    ch.style = "plain".into();
-                }
-                ch
-            });
-            if let Some(ch) = choice {
-                let sty = opts.styles.get(&ch.style);
+            if let (Some(ch), Some(sty)) = (choice, sty) {
                 *st.styles.entry(sty.id.clone()).or_default() += 1;
                 if ch.confidence < style::MIN_CONFIDENCE {
                     st.styles_unsure += 1;
@@ -921,6 +1005,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 };
                 let mut fm = FacadeMeshes::default();
                 let fs = facade::build_facade(&inp, &blocked, &mut fm);
+                fm.walls.lift(lift);
+                bins.get(wall_m).append(&fm.walls);
                 for (dst, mut src) in [
                     (&mut facades.glass, fm.glass),
                     (&mut facades.frame, fm.frame),

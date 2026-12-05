@@ -1,0 +1,49 @@
+{
+ "about": "Hand labels from Mapillary street photos (CC BY-SA 4.0), Dec 2026. Labels: ottoman_house (traditional timber/masonry house, often with a jetty or cumba), kulliye (monumental Ottoman masonry: medrese, han, hamam, tomb), mosque, modern (concrete apartment/hotel/office).",
+ "areas": {
+  "sultanahmet": {
+   "111861678": "ottoman_house",
+   "111861700": "ottoman_house",
+   "161961014": "modern",
+   "330346061": "mosque",
+   "527164570": "ottoman_house",
+   "527164571": "modern",
+   "527164573": "ottoman_house",
+   "527165809": "ottoman_house",
+   "530248233": "modern",
+   "530248239": "modern",
+   "530248248": "ottoman_house",
+   "530248250": "modern",
+   "530248252": "modern",
+   "530248254": "modern",
+   "530248256": "modern",
+   "530248258": "modern",
+   "1377906859": "mosque",
+   "112174284": "kulliye",
+   "312611598": "modern",
+   "398738732": "mosque",
+   "398738741": "mosque",
+   "400057273": "mosque",
+   "400057274": "mosque",
+   "530248215": "modern",
+   "530248284": "modern",
+   "530509120": "modern",
+   "530509129": "modern",
+   "530509319": "ottoman_house",
+   "530509321": "ottoman_house",
+   "1364722191": "mosque",
+   "1395779278": "kulliye"
+  },
+  "odunpazari": {
+   "308893735": "mosque",
+   "660019308": "modern",
+   "1370279079": "ottoman_house",
+   "1481323160": "ottoman_house",
+   "1481323161": "ottoman_house",
+   "1481323163": "ottoman_house",
+   "1481323165": "ottoman_house",
+   "1481323166": "ottoman_house",
+   "1570678750": "ottoman_house"
+  }
+ }
+}

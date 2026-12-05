@@ -29,7 +29,7 @@ so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m
 | Phase | Scope | Gate |
 | --- | --- | --- |
 | 1. Style foundation (done in 0.6) | detection layer, style file format, current apartment + mosque rules as files, "unsure = plain", style + reason in the report | Malatya and Sultanahmet same or better; zero balconies on mosques and historic buildings |
-| 2. Turkey's historic fabric | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
+| 2. Turkey's historic fabric (drawing done in 0.7; gate not met) | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
 | 3. Turkey's modern range | gecekondu, mass housing, early Republic public buildings, industrial, malls, office towers; L/U hipped roofs, sawtooth, mansard | 80% on 5 test areas; 1 km² still builds in under 1 s |
 | 4. World styles + agent-written styles | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
 | 5. Learning style from photos | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
@@ -45,6 +45,16 @@ so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m
 No mosque, mosque part or historic building gets balconies. The cost: 18 Malatya buildings
 with neither a type nor a height in the map are drawn plain; most are probably apartment
 blocks, which phase 2's context signals (region, neighbours, footprint) should recognise.
+
+## Phase 2 result (0.7)
+
+Drawing: Ottoman house and külliye styles, jetties, eaves, painted walls, roof domes, arcades.
+Test set: 39 buildings labelled from street photos in Sultanahmet and Odunpazarı (Safranbolu
+was dropped: only 20 buildings are mapped in its old town). Correct style 21% → 62%, one
+harmful choice. The 80% gate is not met: Sultanahmet's modern buildings and Ottoman houses
+look the same in the map, and 13 of 15 modern ones are drawn as Ottoman houses. Next step
+under discussion: a signal from outside the map (storey counts or heights from another
+dataset, or the street photos) — see `tools/style-eval/README.md`.
 
 ## Measures
 

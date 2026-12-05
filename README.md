@@ -55,7 +55,7 @@ Levels are written to `./fl0wers-out` (or `out_dir`). The binary is about 2.8 MB
 
 ## Status
 
-Early (v0.6). This is the first working slice:
+Early (v0.7). This is the first working slice:
 
 - [x] OSM XML (`.osm`) reader
 - [x] Local metre projection around the data's centre
@@ -77,6 +77,7 @@ Early (v0.6). This is the first working slice:
 
 - [x] Places of worship (also when drawn by `building:part`s inside a mosque outline): pointed-arch windows and a portal, no balconies or shop fronts
 - [x] Building styles as data: each building gets a style (`apartment`, `house`, `shop_apartment`, `generic`, `mosque`, `plain`) with a confidence and a reason; when the map says too little it is drawn `plain` (no balconies or shop fronts that could be wrong). Styles are JSON packs (`crates/fl0wers-core/styles/`); add your own with `--style-pack`, see every decision with `--styles-report`. Windows can be rectangular, round-arched or pointed-arched.
+- [x] Turkish historic fabric: `ottoman_house` (upper storeys projecting over the street, rows of tall narrow windows, small ground-floor windows, hipped tile roof with wide eaves, painted walls) and `kulliye` (cut stone, round-arched windows, portal, rows of small domes on the roof, an arcade round the courtyard). Chosen from timber material, historic tags, Ottoman monument names (medrese, hamam, türbe, han…) and, in Turkey, from being in a historic quarter (landmarks within 200 m). Measured on a hand-labelled set: `tools/style-eval`.
 - [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included
 
 Planned next: real terrain downloaded automatically in `build_level`, a short pipe language

@@ -71,6 +71,31 @@ pub struct Style {
     pub balcony_chance: f64,
     pub balcony_min_storeys: f64,
     pub balcony_depth: f64,
+    /// Two narrow panes per bay instead of one.
+    pub paired: bool,
+    /// Ground-floor windows (sill, head, width) when they differ from the floors above.
+    pub ground_windows: Option<(f64, f64, f64)>,
+    /// Upper storeys project over the street (cumba / jetty): depth in metres, first storey
+    /// that projects, and whether every open wall projects (else the main wall only).
+    pub jetty: Option<Jetty>,
+    /// Roof shape used when the map has none (None = the general guess), and eaves overhang.
+    pub roof: Option<String>,
+    pub eaves: f64,
+    /// Wall colours to pick from (per building) when the map gives none.
+    pub palette: Vec<[f32; 3]>,
+    /// Small domes in rows on a flat roof (spacing, radius), as on medreses and hans.
+    pub roof_domes: Option<(f64, f64)>,
+    /// Arched openings on courtyard walls (an arcade).
+    pub courtyard_arcade: bool,
+    /// Where the style belongs: ISO country codes, empty = anywhere.
+    pub regions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Jetty {
+    pub depth: f64,
+    pub from_storey: usize,
+    pub all_open_walls: bool,
 }
 
 fn num(v: &Value, k: &str, d: f64) -> f64 {
@@ -145,7 +170,56 @@ impl Style {
             }
             rows.push(row);
         }
+        let gw = v.get("ground_windows");
+        let jt = v.get("jetty");
+        let roof = v.get("roof").unwrap_or(&null);
+        let domes = v.get("roof_domes");
+        let mut palette = Vec::new();
+        for c in v
+            .get("palette")
+            .and_then(|x| x.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let h = c.as_str().unwrap_or("");
+            palette.push(
+                crate::build::parse_colour(h).ok_or_else(|| e(&format!("palette colour '{h}'")))?,
+            );
+        }
         let s = Style {
+            paired: win.get("paired").and_then(|x| x.as_bool()).unwrap_or(false),
+            ground_windows: gw.map(|g| {
+                (
+                    num(g, "sill", 1.2),
+                    num(g, "head", 2.2),
+                    num(g, "width", 0.6),
+                )
+            }),
+            jetty: jt.map(|j| Jetty {
+                depth: num(j, "depth", 0.6).clamp(0.2, 1.5),
+                from_storey: num(j, "from_storey", 1.0).max(1.0) as usize,
+                all_open_walls: j.get("walls").and_then(|x| x.as_str()) == Some("all_open"),
+            }),
+            roof: roof
+                .get("shape")
+                .and_then(|x| x.as_str())
+                .map(|x| x.to_string()),
+            eaves: num(roof, "eaves", 0.0).clamp(0.0, 2.0),
+            palette,
+            roof_domes: domes.map(|d| {
+                (
+                    num(d, "spacing", 5.5).max(2.0),
+                    num(d, "radius", 2.0).max(0.5),
+                )
+            }),
+            courtyard_arcade: v.get("courtyard").and_then(|x| x.as_str()) == Some("arcade"),
+            regions: v
+                .get("regions")
+                .and_then(|x| x.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.as_str().map(|s| s.to_ascii_uppercase()))
+                .collect(),
             name: v
                 .get("name")
                 .and_then(|x| x.as_str())
@@ -198,7 +272,9 @@ pub struct StyleSet {
     pub styles: BTreeMap<String, Style>,
 }
 
-const BUILTIN: [&str; 6] = [
+const BUILTIN: [&str; 8] = [
+    include_str!("../styles/ottoman_house.json"),
+    include_str!("../styles/kulliye.json"),
     include_str!("../styles/apartment.json"),
     include_str!("../styles/house.json"),
     include_str!("../styles/shop_apartment.json"),
@@ -260,6 +336,98 @@ pub struct Facts<'a> {
     /// Storeys, and whether they come from the map or photos (not the default).
     pub levels: f64,
     pub levels_known: bool,
+    /// The level lies in Turkey.
+    pub turkey: bool,
+    /// Landmarks of a historic quarter within 200 m (see [`is_landmark`]).
+    pub landmarks: usize,
+    /// Footprint area in square metres.
+    pub area: f64,
+    pub is_part: bool,
+}
+
+/// Landmarks within 200 m that make a place a historic quarter.
+pub const HISTORIC_QUARTER: usize = 4;
+
+const MONUMENT_WORDS: [&str; 14] = [
+    "medrese",
+    "hamam",
+    "türbe",
+    "turbe",
+    "kervansaray",
+    "bedesten",
+    "arasta",
+    "imaret",
+    "külliye",
+    "kulliye",
+    "darüşşifa",
+    "sebil",
+    " hanı",
+    "kümbet",
+];
+
+fn monument_name(t: &Tags) -> bool {
+    let n = t.get("name").map(|s| s.to_lowercase()).unwrap_or_default();
+    !n.is_empty()
+        && MONUMENT_WORDS
+            .iter()
+            .any(|w| n.contains(w) || n.starts_with(w.trim_start()))
+}
+
+/// An object that marks a historic quarter: an Ottoman monument by name, anything tagged
+/// historic or heritage, a place of worship or building with a Wikidata entry, a museum.
+pub fn is_landmark(t: &Tags) -> bool {
+    if t.is_empty() {
+        return false;
+    }
+    let get = |k: &str| t.get(k).map(|s| s.as_str());
+    monument_name(t)
+        || (t.contains_key("historic")
+            && !matches!(
+                get("historic"),
+                Some("memorial" | "milestone" | "boundary_stone")
+            ))
+        || t.contains_key("heritage")
+        || matches!(get("tourism"), Some("museum" | "attraction"))
+        || (t.contains_key("wikidata")
+            && (t.contains_key("building") || get("amenity") == Some("place_of_worship")))
+}
+
+/// A rough outline of Turkey (lat, lon): enough to tell which regional styles apply.
+const TURKEY: [(f64, f64); 22] = [
+    (40.1, 25.9),
+    (41.7, 26.4),
+    (42.1, 27.5),
+    (41.9, 28.1),
+    (41.25, 29.1),
+    (41.4, 31.5),
+    (42.05, 33.5),
+    (41.7, 36.0),
+    (41.6, 41.6),
+    (41.2, 43.6),
+    (39.7, 44.8),
+    (37.1, 44.4),
+    (37.1, 42.3),
+    (36.6, 39.0),
+    (36.2, 36.6),
+    (35.8, 36.2),
+    (36.6, 35.5),
+    (36.0, 32.6),
+    (36.2, 30.4),
+    (36.7, 27.4),
+    (38.2, 26.3),
+    (39.5, 26.1),
+];
+
+pub fn in_turkey(lat: f64, lon: f64) -> bool {
+    let n = TURKEY.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (TURKEY[i], TURKEY[(i + 1) % n]);
+        if (a.0 > lat) != (b.0 > lat) && lon < a.1 + (lat - a.0) / (b.0 - a.0) * (b.1 - a.1) {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// The style chosen for one building, how sure, and why.
@@ -296,7 +464,18 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             return choice(&s.id, 0.95, format!("building:architecture={a}"));
         }
     }
-    // 3. shops
+    // 3. Ottoman monuments: medreses, hans, hamams, tombs
+    let tomb = matches!(b, "mausoleum" | "tomb")
+        || matches!(get("historic"), Some("tomb"))
+        || get("amenity") == Some("public_bath");
+    if (monument_name(t) || tomb) && set.styles.contains_key("kulliye") {
+        let why = match get("name") {
+            Some(n) if monument_name(t) => format!("Ottoman monument by name ({n})"),
+            _ => "tomb or bath house".to_string(),
+        };
+        return choice("kulliye", 0.8, why);
+    }
+    // 3b. shops
     let shop = t.contains_key("shop")
         || matches!(b, "retail" | "commercial" | "supermarket")
         || matches!(
@@ -310,17 +489,57 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             "shop or shop-like amenity in the map",
         );
     }
-    // 4. historic buildings: no style pack for them yet, so stay plain rather than modern
+    // 4. historic buildings
     let old = get("start_date")
         .and_then(|d| d.trim_start_matches('~').get(..4))
         .and_then(|y| y.parse::<i32>().ok())
         .filter(|y| *y < 1940);
+    let low = !f.levels_known || f.levels <= 3.0;
+    let house_type = matches!(
+        b,
+        "yes" | "house" | "detached" | "residential" | "terrace" | "semidetached_house"
+    );
+    let ottoman = f.turkey && set.styles.contains_key("ottoman_house");
+    if ottoman && house_type && low && f.area < 700.0 && !f.is_part {
+        if get("building:material") == Some("wood") {
+            return choice(
+                "ottoman_house",
+                0.75,
+                "timber building, up to 3 storeys, in Turkey",
+            );
+        }
+        if t.contains_key("historic") || t.contains_key("heritage") || old.is_some_and(|y| y < 1923)
+        {
+            return choice(
+                "ottoman_house",
+                0.7,
+                "historic house in Turkey (historic/heritage tag or built before 1923)",
+            );
+        }
+    }
     if t.contains_key("historic") || t.contains_key("heritage") || old.is_some() {
         let why = match old {
             Some(y) => format!("built {y}: historic, drawn plain until its style is known"),
             None => "historic or heritage building: drawn plain until its style is known".into(),
         };
         return choice("plain", 0.6, why);
+    }
+    // 4b. a historic quarter in Turkey: small houses of unknown style are most likely old houses
+    if ottoman
+        && house_type
+        && low
+        && f.area < 700.0
+        && !f.is_part
+        && f.landmarks >= HISTORIC_QUARTER
+    {
+        return choice(
+            "ottoman_house",
+            if b == "yes" { 0.5 } else { 0.6 },
+            format!(
+                "historic quarter ({} landmarks within 200 m); small building of unknown style",
+                f.landmarks
+            ),
+        );
     }
     // 5. by building type and size
     match b {
@@ -370,7 +589,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 6);
+        assert_eq!(s.styles.len(), 8);
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
         assert_eq!(s.get("mosque").rows.len(), 2);
@@ -388,6 +607,10 @@ mod tests {
                     worship,
                     levels,
                     levels_known: known,
+                    turkey: true,
+                    landmarks: 0,
+                    area: 150.0,
+                    is_part: false,
                 },
             )
         };
@@ -411,8 +634,35 @@ mod tests {
                 true
             )
             .style,
-            "plain"
+            "ottoman_house"
         );
+        assert_eq!(
+            d(
+                &[
+                    ("building", "yes"),
+                    ("name", "Cedid Mehmet Efendi Medresesi")
+                ],
+                false,
+                2.0,
+                false
+            )
+            .style,
+            "kulliye"
+        );
+        assert_eq!(
+            d(
+                &[("building", "yes"), ("building:material", "wood")],
+                false,
+                2.0,
+                true
+            )
+            .style,
+            "ottoman_house"
+        );
+        assert!(
+            in_turkey(41.0054, 28.9768) && in_turkey(38.35, 38.32) && in_turkey(39.765, 30.522)
+        );
+        assert!(!in_turkey(45.46, 9.19) && !in_turkey(37.98, 23.73));
         assert_eq!(
             d(
                 &[("building", "yes"), ("start_date", "1890")],

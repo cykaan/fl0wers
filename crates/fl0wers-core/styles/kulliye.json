@@ -1,0 +1,19 @@
+{
+  "id": "kulliye",
+  "name": "Ottoman monumental masonry (medrese, han, hamam, tomb)",
+  "aliases": ["medrese", "madrasa", "caravanserai", "hamam", "han", "turbe", "mausoleum"],
+  "about": "Cut-stone walls without storeys, small round-arched windows in a low row (and a second row on tall walls), an arched portal, rows of small domes on a flat roof, an arcade around a courtyard. No balconies or shop fronts.",
+  "regions": ["TR", "GR", "BG", "MK", "AL", "BA", "XK", "RS", "CY", "SY", "EG", "IQ"],
+  "bays": {"min": 3.2, "max": 3.2, "margin": 1.0},
+  "windows": {"shape": "round_arch", "sills": true},
+  "rows": [
+    {"z0": 1.4, "z1": 2.6, "width": 0.3, "min_width": 0.6, "max_width": 0.9},
+    {"z0": 4.0, "z1": 5.2, "width": 0.25, "min_width": 0.5, "max_width": 0.8, "min_wall": 6.5}
+  ],
+  "ground": "portal",
+  "roof": {"shape": "flat"},
+  "roof_domes": {"spacing": 5.5, "radius": 2.0},
+  "courtyard": "arcade",
+  "palette": ["#cdbfa6", "#c2b59b", "#d6c9ad"],
+  "balconies": {"chance": 0}
+}

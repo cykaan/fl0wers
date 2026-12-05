@@ -89,6 +89,8 @@ fn tri_facing(m: &mut Mesh, t: [V3; 3], want: [f64; 3]) {
 
 #[derive(Debug, Default)]
 pub struct FacadeMeshes {
+    /// Extra wall volume in the building's own wall material (jetties).
+    pub walls: Mesh,
     pub glass: Mesh,
     pub frame: Mesh,
     pub slab: Mesh,
@@ -727,6 +729,32 @@ pub fn build_facade(
                 }
             }
 
+            // courtyard arcade: arched openings round the courtyard at ground level
+            if ri > 0 && st_.courtyard_arcade && inp.min_z < 0.5 {
+                for k in 0..bays {
+                    let s = margin + (k as f64 + 0.5) * bw;
+                    let hw = (bw * 0.38).min(1.6);
+                    let z1 = (inp.min_z + 2.4).min(inp.wall_top - hw - 0.3);
+                    if z1 - inp.min_z > 1.2 {
+                        window(
+                            &mut out.door,
+                            base,
+                            u,
+                            n,
+                            s,
+                            hw,
+                            inp.min_z,
+                            z1,
+                            Shape::RoundArch,
+                            0.04,
+                        );
+                    }
+                }
+                if !st_.rows.is_empty() {
+                    continue;
+                }
+            }
+
             if !st_.rows.is_empty() {
                 // a hall: fixed window rows, no storeys
                 let h = inp.wall_top - inp.min_z;
@@ -763,6 +791,48 @@ pub fn build_facade(
                 continue;
             }
 
+            // jetty: the upper storeys of this wall project over the street
+            let jetty = st_.jetty.as_ref().filter(|j| {
+                ri == 0
+                    && storeys > j.from_storey
+                    && l >= 2.5
+                    && (main || (j.all_open_walls && !is_blind(ring, i)))
+            });
+            if let Some(j) = jetty {
+                let zj = inp.min_z + j.from_storey as f64 * lh;
+                wall_box(
+                    &mut out.walls,
+                    base,
+                    u,
+                    n,
+                    l / 2.0,
+                    l / 2.0,
+                    0.0,
+                    j.depth,
+                    zj,
+                    inp.wall_top,
+                    FRONT | TOP | BOTTOM | SIDES,
+                );
+                if full {
+                    for k in 0..=bays {
+                        let sk = margin + k as f64 * bw;
+                        wall_box(
+                            &mut out.frame,
+                            base,
+                            u,
+                            n,
+                            sk,
+                            0.06,
+                            0.0,
+                            j.depth,
+                            zj - 0.5,
+                            zj,
+                            FRONT | SIDES | BOTTOM,
+                        );
+                    }
+                }
+            }
+
             for f in 0..storeys {
                 let fz = inp.min_z + f as f64 * lh;
                 let top = (fz + lh).min(inp.wall_top);
@@ -770,6 +840,10 @@ pub fn build_facade(
                     continue;
                 }
                 let ground = f == 0 && inp.min_z < 0.5;
+                let dz = jetty
+                    .filter(|j| f >= j.from_storey)
+                    .map(|j| j.depth)
+                    .unwrap_or(0.0);
                 for k in 0..bays {
                     let s = margin + (k as f64 + 0.5) * bw;
                     if ground && k == taken {
@@ -874,12 +948,36 @@ pub fn build_facade(
                         );
                         st.balconies += 1;
                     } else {
-                        let z0 = fz + st_.sill;
-                        let z1 = (fz + st_.head).min(top - 0.25) - arch_rise(shape, hw);
-                        if z1 - z0 < 0.6 {
+                        let (sill, head, hw) = match st_.ground_windows {
+                            Some((gs, gh, gw)) if ground => {
+                                (gs, gh, (bw * gw / 2.0).clamp(0.2, 0.6))
+                            }
+                            _ => (st_.sill, st_.head, hw),
+                        };
+                        let z0 = fz + sill;
+                        let z1 = (fz + head).min(top - 0.25) - arch_rise(shape, hw);
+                        if z1 - z0 < 0.5 {
                             continue;
                         }
-                        window(&mut out.glass, base, u, n, s, hw, z0, z1, shape, 0.04);
+                        let panes: &[(f64, f64)] = if st_.paired {
+                            &[(-0.52, 0.47), (0.52, 0.47)]
+                        } else {
+                            &[(0.0, 1.0)]
+                        };
+                        for &(ds, fw) in panes {
+                            window(
+                                &mut out.glass,
+                                base,
+                                u,
+                                n,
+                                s + ds * hw,
+                                hw * fw,
+                                z0,
+                                z1,
+                                shape,
+                                0.04 + dz,
+                            );
+                        }
                         if full && st_.sills {
                             wall_box(
                                 &mut out.frame,
@@ -888,8 +986,8 @@ pub fn build_facade(
                                 n,
                                 s,
                                 hw + 0.08,
-                                0.0,
-                                0.12,
+                                dz,
+                                dz + 0.12,
                                 z0 - 0.08,
                                 z0,
                                 FRONT | TOP,
@@ -1101,6 +1199,69 @@ mod tests {
             dhi[2] > 3.0 && dlo[0] < slo[0] && dhi[0] < shi[0] - 0.2,
             "door {dlo:?} {dhi:?} frame {slo:?} {shi:?}"
         );
+    }
+
+    #[test]
+    fn ottoman_house_projects_its_upper_storeys() {
+        let r = rect(10.0, 8.0);
+        let rings: [&[P2]; 1] = [&r];
+        let inp = FacadeInput {
+            rings: &rings,
+            min_z: 0.0,
+            wall_top: 9.0,
+            level_height: 3.0,
+            levels: 3.0,
+            style: sty("ottoman_house", false),
+            seed: 11,
+            detail: Detail::Full,
+            evidence: &[],
+        };
+        let mut out = FacadeMeshes::default();
+        let st = build_facade(&inp, &|_| false, &mut out);
+        assert_eq!(st.balconies, 0);
+        // the jetty: wall volume 0.7 m out from one of the two long walls, from 3 m up to the top
+        let (lo, hi) = out.walls.bounds().unwrap();
+        let south = (lo[1] + 0.7).abs() < 1e-3;
+        let north = (hi[1] - 8.7).abs() < 1e-3;
+        assert!(
+            (south || north) && (lo[2] - 3.0).abs() < 1e-3 && (hi[2] - 9.0).abs() < 1e-3,
+            "{lo:?} {hi:?}"
+        );
+        // upper windows sit on the jetty's face
+        let on_jetty = |p: &[f32; 3]| if south { p[1] < -0.7 } else { p[1] > 8.7 };
+        assert!(out
+            .glass
+            .positions
+            .iter()
+            .any(|p| on_jetty(p) && p[2] > 3.0));
+        assert!(!out
+            .glass
+            .positions
+            .iter()
+            .any(|p| on_jetty(p) && p[2] < 3.0));
+    }
+
+    #[test]
+    fn kulliye_courtyard_gets_an_arcade() {
+        let outer = rect(20.0, 20.0);
+        let hole: Vec<P2> = vec![[6.0, 6.0], [6.0, 14.0], [14.0, 14.0], [14.0, 6.0]]; // clockwise
+        let rings: [&[P2]; 2] = [&outer, &hole];
+        let inp = FacadeInput {
+            rings: &rings,
+            min_z: 0.0,
+            wall_top: 7.0,
+            level_height: 3.0,
+            levels: 2.0,
+            style: sty("kulliye", false),
+            seed: 12,
+            detail: Detail::Full,
+            evidence: &[],
+        };
+        let mut out = FacadeMeshes::default();
+        build_facade(&inp, &|_| false, &mut out);
+        // dark arched openings on the courtyard walls (the 6..14 m square), none outside it
+        let inside = |p: &[f32; 3]| p[0] > 5.9 && p[0] < 14.1 && p[1] > 5.9 && p[1] < 14.1;
+        assert!(out.door.positions.iter().filter(|p| inside(p)).count() >= 4 * 3);
     }
 
     #[test]
