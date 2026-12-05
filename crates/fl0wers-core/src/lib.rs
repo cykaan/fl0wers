@@ -14,6 +14,7 @@ pub mod mesh;
 pub mod osm;
 pub mod render;
 pub mod roof;
+pub mod style;
 pub mod terrain;
 
 pub use build::{BuildOptions, Scene, Stats};

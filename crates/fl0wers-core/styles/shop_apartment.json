@@ -1,0 +1,10 @@
+{
+  "id": "shop_apartment",
+  "name": "Shops below, homes or offices above",
+  "aliases": ["mixed_use", "commercial"],
+  "about": "Shop windows on the whole ground floor, plain windows above, no balconies.",
+  "bays": {"min": 2.6, "max": 3.5, "margin": 0.9},
+  "windows": {"shape": "rect", "width": 0.6, "min_width": 0.8, "max_width": 1.4, "sill": 0.9, "head": 2.3, "sills": true},
+  "ground": "shopfront",
+  "balconies": {"chance": 0}
+}

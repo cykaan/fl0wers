@@ -2,10 +2,11 @@
 //! shapes, colours), roads, trees and ground.
 
 use crate::evidence::Evidence;
-use crate::facade::{self, EdgeEvidence, FacadeKind, FacadeMeshes};
+use crate::facade::{self, EdgeEvidence, FacadeMeshes};
 use crate::mesh::{self, Mesh};
 use crate::osm::{OsmData, Tags};
 use crate::roof::{self, RoofShape, P2};
+use crate::style;
 use std::collections::BTreeMap;
 
 /// Display colour (sRGB, 0..1) plus roughness for one material.
@@ -90,6 +91,8 @@ pub struct BuildOptions {
     pub facade_detail: facade::Detail,
     /// Facades observed in street photos; they replace the rules on matching walls.
     pub evidence: Option<std::sync::Arc<Evidence>>,
+    /// Building styles (built-in packs plus any added with `--style-pack`).
+    pub styles: std::sync::Arc<style::StyleSet>,
     /// Real ground heights. Without it the ground is flat at z = 0.
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
 }
@@ -104,6 +107,7 @@ impl Default for BuildOptions {
             facades: true,
             facade_detail: facade::Detail::Full,
             evidence: None,
+            styles: Default::default(),
             terrain: None,
         }
     }
@@ -131,6 +135,12 @@ pub struct Stats {
     pub walls_from_photo: usize,
     pub windows_from_photo: usize,
     pub balconies_from_photo: usize,
+    /// Buildings drawn with each style.
+    pub styles: BTreeMap<String, usize>,
+    /// Buildings drawn plain because the map said too little.
+    pub styles_unsure: usize,
+    /// Per building (OSM way id): the style, how sure, and why.
+    pub style_choices: Vec<(i64, style::Choice)>,
     /// Blocks added for facade relief measured from photos.
     pub relief_blocks: usize,
     /// Photo walls whose positions were anchored (measured plane, photos agree).
@@ -297,20 +307,17 @@ fn assemble_rings(mut pieces: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
     rings
 }
 
-/// Which facade rules fit this building (None = leave the walls plain).
-fn facade_kind(t: &Tags, levels: f64, seed: u64) -> Option<FacadeKind> {
+/// Whether this building gets facades at all (sheds, garages, ruins, towers do not).
+fn gets_facade(t: &Tags) -> bool {
     if is_minaret(t) {
-        return None;
-    }
-    if is_worship(t) {
-        return Some(FacadeKind::Worship);
+        return false;
     }
     let b = t
         .get("building")
         .or(t.get("building:part"))
         .map(|s| s.as_str())
         .unwrap_or("yes");
-    if matches!(
+    !matches!(
         b,
         "garage"
             | "garages"
@@ -331,31 +338,7 @@ fn facade_kind(t: &Tags, levels: f64, seed: u64) -> Option<FacadeKind> {
             | "tower"
             | "chimney"
             | "bridge"
-    ) {
-        return None;
-    }
-    let shop = t.contains_key("shop")
-        || matches!(b, "retail" | "commercial" | "supermarket")
-        || matches!(
-            t.get("amenity").map(|s| s.as_str()),
-            Some("restaurant" | "cafe" | "bank" | "pharmacy" | "fast_food" | "bar" | "pub")
-        );
-    if shop {
-        return Some(FacadeKind::Shopfront);
-    }
-    let chance = (facade::Rng::new(seed).unit() * 100.0) as u32;
-    match b {
-        "apartments" | "residential" | "dormitory" | "yes" if levels >= 3.0 => {
-            Some(FacadeKind::Residential {
-                balconies: chance < 80,
-            })
-        }
-        "house" | "detached" | "semidetached_house" | "terrace" | "bungalow" | "villa" | "farm"
-        | "residential" | "apartments" | "yes" => Some(FacadeKind::Residential {
-            balconies: levels >= 2.0 && chance < 30,
-        }),
-        _ => Some(FacadeKind::Generic),
-    }
+    )
 }
 
 struct Candidate {
@@ -875,12 +858,36 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
 
         if opts.facades {
             let seed = facade::seed_of(&c.outer);
-            let kind = if worship && !minaret {
-                Some(FacadeKind::Worship)
-            } else {
-                facade_kind(t, levels.unwrap_or((wall_top - min_z) / lh), seed)
-            };
-            if let Some(kind) = kind {
+            let lv = levels.unwrap_or((wall_top - min_z) / lh);
+            let known = levels.is_some() || parse_num(t, "height").is_some();
+            let choice = gets_facade(t).then(|| {
+                let mut ch = style::detect(
+                    &opts.styles,
+                    &style::Facts {
+                        tags: t,
+                        worship,
+                        levels: lv,
+                        levels_known: known,
+                    },
+                );
+                if ch.confidence < style::MIN_CONFIDENCE && ch.style != "plain" {
+                    ch.reason = format!(
+                        "{} (unsure, drawn plain instead of {})",
+                        ch.reason, ch.style
+                    );
+                    ch.style = "plain".into();
+                }
+                ch
+            });
+            if let Some(ch) = choice {
+                let sty = opts.styles.get(&ch.style);
+                *st.styles.entry(sty.id.clone()).or_default() += 1;
+                if ch.confidence < style::MIN_CONFIDENCE {
+                    st.styles_unsure += 1;
+                }
+                if !c.is_part || c.way != 0 {
+                    st.style_choices.push((c.way, ch.clone()));
+                }
                 let blocked = |p: P2| -> bool {
                     grid.get(&cell(p[0], p[1]))
                         .map(|v| {
@@ -906,7 +913,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     min_z,
                     wall_top,
                     level_height: lh,
-                    kind,
+                    levels: lv,
+                    style: sty,
                     seed,
                     detail: opts.facade_detail,
                     evidence: &edge_ev,

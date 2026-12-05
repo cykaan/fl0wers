@@ -181,6 +181,17 @@ impl Server {
             Some("low") => o.facade_detail = facade::Detail::Low,
             Some(v) => return Err(format!("facade_detail must be full or low, got '{v}'")),
         }
+        for p in a["style_pack_paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+        {
+            let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
+            Arc::make_mut(&mut o.styles)
+                .add_json(&text)
+                .map_err(|e| format!("{p}: {e}"))?;
+        }
         if let Some(p) = a["terrain_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             let mut t = terrain::Terrain::parse_asc(&text)?;
@@ -304,6 +315,17 @@ fn report(st: &Stats) -> String {
         st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_default,
         st.roofs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
     );
+    if !st.styles.is_empty() {
+        s.push_str(&format!(
+            "\nStyles: {}; {} drawn plain because the map says too little.",
+            st.styles
+                .iter()
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            st.styles_unsure
+        ));
+    }
     if st.windows + st.shop_windows > 0 {
         s.push_str(&format!(
             "\nFacades: {} windows, {} doors, {} shop windows, {} balconies.",
@@ -370,6 +392,7 @@ fn tools() -> Value {
                     "facades": {"type": "boolean", "description": "Windows, doors, shop fronts, balconies (default true)."},
                     "facade_detail": {"type": "string", "enum": ["full", "low"], "description": "'low' keeps only panes and balcony slabs (about a third of the triangles)."},
                     "guess_roofs": {"type": "boolean", "description": "Guess roof shapes where the map has none (default true)."},
+                    "style_pack_paths": {"type": "array", "items": {"type": "string"}, "description": "Extra building style packs (JSON files like styles/*.json in the repo); they add or replace styles by id."},
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "view": view.clone(),

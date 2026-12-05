@@ -28,11 +28,23 @@ so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m
 
 | Phase | Scope | Gate |
 | --- | --- | --- |
-| 1. Style foundation | detection layer, style file format, current apartment + mosque rules as files, "unsure = plain", style + reason in the report | Malatya and Sultanahmet same or better; zero balconies on mosques and historic buildings |
+| 1. Style foundation (done in 0.6) | detection layer, style file format, current apartment + mosque rules as files, "unsure = plain", style + reason in the report | Malatya and Sultanahmet same or better; zero balconies on mosques and historic buildings |
 | 2. Turkey's historic fabric | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
 | 3. Turkey's modern range | gecekondu, mass housing, early Republic public buildings, industrial, malls, office towers; L/U hipped roofs, sawtooth, mansard | 80% on 5 test areas; 1 km² still builds in under 1 s |
 | 4. World styles + agent-written styles | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
 | 5. Learning style from photos | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
+
+## Phase 1 result
+
+| Area | Balconies before | After | Styles |
+| --- | --- | --- | --- |
+| Sultanahmet, 220 m | 1,332 | 0 | 81 mosque (incl. parts), 195 plain, 9 generic |
+| Malatya pilot | 926 | 720 | 9 apartment, 11 shop + homes, 1 mosque, 18 plain |
+| Synthetic sample | 570 | 490 | 41 apartment, 9 house, 13 shop, 6 mosque, 1 generic, 5 plain |
+
+No mosque, mosque part or historic building gets balconies. The cost: 18 Malatya buildings
+with neither a type nor a height in the map are drawn plain; most are probably apartment
+blocks, which phase 2's context signals (region, neighbours, footprint) should recognise.
 
 ## Measures
 

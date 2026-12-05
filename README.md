@@ -55,7 +55,7 @@ Levels are written to `./fl0wers-out` (or `out_dir`). The binary is about 2.8 MB
 
 ## Status
 
-Early (v0.5). This is the first working slice:
+Early (v0.6). This is the first working slice:
 
 - [x] OSM XML (`.osm`) reader
 - [x] Local metre projection around the data's centre
@@ -76,6 +76,7 @@ Early (v0.5). This is the first working slice:
 - [x] Deterministic output: same input, same bytes
 
 - [x] Places of worship (also when drawn by `building:part`s inside a mosque outline): pointed-arch windows and a portal, no balconies or shop fronts
+- [x] Building styles as data: each building gets a style (`apartment`, `house`, `shop_apartment`, `generic`, `mosque`, `plain`) with a confidence and a reason; when the map says too little it is drawn `plain` (no balconies or shop fronts that could be wrong). Styles are JSON packs (`crates/fl0wers-core/styles/`); add your own with `--style-pack`, see every decision with `--styles-report`. Windows can be rectangular, round-arched or pointed-arched.
 - [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included
 
 Planned next: real terrain downloaded automatically in `build_level`, a short pipe language
@@ -118,7 +119,7 @@ terrain: ground at the centre 975 m above sea level, 35.6 m relief across the le
 
 Options: `--view iso|top`, `--size <px>`, `--focus <lat,lon,r>` (close-up preview),
 `--default-levels <n>`, `--level-height <m>`, `--tree-height <m>`, `--no-roof-guess`,
-`--facade-detail <full|low>`, `--no-facades`, `--facade-evidence <file.json>`, `--terrain <file.asc>`, `--view iso:<bearing>`, `--json`. Run `fl0wers --help` for the full list.
+`--facade-detail <full|low>`, `--no-facades`, `--facade-evidence <file.json>`, `--terrain <file.asc>`, `--style-pack <file.json>`, `--styles-report <file.json>`, `--view iso:<bearing>`, `--json`. Run `fl0wers --help` for the full list.
 
 ## Layout
 

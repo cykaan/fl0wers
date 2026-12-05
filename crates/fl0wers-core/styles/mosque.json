@@ -1,0 +1,14 @@
+{
+  "id": "mosque",
+  "name": "Mosque (Ottoman)",
+  "aliases": ["ottoman_mosque", "islamic", "place_of_worship"],
+  "about": "Prayer hall without storeys: a row of tall pointed-arch windows, a smaller arched row above on tall walls, an arched portal on the main wall. No balconies or shop fronts.",
+  "bays": {"min": 3.6, "max": 3.6, "margin": 1.0},
+  "windows": {"shape": "pointed_arch", "sills": true},
+  "rows": [
+    {"z0": 1.0, "z1": 3.2, "width": 0.4, "min_width": 0.8, "max_width": 1.4},
+    {"z0": 4.6, "z1": 6.0, "width": 0.28, "min_width": 0.6, "max_width": 1.0, "min_wall": 7.0}
+  ],
+  "ground": "portal",
+  "balconies": {"chance": 0}
+}

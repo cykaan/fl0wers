@@ -1,0 +1,10 @@
+{
+  "id": "house",
+  "name": "House",
+  "aliases": ["detached", "villa"],
+  "about": "Low house: a window per bay, an entrance, a balcony only on some two-storey houses.",
+  "bays": {"min": 2.6, "max": 3.5, "margin": 0.9},
+  "windows": {"shape": "rect", "width": 0.6, "min_width": 0.8, "max_width": 1.4, "sill": 0.9, "head": 2.3, "sills": true},
+  "ground": "entrance",
+  "balconies": {"chance": 0.3, "min_storeys": 2, "depth": 1.2}
+}

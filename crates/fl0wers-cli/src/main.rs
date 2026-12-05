@@ -22,6 +22,8 @@ OPTIONS:
       --no-facades            skip windows, doors, shop fronts and balconies
       --facade-detail <full|low>  low = panes and balcony slabs only (default: full)
       --facade-evidence <file.json>  windows observed in street photos (replaces the rules on those walls)
+      --style-pack <file.json>  add or replace building styles (repeatable; see styles/*.json)
+      --styles-report <file.json>  write each building's style, confidence and reason
       --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
                              <file>.source.txt next to it, if present, is the data credit
       --json                  print the report as JSON
@@ -66,6 +68,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut json = false;
     let mut focus: Option<(f64, f64, f64)> = None;
     let mut opts = BuildOptions::default();
+    let mut styles_report: Option<&String> = None;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--out" => out = Some(need(&mut it, a)?),
@@ -111,6 +114,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .map_err(|e| format!("cannot read {path}: {e}"))?;
                 opts.evidence = Some(std::sync::Arc::new(fl0wers_core::evidence::parse(&text)?));
             }
+            "--style-pack" => {
+                let path = need(&mut it, a)?;
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {path}: {e}"))?;
+                std::sync::Arc::make_mut(&mut opts.styles)
+                    .add_json(&text)
+                    .map_err(|e| format!("{path}: {e}"))?;
+            }
+            "--styles-report" => styles_report = Some(need(&mut it, a)?),
             "--terrain" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -145,6 +157,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
     if let Some(path) = out {
         std::fs::write(path, glb::write(&scene))
             .map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    if let Some(path) = styles_report {
+        let rows: Vec<serde_json::Value> = st
+            .style_choices
+            .iter()
+            .map(|(way, c)| serde_json::json!({"way": way, "style": c.style, "confidence": c.confidence, "reason": c.reason}))
+            .collect();
+        let text = serde_json::to_string_pretty(&serde_json::json!({"buildings": rows}))
+            .unwrap_or_default();
+        std::fs::write(path, text).map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     if let Some(path) = preview {
         let f = focus.map(|(lat, lon, r)| {
@@ -191,6 +213,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
             st.roofs_from_tag, st.roofs_guessed, st.roofs_simplified
         );
         if opts.facades {
+            println!(
+                "styles: {} | {} drawn plain because the map says too little",
+                st.styles
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                st.styles_unsure
+            );
             println!(
                 "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
                 st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls

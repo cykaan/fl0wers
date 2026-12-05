@@ -1,0 +1,10 @@
+{
+  "id": "apartment",
+  "name": "Modern apartment block",
+  "aliases": ["apartments", "modern", "contemporary"],
+  "about": "Concrete-frame apartment block: a window per bay on every storey, an entrance on the street side, railed balconies on the front and back walls.",
+  "bays": {"min": 2.6, "max": 3.5, "margin": 0.9},
+  "windows": {"shape": "rect", "width": 0.6, "min_width": 0.8, "max_width": 1.4, "sill": 0.9, "head": 2.3, "sills": true},
+  "ground": "entrance",
+  "balconies": {"chance": 0.8, "min_storeys": 3, "depth": 1.2}
+}

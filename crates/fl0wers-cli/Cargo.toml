@@ -12,3 +12,4 @@ path = "src/main.rs"
 
 [dependencies]
 fl0wers-core = { path = "../fl0wers-core" }
+serde_json = "1"

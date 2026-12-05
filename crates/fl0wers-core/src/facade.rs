@@ -1,29 +1,30 @@
-//! Rule-based facades: windows per storey, sills, an entrance door, shop fronts and
-//! railed balconies. OSM almost never maps these, so they are generated from the
-//! footprint, the storey count and the building type, deterministically per building.
+//! Facades drawn from a style pack (see `style.rs`): windows per storey or in fixed rows,
+//! sills, an entrance, a portal or shop fronts, and railed balconies. OSM almost never maps
+//! these, so they follow the building's style, deterministically per building.
 //!
 //! Walls that touch a neighbouring building (party walls) are left blind.
 
 use crate::mesh::{self, Mesh};
 use crate::roof::P2;
+use crate::style::{Ground, Shape, Style};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FacadeKind {
-    /// Plain windows on every storey.
-    Generic,
-    /// Homes and apartments: windows, a door, balconies when `balconies` is set.
-    Residential { balconies: bool },
-    /// Ground floor of shop windows, homes or offices above.
-    Shopfront,
-    /// Mosques and other places of worship: no storeys, balconies or shop fronts. Tall
-    /// windows with pointed (Ottoman) arches in a lower row, a smaller arched upper row on
-    /// tall walls, and an arched portal on the main wall.
-    Worship,
+fn door_s(margin: f64, bw: f64, k: usize) -> f64 {
+    margin + (k as f64 + 0.5) * bw
 }
 
-/// A window pane with a pointed arch on top: rectangle `z0..z1`, arch rising `rise` above it.
+/// Height of an arch of the given shape over a window `2 * hw` wide.
+pub fn arch_rise(shape: Shape, hw: f64) -> f64 {
+    match shape {
+        Shape::Rect => 0.0,
+        Shape::RoundArch => hw,
+        // equilateral pointed arch: two arcs of radius 2*hw, each centred on the other springing point
+        Shape::PointedArch => hw * 3f64.sqrt(),
+    }
+}
+
+/// A window (or door) pane `z0..z1` with the style's arch on top of `z1`.
 #[allow(clippy::too_many_arguments)]
-fn arched_pane(
+fn window(
     m: &mut Mesh,
     base: P2,
     u: P2,
@@ -32,38 +33,48 @@ fn arched_pane(
     hw: f64,
     z0: f64,
     z1: f64,
-    rise: f64,
+    shape: Shape,
     off: f64,
 ) {
     pane(m, base, u, n, s, hw, z0, z1, off);
-    // pointed arch: two circular arcs meeting at the apex, as a triangle fan from the springing line
-    let want = [n[0], n[1], 0.0];
-    let k = 8;
-    let apex = at(base, u, n, s, off, z1 + rise);
-    let mut prev = at(base, u, n, s - hw, off, z1);
-    for j in 1..=k {
-        let t = j as f64 / k as f64;
-        // left half: from the left springing point up to the apex along a curve bulging outwards
-        let ang = t * std::f64::consts::FRAC_PI_2;
-        let x = s - hw + hw * (1.0 - ang.cos()).min(1.0);
-        let z = z1 + rise * ang.sin();
-        let cur = if j == k {
-            apex
-        } else {
-            at(base, u, n, x, off, z)
-        };
-        tri_facing(m, [at(base, u, n, s, off, z1), prev, cur], want);
-        prev = cur;
+    if shape == Shape::Rect {
+        return;
     }
-    let mut prev = apex;
-    for j in (0..k).rev() {
-        let t = j as f64 / k as f64;
-        let ang = t * std::f64::consts::FRAC_PI_2;
-        let x = s + hw - hw * (1.0 - ang.cos()).min(1.0);
-        let z = z1 + rise * ang.sin();
-        let cur = at(base, u, n, x, off, z);
-        tri_facing(m, [at(base, u, n, s, off, z1), prev, cur], want);
-        prev = cur;
+    let want = [n[0], n[1], 0.0];
+    let k = 10;
+    // points along the arch from the left springing point over to the right one
+    let mut pts: Vec<(f64, f64)> = Vec::with_capacity(2 * k + 1);
+    match shape {
+        Shape::RoundArch => {
+            for j in 0..=2 * k {
+                let th = std::f64::consts::PI * (1.0 - j as f64 / (2 * k) as f64);
+                pts.push((s + hw * th.cos(), z1 + hw * th.sin()));
+            }
+        }
+        _ => {
+            let r = 2.0 * hw;
+            for j in 0..=k {
+                // left arc: centre at the right springing point, from 180 to 120 degrees
+                let th = std::f64::consts::PI * (1.0 - j as f64 / (3 * k) as f64);
+                pts.push((s + hw + r * th.cos(), z1 + r * th.sin()));
+            }
+            for j in (0..k).rev() {
+                let th = std::f64::consts::PI * (j as f64 / (3 * k) as f64);
+                pts.push((s - hw + r * th.cos(), z1 + r * th.sin()));
+            }
+        }
+    }
+    let c = at(base, u, n, s, off, z1);
+    for w in pts.windows(2) {
+        tri_facing(
+            m,
+            [
+                c,
+                at(base, u, n, w[0].0, off, w[0].1),
+                at(base, u, n, w[1].0, off, w[1].1),
+            ],
+            want,
+        );
     }
 }
 
@@ -212,7 +223,9 @@ pub struct FacadeInput<'a> {
     pub min_z: f64,
     pub wall_top: f64,
     pub level_height: f64,
-    pub kind: FacadeKind,
+    /// Storeys (from the map, photos or the default).
+    pub levels: f64,
+    pub style: &'a Style,
     pub seed: u64,
     pub detail: Detail,
     /// Photo evidence per outer-ring edge (same indexing as `rings[0]`), if any.
@@ -416,8 +429,11 @@ pub fn build_facade(
             })
     });
     let full = inp.detail == Detail::Full;
-    let balcony_style = rng.unit(); // per building: every bay vs alternate bays
-    let spacing = 2.6 + rng.unit() * 0.9;
+    let st_ = inp.style;
+    let first = rng.unit();
+    let balcony_style = first; // per building: every bay vs alternate bays
+    let balconies_on = first < st_.balcony_chance && inp.levels >= st_.balcony_min_storeys;
+    let spacing = st_.bay_min + rng.unit() * (st_.bay_max - st_.bay_min);
 
     for (ri, ring) in inp.rings.iter().enumerate() {
         for i in 0..ring.len() {
@@ -624,33 +640,69 @@ pub fn build_facade(
                     continue;
                 }
             }
-            if inp.kind == FacadeKind::Worship {
-                // mosque: tall pointed-arch windows, an upper arched row on tall walls, portal on the main wall
-                let h = inp.wall_top - inp.min_z;
-                let wb = 3.6;
-                let margin = 1.0;
-                let bays = (((l - 2.0 * margin) / wb).floor() as usize).max(1);
-                let bw = (l - 2.0 * margin) / bays as f64;
-                let main = ri == 0 && Some(i) == main_wall;
-                let portal = bays / 2;
-                let low_z0 = inp.min_z + 1.0;
-                let low_z1 = (inp.min_z + 3.2).min(inp.wall_top - 1.0);
-                for k in 0..bays {
-                    let s = margin + (k as f64 + 0.5) * bw;
-                    if main && k == portal && inp.min_z < 0.5 && bw >= 2.2 {
-                        // arched portal with a stone frame
-                        let phw = (bw * 0.4).min(1.3);
-                        let ptop = (inp.min_z + 3.0).min(inp.wall_top - 1.2);
-                        arched_pane(
+            let margin = if l > 5.0 { st_.margin } else { 0.4 };
+            let bays = (((l - 2.0 * margin) / spacing).floor() as usize).max(1);
+            let bw = (l - 2.0 * margin) / bays as f64;
+            let main = ri == 0 && Some(i) == main_wall;
+            let balcony_wall = ri == 0 && balconies_on && (main || Some(i) == balcony_wall_2);
+            let door_bay = bays / 2;
+            let shape = st_.shape;
+
+            // entrance or portal in the middle bay of the main wall
+            let mut taken = usize::MAX;
+            if main && inp.min_z < 0.5 && bw >= 1.4 {
+                match st_.ground {
+                    Ground::Entrance => {
+                        let dz1 = (inp.min_z + 2.2).min(inp.wall_top - 0.4);
+                        window(
                             &mut out.door,
                             base,
                             u,
                             n,
-                            s,
+                            door_s(margin, bw, door_bay),
+                            0.55,
+                            inp.min_z,
+                            dz1 - arch_rise(shape, 0.55),
+                            shape,
+                            0.05,
+                        );
+                        if full {
+                            wall_box(
+                                &mut out.frame,
+                                base,
+                                u,
+                                n,
+                                door_s(margin, bw, door_bay),
+                                0.9,
+                                0.0,
+                                0.9,
+                                dz1 + 0.25,
+                                dz1 + 0.4,
+                                FRONT | TOP | BOTTOM,
+                            ); // canopy
+                        }
+                        st.doors += 1;
+                        taken = door_bay;
+                    }
+                    Ground::Portal if bw >= 2.2 => {
+                        let phw = (bw * 0.4).min(1.3);
+                        let ptop = (inp.min_z + 3.0).min(inp.wall_top - 1.2);
+                        let pshape = if shape == Shape::Rect {
+                            Shape::RoundArch
+                        } else {
+                            shape
+                        };
+                        let ds = door_s(margin, bw, door_bay);
+                        window(
+                            &mut out.door,
+                            base,
+                            u,
+                            n,
+                            ds,
                             phw,
                             inp.min_z,
                             ptop,
-                            phw * 1.2,
+                            pshape,
                             0.3,
                         );
                         if full {
@@ -659,33 +711,38 @@ pub fn build_facade(
                                 base,
                                 u,
                                 n,
-                                s,
+                                ds,
                                 phw + 0.35,
                                 0.0,
                                 0.25,
                                 inp.min_z,
-                                ptop + phw * 1.2 + 0.3,
+                                ptop + arch_rise(pshape, phw) + 0.3,
                                 FRONT | TOP | SIDES,
                             );
                         }
                         st.doors += 1;
-                        continue;
+                        taken = door_bay;
                     }
-                    if low_z1 - low_z0 >= 1.0 {
-                        let hw = (bw * 0.2).clamp(0.4, 0.7);
-                        arched_pane(
-                            &mut out.glass,
-                            base,
-                            u,
-                            n,
-                            s,
-                            hw,
-                            low_z0,
-                            low_z1,
-                            hw * 1.1,
-                            0.04,
-                        );
-                        if full {
+                    _ => {}
+                }
+            }
+
+            if !st_.rows.is_empty() {
+                // a hall: fixed window rows, no storeys
+                let h = inp.wall_top - inp.min_z;
+                for k in (0..bays).filter(|&k| k != taken) {
+                    let s = margin + (k as f64 + 0.5) * bw;
+                    for row in st_.rows.iter().filter(|r| h >= r.min_wall) {
+                        let hw =
+                            (bw * row.width / 2.0).clamp(row.min_width / 2.0, row.max_width / 2.0);
+                        let z0 = inp.min_z + row.z0;
+                        let z1 =
+                            (inp.min_z + row.z1).min(inp.wall_top - arch_rise(shape, hw) - 0.3);
+                        if z1 - z0 < 0.6 {
+                            continue;
+                        }
+                        window(&mut out.glass, base, u, n, s, hw, z0, z1, shape, 0.04);
+                        if full && st_.sills {
                             wall_box(
                                 &mut out.frame,
                                 base,
@@ -695,32 +752,16 @@ pub fn build_facade(
                                 hw + 0.1,
                                 0.0,
                                 0.15,
-                                low_z0 - 0.1,
-                                low_z0,
+                                z0 - 0.1,
+                                z0,
                                 FRONT | TOP,
                             );
                         }
                         st.windows += 1;
                     }
-                    // upper row of smaller arched windows on tall prayer halls
-                    if h >= 7.0 {
-                        let hw = (bw * 0.14).clamp(0.3, 0.5);
-                        let z0 = inp.min_z + 4.6;
-                        let z1 = (z0 + 1.4).min(inp.wall_top - hw * 1.1 - 0.5);
-                        if z1 - z0 >= 0.6 {
-                            arched_pane(&mut out.glass, base, u, n, s, hw, z0, z1, hw * 1.1, 0.04);
-                            st.windows += 1;
-                        }
-                    }
                 }
                 continue;
             }
-            let margin = if l > 5.0 { 0.9 } else { 0.4 };
-            let bays = (((l - 2.0 * margin) / spacing).floor() as usize).max(1);
-            let bw = (l - 2.0 * margin) / bays as f64;
-            let main = ri == 0 && Some(i) == main_wall;
-            let balcony_wall = ri == 0 && (main || Some(i) == balcony_wall_2);
-            let door_bay = bays / 2;
 
             for f in 0..storeys {
                 let fz = inp.min_z + f as f64 * lh;
@@ -731,7 +772,10 @@ pub fn build_facade(
                 let ground = f == 0 && inp.min_z < 0.5;
                 for k in 0..bays {
                     let s = margin + (k as f64 + 0.5) * bw;
-                    if ground && inp.kind == FacadeKind::Shopfront && ri == 0 {
+                    if ground && k == taken {
+                        continue;
+                    }
+                    if ground && st_.ground == Ground::Shopfront && ri == 0 {
                         let hw = (bw * 0.42).min(2.2);
                         pane(
                             &mut out.glass,
@@ -762,35 +806,12 @@ pub fn build_facade(
                         st.shop_windows += 1;
                         continue;
                     }
-                    if ground && main && k == door_bay {
-                        pane(&mut out.door, base, u, n, s, 0.55, fz, fz + 2.2, 0.05);
-                        if full {
-                            wall_box(
-                                &mut out.frame,
-                                base,
-                                u,
-                                n,
-                                s,
-                                0.9,
-                                0.0,
-                                0.9,
-                                fz + 2.45,
-                                fz + 2.6,
-                                FRONT | TOP | BOTTOM,
-                            ); // canopy
-                        }
-                        st.doors += 1;
-                        continue;
-                    }
-                    let balcony = !ground
-                        && balcony_wall
-                        && matches!(inp.kind, FacadeKind::Residential { balconies: true })
-                        && bw >= 2.2
-                        && (balcony_style > 0.5 || k % 2 == 0);
-                    let hw = (bw * 0.3).clamp(0.4, 0.7);
+                    let balcony =
+                        !ground && balcony_wall && bw >= 2.2 && (balcony_style > 0.5 || k % 2 == 0);
+                    let hw = (bw * st_.win_width / 2.0).clamp(st_.win_min / 2.0, st_.win_max / 2.0);
                     if balcony {
                         let bhw = (bw * 0.46).min(1.6);
-                        let depth = 1.2;
+                        let depth = st_.balcony_depth;
                         // slab, front railing, side railings
                         if full {
                             wall_box(
@@ -837,26 +858,29 @@ pub fn build_facade(
                             );
                         }
                         // balcony door
-                        pane(
+                        let dhw = hw.min(0.55);
+                        let d1 = (fz + 2.2).min(top - 0.2) - arch_rise(shape, dhw);
+                        window(
                             &mut out.glass,
                             base,
                             u,
                             n,
                             s,
-                            hw.min(0.55),
+                            dhw,
                             fz + 0.05,
-                            (fz + 2.2).min(top - 0.2),
+                            d1,
+                            shape,
                             0.04,
                         );
                         st.balconies += 1;
                     } else {
-                        let z0 = fz + 0.9;
-                        let z1 = (fz + 2.3).min(top - 0.25);
+                        let z0 = fz + st_.sill;
+                        let z1 = (fz + st_.head).min(top - 0.25) - arch_rise(shape, hw);
                         if z1 - z0 < 0.6 {
                             continue;
                         }
-                        pane(&mut out.glass, base, u, n, s, hw, z0, z1, 0.04);
-                        if full {
+                        window(&mut out.glass, base, u, n, s, hw, z0, z1, shape, 0.04);
+                        if full && st_.sills {
                             wall_box(
                                 &mut out.frame,
                                 base,
@@ -883,6 +907,17 @@ pub fn build_facade(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::StyleSet;
+
+    /// A built-in style; `balconies` forces balconies on every eligible wall.
+    fn sty(id: &str, balconies: bool) -> &'static Style {
+        let mut s = StyleSet::default().get(id).clone();
+        if balconies {
+            s.balcony_chance = 1.0;
+            s.balcony_min_storeys = 0.0;
+        }
+        Box::leak(Box::new(s))
+    }
 
     fn rect(w: f64, d: f64) -> Vec<P2> {
         vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]]
@@ -897,7 +932,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 12.0,
             level_height: 3.0,
-            kind: FacadeKind::Residential { balconies: true },
+            levels: 4.0,
+            style: sty("apartment", true),
             seed: 1,
             detail: Detail::Full,
             evidence: &[],
@@ -953,7 +989,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 13.0,
             level_height: 3.0,
-            kind: FacadeKind::Generic,
+            levels: 3.0,
+            style: sty("generic", false),
             seed: 4,
             detail: Detail::Full,
             evidence: &ev,
@@ -1019,7 +1056,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 12.0,
             level_height: 3.0,
-            kind: FacadeKind::Generic,
+            levels: 3.0,
+            style: sty("generic", false),
             seed: 5,
             detail: Detail::Full,
             evidence: &evs,
@@ -1042,7 +1080,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 10.0,
             level_height: 3.0,
-            kind: FacadeKind::Worship,
+            levels: 3.0,
+            style: sty("mosque", false),
             seed: 9,
             detail: Detail::Full,
             evidence: &[],
@@ -1073,7 +1112,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 9.0,
             level_height: 3.0,
-            kind: FacadeKind::Generic,
+            levels: 3.0,
+            style: sty("generic", false),
             seed: 2,
             detail: Detail::Full,
             evidence: &[],
@@ -1110,7 +1150,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 10.0,
             level_height: 3.0,
-            kind: FacadeKind::Generic,
+            levels: 3.0,
+            style: sty("generic", false),
             seed: 3,
             detail: Detail::Full,
             evidence: &ev,
@@ -1131,7 +1172,8 @@ mod tests {
             min_z: 0.0,
             wall_top: 15.0,
             level_height: 3.0,
-            kind: FacadeKind::Residential { balconies: true },
+            levels: 4.0,
+            style: sty("apartment", true),
             seed: seed_of(&r),
             detail: Detail::Full,
             evidence: &[],

@@ -1,0 +1,10 @@
+{
+  "id": "plain",
+  "name": "Plain (style unknown)",
+  "aliases": [],
+  "about": "Used when the map says too little to tell the style: plain windows and an entrance, nothing that could be wrong (no balconies, no shop fronts, no ornament).",
+  "bays": {"min": 2.8, "max": 3.4, "margin": 0.9},
+  "windows": {"shape": "rect", "width": 0.55, "min_width": 0.8, "max_width": 1.2, "sill": 0.9, "head": 2.2, "sills": false},
+  "ground": "entrance",
+  "balconies": {"chance": 0}
+}
