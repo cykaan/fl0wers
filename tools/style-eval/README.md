@@ -60,3 +60,24 @@ By kind: industrial 100%, house 83%, public 77%, apartment 75%, commercial 27%, 
 Offices in Kızılay and Levent look like their neighbours in every way the map shows (same
 size, same shopping-street land use, similar storeys), so most are drawn as shops with flats
 above.
+
+## Phase 5: style from street photos (`photo_style.py`)
+
+Each labelled building's photo crop (clean crops saved by `label_persp.py` / `label_sheets.py` as
+`crops/<way id>.jpg`) is shown to CLIP (ViT-B/32, OpenAI weights, via `open_clip`, zero-shot)
+with a few fixed descriptions per style, written once before the first run. Where the photo is
+sure (p ≥ 0.6) it decides; elsewhere the map rules do. `--write` saves the photo's choices as
+`{"<way id>": "<style id>"}` for `fl0wers build --style-file` (MCP: `style_file_path`).
+
+| On the 39 labelled buildings | Correct | Harmful |
+| --- | --- | --- |
+| Map rules (0.7–0.8) | 24 = 62% | 1 |
+| Photo alone | 26 = 67% | – |
+| Photo if sure, else rules | 29 = 74% | – |
+| Same, places of worship left to the map (as written to Fl0wers) | 31 = 79% | 0 |
+
+The worship rule was added after seeing the first result (two mosques were taken for other
+buildings by the photo), so 74% is the honest first-run number; both clear the phase 5 gate
+(10 points above the rules). 39 buildings is a small set: one building is 2.6 points.
+The photo mostly fixes Sultanahmet's modern buildings (7 of 15 now right) and still takes some
+4–6 storey modern buildings for Ottoman houses.

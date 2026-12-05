@@ -32,7 +32,7 @@ so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m
 | 2. Turkey's historic fabric (closed at 62%: drawing done in 0.7, gate not met, accepted) | Ottoman house (cumba, wide eaves, tall narrow windows, hipped tile roof); külliye buildings (medrese, han, hamam, türbe: arcades, rows of domes); context signals | 80% correct style on the Sultanahmet + Safranbolu test set |
 | 3. Turkey's modern range | gecekondu, mass housing, early Republic public buildings, industrial, malls, office towers; L/U hipped roofs, sawtooth, mansard | 80% on 5 test areas; 1 km² still builds in under 1 s |
 | 4. World styles + agent-written styles (done in 0.8) | churches, European city blocks, Soviet panel blocks, Mediterranean, North American houses, rural; MCP tools to define, apply and preview a style | an agent writes a described style (e.g. a Safranbolu house) as a file and applies it |
-| 5. Learning style from photos | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
+| 5. Learning style from photos (gate met, first step) | style classifier from street photos, regional priors from photos, East Asian and other regional styles | on buildings with photos, style accuracy at least 10 points above rules |
 
 ## Phase 1 result
 
@@ -119,6 +119,16 @@ applied to Safranbolu's old town (16 houses; mosques keep their own style):
 Right-angled L, T, U and Z outlines now get hipped and gabled roofs too: the outline is covered
 with up to four rectangles, each with its own roof, meeting like a cross roof. Outlines that are
 neither convex nor right-angled still fall back to a flat roof.
+
+## Phase 5, first step
+
+A zero-shot image model (CLIP) looks at each building's street photo and picks a style; where it
+is sure it overrules the map rules, places of worship stay with the map. On the 39 hand-labelled
+buildings: 62% → 79% correct (74% on the first, untouched run), harmful choices 1 → 0. Gate
+(10 points above rules on buildings with photos) met. The model runs as a separate tool
+(`tools/style-eval/photo_style.py`, Python, ~350 MB of weights) and hands Fl0wers a file
+(`--style-file`); Fl0wers itself stays small. Still to come: more labelled buildings, offices
+in shopping streets, regional priors from photos.
 
 ## Measures
 

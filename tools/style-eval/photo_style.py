@@ -1,6 +1,11 @@
 """Phase 5 test: tell a building's style from a street photo with a zero-shot image model.
 
 usage: photo_style.py <labels.json> <rules_report_dir> <area>=<crops_dir>[,<crops_dir>...] ...
+                      [--write <dir>]
+
+--write <dir> writes <dir>/<area>.photo-styles.json ({"<way id>": "<style id>"}) for every
+building with a photo where the photo is sure; `fl0wers build --style-file` reads it. Places of
+worship (the map's rules chose mosque or church) are left to the map.
 
 For every hand-labelled building that has a photo crop (made by label_persp.py /
 label_sheets.py, which save clean crops as crops/<way id>.jpg), CLIP (ViT-B/32, OpenAI
@@ -38,11 +43,17 @@ RULES_OK = {'ottoman_house': {'ottoman_house'}, 'kulliye': {'kulliye'}, 'mosque'
             'modern': {'apartment', 'shop_apartment', 'generic', 'house', 'modern_tr', 'commercial',
                        'office', 'toki_block'}}
 SURE = 0.6  # photo probability needed to overrule the map rules
+TO_STYLE = {'ottoman_house': 'ottoman_house', 'modern': 'generic', 'mosque': 'mosque', 'kulliye': 'kulliye'}
+WORSHIP = {'mosque', 'church'}
 
 
 def main():
-    lab = json.load(open(sys.argv[1]))['areas']
-    rep_dir = sys.argv[2]
+    args = sys.argv[1:]
+    out_dir = None
+    if '--write' in args:
+        i = args.index('--write'); out_dir = args[i + 1]; del args[i:i + 2]
+    lab = json.load(open(args[0]))['areas']
+    rep_dir = args[1]
     model, _, prep = open_clip.create_model_and_transforms('ViT-B-32-quickgelu', pretrained='openai')
     tok = open_clip.get_tokenizer('ViT-B-32-quickgelu')
     model.eval()
@@ -53,10 +64,11 @@ def main():
         owner = [c for c in classes for _ in PROMPTS[c]]
         T = torch.stack([t[[i for i, o in enumerate(owner) if o == c]].mean(0) for c in classes])
         T = T / T.norm(dim=-1, keepdim=True)
-    n = r_ok = p_ok = c_ok = 0
+    n = r_ok = p_ok = c_ok = s_ok = 0
     conf = collections.Counter()
     rows = []
-    for arg in sys.argv[3:]:
+    for arg in args[2:]:
+        written = {}
         area, dirs = arg.split('=')
         rules = {str(x['way']): x['style'] for x in json.load(open(os.path.join(rep_dir, area + '.json')))['buildings']}
         for way, truth in lab[area].items():
@@ -76,15 +88,24 @@ def main():
             rule = rules.get(way, '(none)')
             rule_right = rule in RULES_OK[truth]
             comb_right = (photo == truth) if pp >= SURE else rule_right
-            n += 1; r_ok += rule_right; p_ok += photo == truth; c_ok += comb_right
+            # as written to Fl0wers: places of worship stay with the map
+            use = pp >= SURE and rule not in WORSHIP
+            safe_right = (photo == truth) if use else rule_right
+            if use:
+                written[way] = TO_STYLE[photo]
+            n += 1; r_ok += rule_right; p_ok += photo == truth; c_ok += comb_right; s_ok += safe_right
             conf[(truth, photo)] += 1
             rows.append((area, way, truth, rule, photo, round(pp, 2)))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+            json.dump(written, open(os.path.join(out_dir, area + '.photo-styles.json'), 'w'), indent=1)
     for r in rows:
         print(*r)
     print(f'\nbuildings with a photo: {n}')
     print(f'map rules       {r_ok}/{n} = {100 * r_ok / n:.0f}%')
     print(f'photo alone     {p_ok}/{n} = {100 * p_ok / n:.0f}%')
     print(f'photo if sure (p >= {SURE}), else rules  {c_ok}/{n} = {100 * c_ok / n:.0f}%')
+    print(f'same, places of worship left to the map  {s_ok}/{n} = {100 * s_ok / n:.0f}%')
     print('truth -> photo:', dict(conf))
 
 

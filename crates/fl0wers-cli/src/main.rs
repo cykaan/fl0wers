@@ -26,6 +26,8 @@ OPTIONS:
       --styles-report <file.json>  write each building's style, confidence and reason
       --style <id>           draw every building (except places of worship) in this style
       --style-for <way>=<id> draw one building (OSM way id) in this style (repeatable)
+      --style-file <file>    styles per building from a JSON file of way id -> style id
+                             (e.g. from street photos: tools/style-eval/photo_style.py)
       --list-styles          list the available styles (built-in and --style-pack) and exit
       --heights <file.json>  building heights from another dataset where the map has none
                              (see tools/heights/README.md)
@@ -142,6 +144,25 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.style_for.insert(w, id.trim().to_string());
             }
             "--list-styles" => list_styles = true,
+            "--style-file" => {
+                let path = need(&mut it, a)?;
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {path}: {e}"))?;
+                let v: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+                for (w, id) in v
+                    .as_object()
+                    .ok_or(format!("{path}: want {{\"<way id>\": \"<style id>\"}}"))?
+                {
+                    let w: i64 = w
+                        .parse()
+                        .map_err(|_| format!("{path}: '{w}' is not a way id"))?;
+                    let id = id
+                        .as_str()
+                        .ok_or(format!("{path}: style ids must be strings"))?;
+                    opts.style_for.insert(w, id.to_string());
+                }
+            }
             "--heights" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)

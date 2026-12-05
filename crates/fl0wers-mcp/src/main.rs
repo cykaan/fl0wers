@@ -204,6 +204,19 @@ impl Server {
         if let Some(id) = a["style"].as_str() {
             o.style_all = Some(id.to_string());
         }
+        if let Some(p) = a["style_file_path"].as_str() {
+            let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
+            let v: Value = serde_json::from_str(&text).map_err(|e| format!("{p}: {e}"))?;
+            for (w, id) in v
+                .as_object()
+                .ok_or(format!("{p}: want {{\"<way id>\": \"<style id>\"}}"))?
+            {
+                let w: i64 = w
+                    .parse()
+                    .map_err(|_| format!("{p}: '{w}' is not a way id"))?;
+                o.style_for.insert(w, id.as_str().unwrap_or("").to_string());
+            }
+        }
         if let Some(m) = a["style_for"].as_object() {
             for (w, id) in m {
                 let w: i64 = w
@@ -571,6 +584,7 @@ fn tools() -> Value {
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},
+                    "style_file_path": {"type": "string", "description": "JSON file {\"<way id>\": \"<style id>\"}, e.g. styles read from street photos (tools/style-eval/photo_style.py)."},
                     "style_for": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Style per building: {\"<OSM way id>\": \"<style id>\"}. Wins over style."},
                     "view": view.clone(),
                     "size": size.clone()
