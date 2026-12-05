@@ -18,6 +18,8 @@ pub enum RoofShape {
     Dome,
     Onion,
     Cone,
+    /// Steep lower slopes (a storey of dormered attic) under a low hipped top.
+    Mansard,
 }
 
 impl RoofShape {
@@ -33,7 +35,8 @@ impl RoofShape {
             "onion" => (RoofShape::Onion, false),
             "cone" | "conical" => (RoofShape::Cone, false),
             "gambrel" | "saltbox" => (RoofShape::Gabled, true),
-            "mansard" | "half-hipped" | "side_hipped" | "half_hipped" => (RoofShape::Hipped, true),
+            "mansard" => (RoofShape::Mansard, false),
+            "half-hipped" | "side_hipped" | "half_hipped" => (RoofShape::Hipped, true),
             "round" | "zakomar" => (RoofShape::Dome, true),
             _ => return None,
         })
@@ -48,6 +51,7 @@ impl RoofShape {
             RoofShape::Dome => "dome",
             RoofShape::Onion => "onion",
             RoofShape::Cone => "cone",
+            RoofShape::Mansard => "mansard",
         }
     }
     pub fn is_sloped(self) -> bool {
@@ -198,6 +202,8 @@ pub fn default_roof_height(shape: RoofShape, ring: &[P2]) -> f64 {
             (short * 0.29).clamp(1.0, 8.0)
         }
         RoofShape::Skillion => (short * 0.15).clamp(0.5, 4.0),
+        // an attic storey (~3 m) plus a low top
+        RoofShape::Mansard => (3.0 + short * 0.1).clamp(3.0, 5.5),
         RoofShape::Dome => r,
         RoofShape::Onion => r * 1.5,
         RoofShape::Cone => (r * 3.0).max(2.0),
@@ -527,6 +533,10 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
     if !s.holes.is_empty() && used.is_sloped() {
         used = RoofShape::Flat;
     }
+    if used == RoofShape::Mansard && (!is_quad(outer) || short_long(outer).0 < 6.0) {
+        // only on simple four-sided footprints wide enough for an attic; else hipped
+        used = RoofShape::Hipped;
+    }
     if matches!(used, RoofShape::Gabled | RoofShape::Hipped)
         && !is_quad(outer)
         && s.holes.is_empty()
@@ -634,6 +644,22 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
                     soffit(outer, &ring, ze, roof);
                 }
                 RoofShape::Hipped => hipped(orient_quad(outer, s.across), z, s.roof_h, roof),
+                RoofShape::Mansard => {
+                    // steep lower band (~70 degrees) holding the attic, then a low hipped top
+                    let h1 = (s.roof_h * 0.7).min(3.2);
+                    let inset = h1 * 0.36;
+                    let inner = offset_ring(outer, -inset);
+                    for i in 0..4 {
+                        let j = (i + 1) % 4;
+                        roof.quad(
+                            p3(outer[i], z),
+                            p3(outer[j], z),
+                            p3(inner[j], z + h1),
+                            p3(inner[i], z + h1),
+                        );
+                    }
+                    hipped(orient_quad(&inner, s.across), z + h1, s.roof_h - h1, roof);
+                }
                 RoofShape::Pyramidal | RoofShape::Cone => {
                     profile_roof(outer, centroid(outer), z, s.roof_h, PYRAMID, roof)
                 }
@@ -785,6 +811,23 @@ pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mansard_has_a_steep_band_and_a_low_top() {
+        let (used, _, roof) = run(RoofShape::Mansard, &rect(16.0, 12.0));
+        assert_eq!(used, RoofShape::Mansard);
+        let top = roof.bounds().unwrap().1[2];
+        assert!(top > 6.0 + 3.0 && top < 6.0 + 5.6, "{top}");
+        // every roof face looks up and out
+        for n in roof.normals.iter() {
+            assert!(n[2] > 0.0, "{n:?}");
+        }
+        // too narrow or not four-sided: hipped instead
+        assert_eq!(
+            run(RoofShape::Mansard, &rect(8.0, 5.0)).0,
+            RoofShape::Hipped
+        );
+    }
 
     #[test]
     fn l_shapes_get_a_cross_roof() {

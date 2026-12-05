@@ -89,7 +89,7 @@ Second step: gecekondu (a dense patch of very small houses: one or two low store
 windows, low tile roof), TOKİ tower block (8+ storeys, compact, two-tone render, few balconies)
 and sawtooth roofs on workshop halls. New context: the neighbourhood's grain (how many buildings
 stand within 60 m, and their median size). Scores unchanged (87%; phase 2 still 62%); every
-area still builds in under 0.1 s. Mansard roofs and offices in shopping streets are still open.
+area still builds in under 0.1 s. Mansard roofs followed (steep attic band under a low hipped top; used by the European city block). Offices in shopping streets are still open.
 
 ![Gecekondu](docs/phase3_gecekondu.png)
 ![TOKİ](docs/phase3_toki.png)

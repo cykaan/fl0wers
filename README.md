@@ -71,7 +71,7 @@ Early (v0.8). This is the first working slice:
 - [x] Local metre projection around the data's centre
 - [x] Buildings at their real footprints (any polygon), height from `height`, else `building:levels` x storey height, else a default
 - [x] Simple 3D Buildings: `building:part`, `min_height` / `building:min_level` (outlines with parts are drawn by their parts)
-- [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone (gambrel, mansard and round map to the nearest shape), with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
+- [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone, mansard, sawtooth (gambrel and round map to the nearest shape); right-angled L/T/U outlines get cross roofs, with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
 - [x] Courtyards from multipolygon relations (inner rings)
 - [x] `building:colour` and `roof:colour` (hex or common names)
 - [x] Rule-based facades (OSM rarely maps them): windows with sills on every storey, an entrance door with a canopy, shop windows with awnings on the ground floor of shops, railed balconies on apartments; walls touching a neighbour stay blind. Deterministic per building. `--facade-detail low` keeps only panes and balcony slabs; `--no-facades` turns them off.

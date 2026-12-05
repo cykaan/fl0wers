@@ -2,14 +2,14 @@
   "id": "european_block",
   "name": "European city block (19th-century)",
   "aliases": ["haussmann", "gruenderzeit", "gründerzeit", "historicism", "perimeter_block", "art_nouveau"],
-  "about": "Four to six tall storeys round a courtyard: tall windows on a regular grid with sills, shop fronts on the street, a few shallow balconies on the upper floors, a hipped roof with a short overhang, pale render.",
+  "about": "Four to six tall storeys round a courtyard: tall windows on a regular grid with sills, shop fronts on the street, a few shallow balconies on the upper floors, a mansard roof (a steep attic storey under a low top), pale render.",
   "storey_height": 3.6,
   "default_storeys": 5,
   "bays": {"min": 2.6, "max": 3.2, "margin": 1.0},
   "windows": {"shape": "rect", "width": 0.45, "min_width": 0.9, "max_width": 1.3, "sill": 0.8, "head": 2.9, "sills": true},
   "ground": "shopfront",
   "balconies": {"chance": 0.3, "min_storeys": 4, "depth": 0.7},
-  "roof": {"shape": "hipped", "eaves": 0.3},
+  "roof": {"shape": "mansard"},
   "palette": ["#e9dfc9", "#ddd2bb", "#efe7d8", "#d6c7aa", "#e3d9cc", "#c9c1b3"],
   "regions": ["FR", "DE", "AT", "IT", "ES", "BE", "NL", "CZ", "HU", "PL", "CH"]
 }
