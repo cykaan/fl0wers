@@ -192,6 +192,10 @@ impl Server {
                 .add_json(&text)
                 .map_err(|e| format!("{p}: {e}"))?;
         }
+        if let Some(p) = a["heights_path"].as_str() {
+            let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
+            o.heights = Some(Arc::new(fl0wers_core::evidence::parse_heights(&text)?));
+        }
         if let Some(p) = a["terrain_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             let mut t = terrain::Terrain::parse_asc(&text)?;
@@ -310,9 +314,9 @@ fn size_of(a: &Value) -> Result<u32, String> {
 
 fn report(st: &Stats) -> String {
     let mut s = format!(
-        "{} buildings ({} parts, {} courtyards), {} roads ({:.2} km), {} trees; {} triangles; level size {:.0} x {:.0} x {:.0} m.\nHeights: {} from height tag, {} from building:levels, {} default.\nRoofs: {}.",
+        "{} buildings ({} parts, {} courtyards), {} roads ({:.2} km), {} trees; {} triangles; level size {:.0} x {:.0} x {:.0} m.\nHeights: {} from height tag, {} from building:levels, {} from another dataset, {} default.\nRoofs: {}.",
         st.buildings, st.building_parts, st.courtyards, st.roads, st.road_km, st.trees, st.tris,
-        st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_default,
+        st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_from_dataset, st.heights_default,
         st.roofs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
     );
     if !st.styles.is_empty() {
@@ -393,6 +397,7 @@ fn tools() -> Value {
                     "facade_detail": {"type": "string", "enum": ["full", "low"], "description": "'low' keeps only panes and balcony slabs (about a third of the triangles)."},
                     "guess_roofs": {"type": "boolean", "description": "Guess roof shapes where the map has none (default true)."},
                     "style_pack_paths": {"type": "array", "items": {"type": "string"}, "description": "Extra building style packs (JSON files like styles/*.json in the repo); they add or replace styles by id."},
+                    "heights_path": {"type": "string", "description": "Building heights from another dataset ({\"source\", \"buildings\": {way id: metres}}; see tools/heights/ms_heights.py), used where the map has none."},
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "view": view.clone(),

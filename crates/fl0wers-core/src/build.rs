@@ -93,6 +93,8 @@ pub struct BuildOptions {
     pub evidence: Option<std::sync::Arc<Evidence>>,
     /// Building styles (built-in packs plus any added with `--style-pack`).
     pub styles: std::sync::Arc<style::StyleSet>,
+    /// Building heights from another dataset, used where the map has none.
+    pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
     /// Real ground heights. Without it the ground is flat at z = 0.
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
 }
@@ -108,6 +110,7 @@ impl Default for BuildOptions {
             facade_detail: facade::Detail::Full,
             evidence: None,
             styles: Default::default(),
+            heights: None,
             terrain: None,
         }
     }
@@ -148,6 +151,8 @@ pub struct Stats {
     /// Photo walls whose positions were anchored (measured plane, photos agree).
     pub walls_anchored: usize,
     pub heights_from_photo: usize,
+    /// Heights taken from another dataset (`--heights`).
+    pub heights_from_dataset: usize,
     pub roads: usize,
     pub road_km: f64,
     pub trees: usize,
@@ -351,6 +356,12 @@ struct Candidate {
     tags: Tags,
     is_part: bool,
     bbox: [f64; 4],
+}
+
+/// Storeys in a building of total height `h` (roof included): a pitched roof or a parapet
+/// takes about 1.5 m, each storey `lh`.
+fn storeys_of(h: f64, lh: f64) -> f64 {
+    ((h - 1.5).max(lh) / lh).round().max(1.0)
 }
 
 fn bbox(r: &[P2]) -> [f64; 4] {
@@ -690,6 +701,14 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             None
         };
         let levels = tag_levels.or(photo_levels);
+        // a height from another dataset, only where the map has neither height nor levels
+        let ds_height = if levels.is_none() && parse_num(t, "height").is_none() {
+            opts.heights
+                .as_ref()
+                .and_then(|h| h.by_way.get(&c.way).copied())
+        } else {
+            None
+        };
         let area = mesh::signed_area(&c.outer).abs();
 
         // Style: decided before the roof and colours, which it may set.
@@ -699,9 +718,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             .filter(|p| (p[0] - ctr[0]).powi(2) + (p[1] - ctr[1]).powi(2) < 200.0 * 200.0)
             .count();
         let lv_est = levels
-            .or_else(|| parse_num(t, "height").map(|h| (h / lh).floor().max(1.0)))
+            .or_else(|| {
+                parse_num(t, "height")
+                    .or(ds_height)
+                    .map(|h| storeys_of(h, lh))
+            })
             .unwrap_or(opts.default_levels as f64);
-        let known = levels.is_some() || parse_num(t, "height").is_some();
+        let known = levels.is_some() || parse_num(t, "height").is_some() || ds_height.is_some();
         let choice = (opts.facades && gets_facade(t)).then(|| {
             let mut ch = style::detect(
                 &opts.styles,
@@ -795,8 +818,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
 
         // Wall top: `height` includes the roof; `building:levels` does not.
-        let wall_top = if let Some(h) = parse_num(t, "height").filter(|h| *h > 0.0) {
-            st.heights_from_tag += 1;
+        let tag_h = parse_num(t, "height").filter(|h| *h > 0.0);
+        let wall_top = if let Some(h) = tag_h.or(ds_height) {
+            if tag_h.is_some() {
+                st.heights_from_tag += 1;
+            } else {
+                st.heights_from_dataset += 1;
+            }
             if h - roof_h < min_z + 0.5 {
                 roof_h = ((h - min_z) * 0.5).max(0.0);
             }
@@ -1145,6 +1173,20 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 "user-supplied height grid"
             } else {
                 t.source.trim()
+            }
+        ));
+    }
+    if let Some(h) = opts
+        .heights
+        .as_ref()
+        .filter(|_| st.heights_from_dataset > 0)
+    {
+        scene.attribution.push_str(&format!(
+            "; building heights: {}",
+            if h.source.is_empty() {
+                "user-supplied dataset"
+            } else {
+                &h.source
             }
         ));
     }

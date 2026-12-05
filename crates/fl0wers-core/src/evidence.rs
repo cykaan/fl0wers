@@ -197,6 +197,39 @@ pub fn parse(text: &str) -> Result<Evidence, String> {
     Ok(ev)
 }
 
+/// Building heights from another dataset (e.g. satellite-derived), by OSM way id:
+/// `{"source": "...", "buildings": {"<way id>": <metres>, ...}}`. Used only where the map
+/// itself gives neither `height` nor `building:levels`.
+#[derive(Debug, Clone, Default)]
+pub struct Heights {
+    pub source: String,
+    pub by_way: BTreeMap<i64, f64>,
+}
+
+pub fn parse_heights(text: &str) -> Result<Heights, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("heights JSON: {e}"))?;
+    let mut h = Heights {
+        source: v
+            .get("source")
+            .and_then(|s| s.as_str())
+            .unwrap_or("")
+            .to_string(),
+        ..Default::default()
+    };
+    let b = v
+        .get("buildings")
+        .and_then(|b| b.as_object())
+        .ok_or("heights JSON needs a \"buildings\" object")?;
+    for (k, x) in b {
+        if let (Ok(id), Some(m)) = (k.parse::<i64>(), x.as_f64()) {
+            if (2.0..=600.0).contains(&m) {
+                h.by_way.insert(id, m);
+            }
+        }
+    }
+    Ok(h)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

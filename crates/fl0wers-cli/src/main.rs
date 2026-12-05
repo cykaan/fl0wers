@@ -24,6 +24,8 @@ OPTIONS:
       --facade-evidence <file.json>  windows observed in street photos (replaces the rules on those walls)
       --style-pack <file.json>  add or replace building styles (repeatable; see styles/*.json)
       --styles-report <file.json>  write each building's style, confidence and reason
+      --heights <file.json>  building heights from another dataset where the map has none
+                             (see tools/heights/ms_heights.py)
       --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
                              <file>.source.txt next to it, if present, is the data credit
       --json                  print the report as JSON
@@ -123,6 +125,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .map_err(|e| format!("{path}: {e}"))?;
             }
             "--styles-report" => styles_report = Some(need(&mut it, a)?),
+            "--heights" => {
+                let path = need(&mut it, a)?;
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {path}: {e}"))?;
+                opts.heights = Some(std::sync::Arc::new(fl0wers_core::evidence::parse_heights(
+                    &text,
+                )?));
+            }
             "--terrain" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -244,7 +254,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 st.walls_from_photo, st.walls_anchored, st.windows_from_photo, st.balconies_from_photo, st.relief_blocks, st.heights_from_photo
             );
         }
-        if opts.evidence.is_some() || st.terrain_base.is_some() {
+        if opts.evidence.is_some() || st.terrain_base.is_some() || st.heights_from_dataset > 0 {
             println!("attribution: {}", scene.attribution);
         }
     }
