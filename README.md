@@ -96,9 +96,13 @@ Early (v0.8). This is the first working slice:
 
 ![Gameplay markers in Malatya: yellow cover, blue loot at a door, green spawn](docs/gameplay_malatya.png)
 
-Planned next: a short pipe language
+- [x] Enterable ground floors (`--interiors`, MCP `interiors: true`): doors stand open (the hole goes through the wall; shop fronts keep one bay open), and four-sided buildings get an inner wall lining, floor, ceiling and rooms split by partition walls, each with a doorway so every room can be reached. Rooms are named by building kind (living room, kitchen, bedroom, bathroom; shop floor, storage; workshop; open office; hall, classroom). With `--gameplay`, rooms go into the gameplay file and each room gets a loot point. `--cutaway <m>` cuts the preview at a height to look inside.
+
+![Rooms of a shop and flats, preview cut at 2.6 m](docs/interiors_cutaway.png)
+
+Planned next: upper floors with stairs, a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
-indoor layouts, `.osm.pbf` input and an Unreal level manifest.
+`.osm.pbf` input and an Unreal level manifest.
 
 ## Numbers (release build, one laptop-class CPU core)
 

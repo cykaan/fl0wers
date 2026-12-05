@@ -11,6 +11,7 @@ pub mod evidence;
 pub mod facade;
 pub mod gameplay;
 pub mod glb;
+pub mod interior;
 pub mod mesh;
 pub mod osm;
 pub mod render;

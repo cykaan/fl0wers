@@ -29,6 +29,8 @@ OPTIONS:
       --style-file <file>    styles per building from a JSON file of way id -> style id
                              (e.g. from street photos: tools/style-eval/photo_style.py)
       --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
+      --cutaway <m>          preview only: cut everything above this height away (to see rooms)
+      --interiors            enterable ground floors: open doors, rooms with doorways (four-sided buildings)
       --gameplay-markers     also show those points as coloured posts in the level and preview
       --list-styles          list the available styles (built-in and --style-pack) and exit
       --heights <file.json>  building heights from another dataset where the map has none
@@ -80,6 +82,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut styles_report: Option<&String> = None;
     let mut list_styles = false;
     let mut gameplay_out: Option<&String> = None;
+    let mut cutaway: Option<f32> = None;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--out" => out = Some(need(&mut it, a)?),
@@ -150,6 +153,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--gameplay" => {
                 gameplay_out = Some(need(&mut it, a)?);
                 opts.gameplay = true;
+            }
+            "--interiors" => opts.interiors = true,
+            "--cutaway" => {
+                cutaway = Some(
+                    need(&mut it, a)?
+                        .parse::<f32>()
+                        .map_err(|_| "--cutaway wants a height in metres".to_string())?,
+                )
             }
             "--gameplay-markers" => {
                 opts.gameplay = true;
@@ -248,7 +259,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             let xy = fl0wers_core::build::Projection::new(st.centre[0], st.centre[1]).xy(lat, lon);
             ([xy[0] as f32, xy[1] as f32], r as f32)
         });
-        let rgb = render::render_focus(&scene, view, size, f);
+        let cut = cutaway.map(|z| scene.cutaway(z));
+        let rgb = render::render_focus(cut.as_ref().unwrap_or(&scene), view, size, f);
         std::fs::write(path, render::to_png(&rgb, size))
             .map_err(|e| format!("cannot write {path}: {e}"))?;
     }

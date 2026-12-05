@@ -95,8 +95,9 @@ pub struct FacadeMeshes {
     pub frame: Mesh,
     pub slab: Mesh,
     pub door: Mesh,
-    /// Where the doors are: (x, y, outward normal x, y), for gameplay markers.
-    pub doors_at: Vec<[f64; 4]>,
+    /// Where the doors are: (x, y, outward normal x, y, half width, height above the
+    /// wall's foot), for gameplay markers and door openings.
+    pub doors_at: Vec<[f64; 6]>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -234,6 +235,8 @@ pub struct FacadeInput<'a> {
     pub detail: Detail,
     /// Photo evidence per outer-ring edge (same indexing as `rings[0]`), if any.
     pub evidence: &'a [Option<EdgeEvidence>],
+    /// Doors stand open (no door leaf; shop fronts keep one bay open), for enterable buildings.
+    pub open_doors: bool,
 }
 
 /// Small deterministic generator (SplitMix64).
@@ -658,18 +661,20 @@ pub fn build_facade(
                 match st_.ground {
                     Ground::Entrance => {
                         let dz1 = (inp.min_z + 2.2).min(inp.wall_top - 0.4);
-                        window(
-                            &mut out.door,
-                            base,
-                            u,
-                            n,
-                            door_s(margin, bw, door_bay),
-                            0.55,
-                            inp.min_z,
-                            dz1 - arch_rise(shape, 0.55),
-                            shape,
-                            0.05,
-                        );
+                        if !inp.open_doors {
+                            window(
+                                &mut out.door,
+                                base,
+                                u,
+                                n,
+                                door_s(margin, bw, door_bay),
+                                0.55,
+                                inp.min_z,
+                                dz1 - arch_rise(shape, 0.55),
+                                shape,
+                                0.05,
+                            );
+                        }
                         if full {
                             wall_box(
                                 &mut out.frame,
@@ -687,8 +692,14 @@ pub fn build_facade(
                         }
                         st.doors += 1;
                         let ds = door_s(margin, bw, door_bay);
-                        out.doors_at
-                            .push([base[0] + u[0] * ds, base[1] + u[1] * ds, n[0], n[1]]);
+                        out.doors_at.push([
+                            base[0] + u[0] * ds,
+                            base[1] + u[1] * ds,
+                            n[0],
+                            n[1],
+                            0.55,
+                            dz1 - arch_rise(shape, 0.55) - inp.min_z,
+                        ]);
                         taken = door_bay;
                     }
                     Ground::Portal if bw >= 2.2 => {
@@ -700,18 +711,20 @@ pub fn build_facade(
                             shape
                         };
                         let ds = door_s(margin, bw, door_bay);
-                        window(
-                            &mut out.door,
-                            base,
-                            u,
-                            n,
-                            ds,
-                            phw,
-                            inp.min_z,
-                            ptop,
-                            pshape,
-                            0.3,
-                        );
+                        if !inp.open_doors {
+                            window(
+                                &mut out.door,
+                                base,
+                                u,
+                                n,
+                                ds,
+                                phw,
+                                inp.min_z,
+                                ptop,
+                                pshape,
+                                0.3,
+                            );
+                        }
                         if full {
                             wall_box(
                                 &mut out.slab,
@@ -728,15 +741,31 @@ pub fn build_facade(
                             );
                         }
                         st.doors += 1;
-                        out.doors_at
-                            .push([base[0] + u[0] * ds, base[1] + u[1] * ds, n[0], n[1]]);
+                        out.doors_at.push([
+                            base[0] + u[0] * ds,
+                            base[1] + u[1] * ds,
+                            n[0],
+                            n[1],
+                            phw,
+                            ptop + arch_rise(pshape, phw) - inp.min_z,
+                        ]);
                         taken = door_bay;
                     }
                     Ground::Shopfront => {
                         // the shop windows are drawn with the storeys; mark the way in
                         let ds = door_s(margin, bw, door_bay);
-                        out.doors_at
-                            .push([base[0] + u[0] * ds, base[1] + u[1] * ds, n[0], n[1]]);
+                        let hw = (bw * 0.42).min(2.2) * 0.6;
+                        out.doors_at.push([
+                            base[0] + u[0] * ds,
+                            base[1] + u[1] * ds,
+                            n[0],
+                            n[1],
+                            hw,
+                            2.5f64.min(inp.wall_top - inp.min_z - 0.3),
+                        ]);
+                        if inp.open_doors {
+                            taken = door_bay;
+                        }
                     }
                     Ground::Loading => {
                         // roller doors in every other bay
@@ -744,18 +773,20 @@ pub fn build_facade(
                         let dz1 = (inp.min_z + 4.2).min(inp.wall_top - 0.8);
                         if dz1 - inp.min_z > 2.4 {
                             for k in (0..bays).step_by(2) {
-                                window(
-                                    &mut out.door,
-                                    base,
-                                    u,
-                                    n,
-                                    door_s(margin, bw, k),
-                                    dhw,
-                                    inp.min_z,
-                                    dz1,
-                                    Shape::Rect,
-                                    0.08,
-                                );
+                                if !inp.open_doors {
+                                    window(
+                                        &mut out.door,
+                                        base,
+                                        u,
+                                        n,
+                                        door_s(margin, bw, k),
+                                        dhw,
+                                        inp.min_z,
+                                        dz1,
+                                        Shape::Rect,
+                                        0.08,
+                                    );
+                                }
                                 st.doors += 1;
                                 let ds = door_s(margin, bw, k);
                                 out.doors_at.push([
@@ -763,6 +794,8 @@ pub fn build_facade(
                                     base[1] + u[1] * ds,
                                     n[0],
                                     n[1],
+                                    dhw,
+                                    dz1 - inp.min_z,
                                 ]);
                             }
                         }
@@ -1077,6 +1110,7 @@ mod tests {
             seed: 1,
             detail: Detail::Full,
             evidence: &[],
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1134,6 +1168,7 @@ mod tests {
             seed: 4,
             detail: Detail::Full,
             evidence: &ev,
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1201,6 +1236,7 @@ mod tests {
             seed: 5,
             detail: Detail::Full,
             evidence: &evs,
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| false, &mut out);
@@ -1225,6 +1261,7 @@ mod tests {
             seed: 9,
             detail: Detail::Full,
             evidence: &[],
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1257,6 +1294,7 @@ mod tests {
             seed: 11,
             detail: Detail::Full,
             evidence: &[],
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1298,6 +1336,7 @@ mod tests {
             seed: 12,
             detail: Detail::Full,
             evidence: &[],
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| false, &mut out);
@@ -1320,6 +1359,7 @@ mod tests {
             seed: 2,
             detail: Detail::Full,
             evidence: &[],
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         // a neighbour on the east side (x > 10)
@@ -1358,6 +1398,7 @@ mod tests {
             seed: 3,
             detail: Detail::Full,
             evidence: &ev,
+            open_doors: false,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1380,6 +1421,7 @@ mod tests {
             seed: seed_of(&r),
             detail: Detail::Full,
             evidence: &[],
+            open_doors: false,
         };
         let (mut a, mut b) = (FacadeMeshes::default(), FacadeMeshes::default());
         build_facade(&inp, &|_| false, &mut a);

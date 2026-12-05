@@ -34,8 +34,9 @@ pub struct Gameplay {
     pub nx: usize,
     pub ny: usize,
     /// Per cell, rows from south to north: b'#' building, b'.' open ground, b'=' road,
-    /// b'^' too steep to walk.
+    /// b'^' too steep to walk, b'i' inside an enterable building.
     pub cells: Vec<u8>,
+    pub rooms: Vec<crate::interior::Room>,
     pub heights: Vec<f32>,
     /// Share of walkable cells in the largest connected area.
     pub connected: f64,
@@ -67,6 +68,7 @@ pub fn compute(
     buildings: &[GBuilding],
     doors: &[(i64, String, [f64; 5])],
     roads: &[(Vec<P2>, f64)],
+    rooms: &[crate::interior::Room],
     gz: &dyn Fn(f64, f64) -> f64,
     spawn_count: usize,
 ) -> Gameplay {
@@ -142,6 +144,16 @@ pub fn compute(
             }
         }
     }
+    // rooms of enterable buildings are walkable
+    for r in rooms {
+        for j in 0..ny {
+            for i in 0..nx {
+                if cells[j * nx + i] == b'#' && contains(&r.poly, centre(i, j)) {
+                    cells[j * nx + i] = b'i';
+                }
+            }
+        }
+    }
     // too steep: more than ~35 degrees to a neighbour (1.4 m over 2 m)
     for j in 0..ny {
         for i in 0..nx {
@@ -165,7 +177,7 @@ pub fn compute(
             }
         }
     }
-    let walk = |c: u8| c == b'.' || c == b'=';
+    let walk = |c: u8| c == b'.' || c == b'=' || c == b'i';
     // largest connected walkable area
     let mut comp = vec![u32::MAX; nx * ny];
     let mut sizes: Vec<usize> = Vec::new();
@@ -207,7 +219,7 @@ pub fn compute(
     let mut dist = vec![u32::MAX; nx * ny];
     let mut q = std::collections::VecDeque::new();
     for k in 0..nx * ny {
-        if !walk(cells[k]) {
+        if !walk(cells[k]) || cells[k] == b'i' {
             dist[k] = 0;
             q.push_back(k);
         }
@@ -264,9 +276,27 @@ pub fn compute(
             }
         }
     }
-    // loot: just outside each door
+    // loot: in each room of an enterable building, else just outside each door
     let mut loot = Vec::new();
+    for r in rooms {
+        let c = r
+            .poly
+            .iter()
+            .fold([0.0, 0.0], |a, p| [a[0] + p[0], a[1] + p[1]]);
+        let c = [c[0] / r.poly.len() as f64, c[1] / r.poly.len() as f64];
+        loot.push(Marker {
+            x: c[0],
+            y: c[1],
+            z: r.floor_z,
+            heading: 0.0,
+            kind: r.kind.clone(),
+            way: r.way,
+        });
+    }
     for (way, style, d) in doors {
+        if rooms.iter().any(|r| r.way == *way) {
+            continue;
+        }
         let p = [d[0] + d[2] * 1.0, d[1] + d[3] * 1.0];
         if reachable(p[0], p[1]) {
             loot.push(Marker {
@@ -347,6 +377,7 @@ pub fn compute(
         nx,
         ny,
         cells,
+        rooms: rooms.to_vec(),
         heights,
         connected,
         cover,
@@ -369,13 +400,14 @@ impl Gameplay {
             })
             .collect();
         let mut v = json!({
-            "about": "Fl0wers gameplay layer. Scene metres: x east, y north, z up (glTF: x, z, -y). Grid rows run north to south; '#' building, '.' open ground, '=' road, '^' too steep. Headings: degrees from north, clockwise.",
+            "about": "Fl0wers gameplay layer. Scene metres: x east, y north, z up (glTF: x, z, -y). Grid rows run north to south; '#' building, '.' open ground, '=' road, '^' too steep, 'i' inside an enterable building. Headings: degrees from north, clockwise. Rooms: ground-floor rooms of enterable buildings (polygon, kind, floor height).",
             "centre_latlon": centre,
             "grid": {"cell_m": self.cell, "origin_xy": [r2(self.origin[0]), r2(self.origin[1])], "cols": self.nx, "rows": self.ny, "cells": rows},
             "walkable_connected_share": (self.connected * 1000.0).round() / 1000.0,
             "spawns": m(&self.spawns),
             "cover": m(&self.cover),
             "loot": m(&self.loot),
+            "rooms": self.rooms.iter().map(|r| json!({"way": r.way, "kind": r.kind, "floor_z": r2(r.floor_z), "poly": r.poly.iter().map(|p| [r2(p[0]), r2(p[1])]).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         });
         if with_heights {
             v["grid"]["heights_north_to_south"] = json!((0..self.ny)
@@ -414,6 +446,7 @@ mod tests {
             &[b],
             &doors,
             &roads,
+            &[],
             &|_, _| 0.0,
             4,
         );

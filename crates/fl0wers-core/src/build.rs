@@ -56,6 +56,46 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// A copy with everything above height `z` cut away (a doll's-house view for previews).
+    pub fn cutaway(&self, z: f32) -> Scene {
+        let mut out = Scene {
+            parts: Vec::new(),
+            gameplay: None,
+            attribution: self.attribution.clone(),
+        };
+        for p in &self.parts {
+            let mut m = Mesh::default();
+            let pos = &p.mesh.positions;
+            for t in p.mesh.indices.chunks(3) {
+                let v = [pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]];
+                // clip the triangle against the plane z = cut (keep below)
+                let mut poly: Vec<[f32; 3]> = Vec::new();
+                for i in 0..3 {
+                    let (a, b) = (v[i], v[(i + 1) % 3]);
+                    let (ia, ib) = (a[2] <= z, b[2] <= z);
+                    if ia {
+                        poly.push(a);
+                    }
+                    if ia != ib {
+                        let k = (z - a[2]) / (b[2] - a[2]);
+                        poly.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, z]);
+                    }
+                }
+                for k in 1..poly.len().saturating_sub(1) {
+                    m.tri(poly[0], poly[k], poly[k + 1]);
+                }
+            }
+            if !m.indices.is_empty() {
+                out.parts.push(Part {
+                    name: p.name.clone(),
+                    material: p.material.clone(),
+                    mesh: m,
+                });
+            }
+        }
+        out
+    }
+
     pub fn tri_count(&self) -> usize {
         self.parts.iter().map(|p| p.mesh.tri_count()).sum()
     }
@@ -102,6 +142,9 @@ pub struct BuildOptions {
     /// `gameplay_markers`, show it as small coloured posts in the scene.
     pub gameplay: bool,
     pub gameplay_markers: bool,
+    /// Enterable ground floors: door openings, rooms with partition walls (four-sided
+    /// buildings with a door).
+    pub interiors: bool,
     pub style_all: Option<String>,
     /// Building heights from another dataset, used where the map has none.
     pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
@@ -124,6 +167,7 @@ impl Default for BuildOptions {
             style_for: BTreeMap::new(),
             gameplay: false,
             gameplay_markers: false,
+            interiors: false,
             style_all: None,
             terrain: None,
         }
@@ -156,6 +200,9 @@ pub struct Stats {
     pub styles: BTreeMap<String, usize>,
     /// Small domes placed on flat roofs by a style (medreses, hans).
     pub roof_domes: usize,
+    /// Buildings with an enterable ground floor, and their rooms.
+    pub interiors: usize,
+    pub rooms: usize,
     /// Gameplay layer: spawns, cover points, loot points.
     pub gameplay: [usize; 3],
     /// Workshop halls given a sawtooth roof.
@@ -780,6 +827,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut g_buildings: Vec<crate::gameplay::GBuilding> = Vec::new();
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
+    let mut g_rooms: Vec<crate::interior::Room> = Vec::new();
+    let mut inside = Mesh::default();
+    let (mut floors, mut ceilings) = (Mesh::default(), Mesh::default());
 
     // 3. Build each candidate.
     let mut bins = Bins::default();
@@ -1157,8 +1207,16 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
         wall_mesh.lift(lift);
         roof_mesh.lift(lift);
-        bins.get(wall_m.clone()).append(&wall_mesh);
         bins.get(roof_m).append(&roof_mesh);
+        let enter = opts.interiors
+            && opts.facades
+            && !c.is_part
+            && c.holes.is_empty()
+            && roof::is_quad(&c.outer)
+            && (30.0..3000.0).contains(&area)
+            && min_z < 0.5;
+        let mut door_list: Vec<[f64; 6]> = Vec::new();
+        let mut room_style = String::new();
 
         if opts.facades {
             let seed = facade::seed_of(&c.outer);
@@ -1201,9 +1259,14 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     seed,
                     detail: opts.facade_detail,
                     evidence: &edge_ev,
+                    open_doors: enter,
                 };
                 let mut fm = FacadeMeshes::default();
                 let fs = facade::build_facade(&inp, &blocked, &mut fm);
+                if enter {
+                    door_list = fm.doors_at.clone();
+                    room_style = ch.style.clone();
+                }
                 if opts.gameplay {
                     let style = ch.style.clone();
                     for d in &fm.doors_at {
@@ -1211,7 +1274,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     }
                 }
                 fm.walls.lift(lift);
-                bins.get(wall_m).append(&fm.walls);
+                bins.get(wall_m.clone()).append(&fm.walls);
                 for (dst, mut src) in [
                     (&mut facades.glass, fm.glass),
                     (&mut facades.frame, fm.frame),
@@ -1232,6 +1295,27 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 st.walls_anchored += edge_ev.iter().flatten().filter(|e| e.anchored).count();
             }
         }
+        if enter && !door_list.is_empty() {
+            let z0 = min_z + lift as f64;
+            wall_mesh = crate::interior::cut_doors(&wall_mesh, z0, &door_list);
+            let it = crate::interior::ground_floor(
+                &c.outer,
+                z0,
+                lh,
+                wall_top + lift as f64,
+                &door_list,
+                &room_style,
+                facade::seed_of(&c.outer),
+                c.way,
+            );
+            st.interiors += 1;
+            st.rooms += it.rooms.len();
+            inside.append(&it.walls);
+            floors.append(&it.floor);
+            ceilings.append(&it.ceiling);
+            g_rooms.extend(it.rooms);
+        }
+        bins.get(wall_m.clone()).append(&wall_mesh);
         if c.is_part {
             st.building_parts += 1
         } else {
@@ -1314,6 +1398,21 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     );
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    push(
+        "interior_walls",
+        mat("interior_plaster", [0.86, 0.84, 0.79], 0.9),
+        inside,
+    );
+    push(
+        "interior_floors",
+        mat("interior_floor", [0.55, 0.45, 0.35], 0.8),
+        floors,
+    );
+    push(
+        "interior_ceilings",
+        mat("interior_ceiling", [0.92, 0.92, 0.9], 0.9),
+        ceilings,
+    );
     push("tree_trunks", mat("trunk", C_TRUNK, 0.9), trunks);
     push("tree_canopies", mat("leaves", C_LEAVES, 0.9), canopies);
 
@@ -1345,7 +1444,16 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             },
         );
         if opts.gameplay {
-            let gp = crate::gameplay::compute(glo, ghi, &g_buildings, &g_doors, &g_roads, &gz, 8);
+            let gp = crate::gameplay::compute(
+                glo,
+                ghi,
+                &g_buildings,
+                &g_doors,
+                &g_roads,
+                &g_rooms,
+                &gz,
+                8,
+            );
             st.gameplay = [gp.spawns.len(), gp.cover.len(), gp.loot.len()];
             if opts.gameplay_markers {
                 for (name, col, list, h) in [

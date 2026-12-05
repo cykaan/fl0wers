@@ -202,6 +202,9 @@ impl Server {
                 .add_json(&text)
                 .map_err(|e| format!("{p}: {e}"))?;
         }
+        if a["interiors"].as_bool() == Some(true) {
+            o.interiors = true;
+        }
         if a["gameplay"].as_bool() == Some(true) {
             o.gameplay = true;
             o.gameplay_markers = a["gameplay_markers"].as_bool().unwrap_or(true);
@@ -270,6 +273,12 @@ impl Server {
             .map_err(|e| format!("cannot write {}: {e}", glb_path.display()))?;
 
         let mut gp_text = String::new();
+        if o.interiors {
+            gp_text.push_str(&format!(
+                "\nInteriors: {} buildings with an enterable ground floor, {} rooms.",
+                stats.interiors, stats.rooms
+            ));
+        }
         if let Some(g) = scene.gameplay.as_ref() {
             let p = out_dir.join(format!("{name}.gameplay.json"));
             let v = g.to_json(stats.centre, stats.terrain_base.is_some());
@@ -620,6 +629,7 @@ fn tools() -> Value {
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
+                    "interiors": {"type": "boolean", "description": "Make ground floors enterable: doors stand open, and four-sided buildings get rooms (partition walls with doorways, floor, ceiling) named by building kind (living room, kitchen, shop floor, workshop, office...). With gameplay on, rooms and in-room loot points go into the gameplay file."},
                     "gameplay_markers": {"type": "boolean", "description": "Show the gameplay points as coloured posts in the level (default true when gameplay is on)."},
                     "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},
                     "style_file_path": {"type": "string", "description": "JSON file {\"<way id>\": \"<style id>\"}, e.g. styles read from street photos (tools/style-eval/photo_style.py)."},
