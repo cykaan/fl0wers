@@ -153,6 +153,8 @@ pub struct Stats {
     pub heights_from_photo: usize,
     /// Heights taken from another dataset (`--heights`).
     pub heights_from_dataset: usize,
+    /// Dataset heights dropped because they contradict a low-rise style.
+    pub heights_dataset_rejected: usize,
     pub roads: usize,
     pub road_km: f64,
     pub trees: usize,
@@ -702,7 +704,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         };
         let levels = tag_levels.or(photo_levels);
         // a height from another dataset, only where the map has neither height nor levels
-        let ds_height = if levels.is_none() && parse_num(t, "height").is_none() {
+        let mut ds_height = if levels.is_none() && parse_num(t, "height").is_none() {
             opts.heights
                 .as_ref()
                 .and_then(|h| h.by_way.get(&c.way).copied())
@@ -717,21 +719,20 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             .iter()
             .filter(|p| (p[0] - ctr[0]).powi(2) + (p[1] - ctr[1]).powi(2) < 200.0 * 200.0)
             .count();
-        let lv_est = levels
-            .or_else(|| {
-                parse_num(t, "height")
-                    .or(ds_height)
-                    .map(|h| storeys_of(h, lh))
-            })
+        // The style is chosen from the map alone. Satellite height estimates were tested as a
+        // style signal (3D-GloBFP, tools/style-eval): in old Istanbul they put 2-3 storey wooden
+        // houses at 20-35 m, so they made more wrong choices than they fixed.
+        let lv_map = levels
+            .or_else(|| parse_num(t, "height").map(|h| storeys_of(h, lh)))
             .unwrap_or(opts.default_levels as f64);
-        let known = levels.is_some() || parse_num(t, "height").is_some() || ds_height.is_some();
+        let known = levels.is_some() || parse_num(t, "height").is_some();
         let choice = (opts.facades && gets_facade(t)).then(|| {
             let mut ch = style::detect(
                 &opts.styles,
                 &style::Facts {
                     tags: t,
                     worship,
-                    levels: lv_est,
+                    levels: lv_map,
                     levels_known: known,
                     turkey,
                     landmarks: near,
@@ -748,6 +749,24 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             }
             ch
         });
+        // a dataset height that contradicts a low-rise style is dropped (default height instead)
+        let max_storeys = choice.as_ref().and_then(|ch| match ch.style.as_str() {
+            "ottoman_house" | "house" => Some(3.0),
+            _ => None,
+        });
+        if let (Some(h), Some(m)) = (ds_height, max_storeys) {
+            if storeys_of(h, lh) > m {
+                ds_height = None;
+                st.heights_dataset_rejected += 1;
+            }
+        }
+        let lv_est = levels
+            .or_else(|| {
+                parse_num(t, "height")
+                    .or(ds_height)
+                    .map(|h| storeys_of(h, lh))
+            })
+            .unwrap_or(opts.default_levels as f64);
         let sty = choice.as_ref().map(|ch| opts.styles.get(&ch.style));
         // projecting upper storeys must stay under the roof
         let jetty_d = sty

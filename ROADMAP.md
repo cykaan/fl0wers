@@ -56,6 +56,12 @@ look the same in the map, and 13 of 15 modern ones are drawn as Ottoman houses. 
 under discussion: a signal from outside the map (storey counts or heights from another
 dataset, or the street photos) — see `tools/style-eval/README.md`.
 
+Heights from another dataset (tried after 0.7): Microsoft's footprints have no heights in
+Turkey; 3D-GloBFP does, and separates the two styles in Odunpazarı but not in Sultanahmet
+(Ottoman houses estimated at 20–35 m), where it made things worse (harmful 1 → 8). Heights are
+now an input (`--heights`) that raises buildings but does not choose styles; the score stays
+62%. Details: `tools/heights/README.md`.
+
 ## Measures
 
 - Hand-labelled test set: at least 30 buildings per style.

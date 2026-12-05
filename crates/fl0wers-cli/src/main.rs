@@ -25,7 +25,7 @@ OPTIONS:
       --style-pack <file.json>  add or replace building styles (repeatable; see styles/*.json)
       --styles-report <file.json>  write each building's style, confidence and reason
       --heights <file.json>  building heights from another dataset where the map has none
-                             (see tools/heights/ms_heights.py)
+                             (see tools/heights/README.md)
       --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
                              <file>.source.txt next to it, if present, is the data credit
       --json                  print the report as JSON
@@ -206,9 +206,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
             st.tris, st.size_m[0], st.size_m[1], st.size_m[2]
         );
         println!(
-            "heights: {} from height tag, {} from building:levels, {} default{}",
+            "heights: {} from height tag, {} from building:levels, {} from another dataset ({} dropped as too tall for the style), {} default{}",
             st.heights_from_tag,
             st.heights_from_levels,
+            st.heights_from_dataset,
+            st.heights_dataset_rejected,
             st.heights_default,
             if st.skipped_buildings > 0 {
                 format!(" | skipped {} unusable footprints", st.skipped_buildings)

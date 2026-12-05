@@ -3,6 +3,7 @@
 
   python ms_heights.py <area.osm> <out.json> [--cache DIR]
 
+Note (Dec 2026): Microsoft's data has no heights for Turkey; use globfp_heights.py there.
 Microsoft publishes footprints traced from satellite imagery, about a fifth of them with an
 estimated height (Turkey got 5.8 M new footprints and many heights in February 2025). For each
 OSM building, the Microsoft footprints whose centre falls inside it give its height (the
@@ -51,13 +52,8 @@ def inside(r, p):
     return c
 
 
-def main():
-    a = sys.argv[1:]
-    if len(a) < 2:
-        sys.exit(__doc__)
-    osm, out = a[0], a[1]
-    cache = a[a.index('--cache') + 1] if '--cache' in a else os.path.join(os.path.dirname(os.path.abspath(out)), 'ms-cache')
-    os.makedirs(cache, exist_ok=True)
+def osm_buildings(osm):
+    """Closed building ways of an OSM file as rings in local metres, the projection, and the bbox."""
     root = ET.parse(osm).getroot()
     nodes = {n.get('id'): (float(n.get('lat')), float(n.get('lon'))) for n in root.iter('node')}
     lat0 = sum(v[0] for v in nodes.values()) / len(nodes)
@@ -74,7 +70,17 @@ def main():
             continue
         blds.append((w.get('id'), [xy(*nodes[r]) for r in refs[:-1]]))
     lats = [v[0] for v in nodes.values()]; lons = [v[1] for v in nodes.values()]
-    s, n_, w_, e = min(lats), max(lats), min(lons), max(lons)
+    return blds, xy, (min(lats), max(lats), min(lons), max(lons))
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) < 2:
+        sys.exit(__doc__)
+    osm, out = a[0], a[1]
+    cache = a[a.index('--cache') + 1] if '--cache' in a else os.path.join(os.path.dirname(os.path.abspath(out)), 'ms-cache')
+    os.makedirs(cache, exist_ok=True)
+    blds, xy, (s, n_, w_, e) = osm_buildings(osm)
     qks = {quadkey(la, lo, 9) for la in (s, n_, (s + n_) / 2) for lo in (w_, e, (w_ + e) / 2)}
     links = list(csv.DictReader(open(fetch(LINKS, os.path.join(cache, 'dataset-links.csv')), encoding='utf-8')))
     rows = [r for r in links if r['QuadKey'] in qks]
