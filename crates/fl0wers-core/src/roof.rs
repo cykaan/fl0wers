@@ -541,8 +541,8 @@ fn cross_section(ring: &[P2], o: P2, u: P2, v: P2, s: f64) -> Option<(f64, f64)>
         }
     }
     ts.sort_by(|a, b| a.total_cmp(b));
-    ts.chunks_exact(2)
-        .map(|c| (c[0], c[1]))
+    (0..ts.len() / 2)
+        .map(|k| (ts[2 * k], ts[2 * k + 1]))
         .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
 }
 
