@@ -255,7 +255,10 @@ fn room_names(style: &str) -> (&'static str, &'static [&'static str], &'static s
         "shop_apartment" | "commercial" => ("shop floor", &["storage", "office"], "toilet"),
         "industrial" => ("workshop", &["storage", "office"], "toilet"),
         "office" => ("open office", &["office", "meeting room"], "toilet"),
-        "public" => ("hall", &["classroom", "office", "ward"], "toilet"),
+        "public" | "government" => ("office", &["office", "meeting room", "archive"], "toilet"),
+        "school" => ("classroom", &["classroom", "teachers' room"], "toilet"),
+        "hospital" => ("ward", &["exam room", "ward"], "toilet"),
+        "hotel" => ("guest room", &["guest room"], "bathroom"),
         "mosque" | "church" | "kulliye" => ("prayer hall", &["room"], "room"),
         _ => (
             "living room",
@@ -602,7 +605,15 @@ fn pieces_for(kind: &str, area: f64) -> Vec<Piece> {
             p(2.0, 0.5, 2.0, true),
             p(1.2, 1.2, 1.0, false),
         ],
-        "office" | "open office" => {
+        "office" => {
+            // desks along the walls, a filing cabinet, a visitor's chair
+            let n = ((area / 8.0) as usize).clamp(1, 4);
+            let mut v = many(|| p(1.4, 0.7, 0.75, true), n);
+            v.push(p(1.0, 0.45, 1.9, true));
+            v.push(p(0.5, 0.5, 0.45, true));
+            v
+        }
+        "open office" => {
             let n = ((area / 7.0) as usize).clamp(1, 12);
             let mut v = many(|| p(1.4, 0.7, 0.75, false), n);
             v.push(p(1.0, 0.45, 1.9, true));
@@ -628,6 +639,78 @@ fn pieces_for(kind: &str, area: f64) -> Vec<Piece> {
             ));
             v
         }
+        "lobby" | "reception" => vec![
+            p(3.0, 0.8, 1.1, true),
+            p(2.0, 0.6, 0.45, false),
+            p(2.0, 0.6, 0.45, false),
+            p(0.8, 0.8, 1.2, true),
+        ],
+        "security" => vec![
+            p(1.6, 0.8, 1.1, true),
+            p(1.0, 0.9, 2.0, false),
+            p(0.4, 1.0, 1.0, false),
+        ],
+        "waiting room" => many(
+            || p(2.0, 0.6, 0.45, false),
+            ((area / 6.0) as usize).clamp(2, 8),
+        ),
+        "archive" => {
+            let mut v = vec![p(3.0, 0.5, 2.2, true), p(3.0, 0.5, 2.2, true)];
+            v.extend(many(
+                || p(2.6, 0.6, 2.2, false),
+                ((area / 7.0) as usize).clamp(1, 8),
+            ));
+            v
+        }
+        "minister's office" | "director's office" => vec![
+            p(2.0, 0.45, 2.0, true),
+            p(2.0, 0.45, 2.0, true),
+            p(2.2, 0.9, 0.8, true),
+            p(2.2, 1.0, 0.78, false),
+            p(2.6, 1.2, 0.75, false),
+        ],
+        "secretariat" | "principal's office" => vec![
+            p(1.6, 0.8, 0.75, true),
+            p(1.6, 0.8, 0.75, true),
+            p(1.0, 0.45, 1.9, true),
+            p(1.6, 0.6, 0.45, true),
+        ],
+        "teachers' room" => vec![
+            p(2.0, 0.5, 1.9, true),
+            p(2.0, 0.5, 1.9, true),
+            p(3.0, 1.2, 0.75, false),
+        ],
+        "exam room" => vec![
+            p(0.8, 2.0, 0.7, true),
+            p(1.2, 0.6, 0.75, true),
+            p(0.8, 0.5, 1.8, true),
+            p(0.5, 0.5, 0.45, true),
+        ],
+        "nurse station" => vec![
+            p(3.0, 0.8, 1.1, true),
+            p(1.0, 0.45, 1.9, true),
+            p(1.6, 0.6, 0.45, false),
+        ],
+        "guest room" => vec![
+            p(1.6, 1.8, 2.3, true),
+            p(1.6, 2.0, 0.5, true),
+            p(1.0, 0.6, 2.1, true),
+            p(1.0, 0.5, 0.75, true),
+        ],
+        "lounge" => vec![
+            p(2.0, 0.9, 0.8, true),
+            p(2.0, 0.9, 0.8, true),
+            p(0.8, 0.8, 0.45, false),
+            p(0.8, 0.8, 0.45, false),
+        ],
+        "canteen" => {
+            let mut v = vec![p(3.0, 0.7, 1.0, true)];
+            v.extend(many(
+                || p(1.6, 0.8, 0.75, false),
+                ((area / 6.0) as usize).clamp(2, 10),
+            ));
+            v
+        }
         _ => Vec::new(),
     }
 }
@@ -649,9 +732,27 @@ fn fit_room(it: &mut Interior, r: &[P2], kind: &str, z: f64, doorways: &[P2], rn
     }
     let mut taken: Vec<[P2; 4]> = Vec::new();
     let clear = |c: &[P2; 4], taken: &[[P2; 4]]| -> bool {
-        let ctr = [(c[0][0] + c[2][0]) / 2.0, (c[0][1] + c[2][1]) / 2.0];
-        let rad = dist(c[0], c[2]) / 2.0;
-        doorways.iter().all(|d| dist(*d, ctr) > rad + 0.9)
+        // distance from each doorway to the box itself (not its centre)
+        let (w, h) = (dist(c[0], c[1]), dist(c[0], c[3]));
+        let (u, v) = (
+            [
+                (c[1][0] - c[0][0]) / w.max(1e-9),
+                (c[1][1] - c[0][1]) / w.max(1e-9),
+            ],
+            [
+                (c[3][0] - c[0][0]) / h.max(1e-9),
+                (c[3][1] - c[0][1]) / h.max(1e-9),
+            ],
+        );
+        let gap = |d: &P2| {
+            let (x, y) = (
+                (d[0] - c[0][0]) * u[0] + (d[1] - c[0][1]) * u[1],
+                (d[0] - c[0][0]) * v[0] + (d[1] - c[0][1]) * v[1],
+            );
+            let (dx, dy) = ((x - w).max(-x).max(0.0), (y - h).max(-y).max(0.0));
+            (dx * dx + dy * dy).sqrt()
+        };
+        doorways.iter().all(|d| gap(d) > 0.9)
             && c.iter().all(|p| crate::roof::contains(r, *p))
             && taken.iter().all(|o| {
                 let oc = [(o[0][0] + o[2][0]) / 2.0, (o[0][1] + o[2][1]) / 2.0];
@@ -726,6 +827,23 @@ fn fit_room(it: &mut Interior, r: &[P2], kind: &str, z: f64, doorways: &[P2], rn
         let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
         let n = [-u[1], u[0]];
         let at = |s: f64, t: f64| [a[0] + u[0] * s + n[0] * t, a[1] + u[1] * s + n[1] * t];
+        // a single big piece (meeting table, dining table, coffee table) goes in the middle
+        let mut middle = middle;
+        if let Some(pc) = middle.first() {
+            let (w, d) = (pc.w.min(l - 1.2), pc.d.min(depth - 1.2));
+            let (s0, t0) = ((l - w) / 2.0, (depth - d) / 2.0);
+            let c = [
+                at(s0, t0),
+                at(s0 + w, t0),
+                at(s0 + w, t0 + d),
+                at(s0, t0 + d),
+            ];
+            if w > 0.3 && d > 0.3 && clear(&c, &taken) {
+                box_faces(&mut it.furniture, c.map(|p| [p[0], p[1], z]), z, z + pc.h);
+                taken.push(c);
+                middle.remove(0);
+            }
+        }
         let mut t = 1.0 + rng.unit() * 0.2;
         let mut queue = middle.into_iter().peekable();
         while let Some(pc) = queue.peek() {
@@ -1364,13 +1482,26 @@ pub fn l_floors(
             way,
         });
         // day wing
+        let program = program_rooms(style);
+        let is_program = matches!(
+            style,
+            "government" | "office" | "school" | "hospital" | "hotel" | "public"
+        );
         let day_kind: &[&str] = if shop_style && f == 0 {
             &["shop floor"]
+        } else if is_program {
+            if f == 0 {
+                program.2
+            } else {
+                program.3
+            }
         } else {
             &["living room", "kitchen", "toilet"]
         };
         let night_kind: &[&str] = if shop_style && f == 0 {
             &["storage", "office", "toilet"]
+        } else if is_program {
+            &[program.4, "office", "toilet"]
         } else {
             &["bedroom", "bathroom"]
         };
@@ -1476,6 +1607,437 @@ pub fn l_floors(
     it
 }
 
+/// What a building of this program holds, for rooms off a corridor: (target room width
+/// along the corridor, name of the room at the entrance, ground-floor rooms, upper-floor
+/// rooms, the one big room of each floor, the top-floor head office).
+fn program_rooms(
+    program: &str,
+) -> (
+    f64,
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+    &'static str,
+    Option<&'static str>,
+) {
+    match program {
+        "government" => (
+            4.0,
+            "lobby",
+            &["security", "waiting room", "archive", "office", "office"],
+            &["office"],
+            "meeting room",
+            Some("minister's office"),
+        ),
+        "office" => (
+            6.5,
+            "reception",
+            &["meeting room", "open office"],
+            &["open office"],
+            "meeting room",
+            Some("director's office"),
+        ),
+        "school" => (
+            7.5,
+            "hall",
+            &[
+                "principal's office",
+                "teachers' room",
+                "classroom",
+                "canteen",
+            ],
+            &["classroom"],
+            "classroom",
+            None,
+        ),
+        "hospital" => (
+            4.5,
+            "reception",
+            &["waiting room", "exam room", "exam room", "storage"],
+            &["ward"],
+            "nurse station",
+            None,
+        ),
+        "hotel" => (
+            3.8,
+            "reception",
+            &["lounge", "canteen", "storage"],
+            &["guest room"],
+            "storage",
+            None,
+        ),
+        _ => (
+            4.0,
+            "lobby",
+            &["waiting room", "office", "archive"],
+            &["office"],
+            "meeting room",
+            Some("director's office"),
+        ),
+    }
+}
+
+type CellTest<'a> = dyn Fn(&(usize, f64, f64)) -> bool + 'a;
+
+/// A full-height wall with both faces and door openings `open` = (s0, s1) along it.
+fn wall_both(m: &mut Mesh, a: P2, b: P2, z0: f64, z1: f64, open: &[(f64, f64)]) {
+    let l = dist(a, b);
+    if l < 0.1 {
+        return;
+    }
+    let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    let n = [u[1], -u[0]];
+    let t = 0.06;
+    let o: Vec<(f64, f64, f64)> = open.iter().map(|&(s0, s1)| (s0, s1, z0 + 2.1)).collect();
+    let off = |p: P2, d: f64| [p[0] + n[0] * d, p[1] + n[1] * d];
+    wall_with_openings(m, off(a, t), off(b, t), z0, z1, n, &o);
+    wall_with_openings(m, off(a, -t), off(b, -t), z0, z1, [-n[0], -n[1]], &o);
+    for &(s0, s1, top) in &o {
+        let (p0, p1) = (lerp(a, b, s0 / l), lerp(a, b, s1 / l));
+        face(
+            m,
+            [
+                [off(p0, t)[0], off(p0, t)[1], top],
+                [off(p1, t)[0], off(p1, t)[1], top],
+                [off(p1, -t)[0], off(p1, -t)[1], top],
+                [off(p0, -t)[0], off(p0, -t)[1], top],
+            ],
+            [0.0, 0.0, -1.0],
+        );
+        for (pp, dir) in [(p0, 1.0), (p1, -1.0)] {
+            face(
+                m,
+                [
+                    [off(pp, t)[0], off(pp, t)[1], z0],
+                    [off(pp, -t)[0], off(pp, -t)[1], z0],
+                    [off(pp, -t)[0], off(pp, -t)[1], top],
+                    [off(pp, t)[0], off(pp, t)[1], top],
+                ],
+                [u[0] * dir, u[1] * dir, 0.0],
+            );
+        }
+    }
+}
+
+/// Floors of a four-sided public or office building laid out round a double-loaded corridor,
+/// as ministries, offices, schools, hospitals and hotels usually are: a corridor down the
+/// long middle, rooms on both sides each with its door on the corridor, the entrance room
+/// (lobby, reception) opening wide onto it, and a stair room behind the lobby. Rooms are
+/// named and furnished by the building's program; the top floor of a ministry or office
+/// block gets the head office. None when the building is too narrow for a corridor plan.
+#[allow(clippy::too_many_arguments)]
+pub fn corridor_floors(
+    outer: &[P2],
+    z0: f64,
+    storey: f64,
+    wall_top: f64,
+    doors: &[[f64; 6]],
+    program: &str,
+    seed: u64,
+    way: i64,
+    max_floors: usize,
+) -> Option<Interior> {
+    if outer.len() != 4 || doors.is_empty() {
+        return None;
+    }
+    let inner = offset_ring(outer, -0.2);
+    let el = |k: usize| {
+        (dist(inner[k], inner[(k + 1) % 4]) + dist(inner[(k + 2) % 4], inner[(k + 3) % 4])) / 2.0
+    };
+    let kl = if el(0) >= el(1) { 0 } else { 1 };
+    let q = [
+        inner[kl],
+        inner[(kl + 1) % 4],
+        inner[(kl + 2) % 4],
+        inner[(kl + 3) % 4],
+    ];
+    let (len_s, len_t) = (el(kl), el((kl + 1) % 4));
+    if len_t < 9.0 || len_s < 12.0 {
+        return None;
+    }
+    let at = |s: f64, t: f64| -> P2 {
+        let (u, v) = ((s / len_s).clamp(0.0, 1.0), (t / len_t).clamp(0.0, 1.0));
+        lerp(lerp(q[0], q[1], u), lerp(q[3], q[2], u), v)
+    };
+    let quad =
+        |s0: f64, s1: f64, t0: f64, t1: f64| [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)];
+    // where the entrance is: which side and how far along
+    let d0 = doors[0];
+    let side = (0..4)
+        .min_by(|&i, &j| {
+            let off = |e: usize| {
+                let (a, b) = (q[e], q[(e + 1) % 4]);
+                let l = dist(a, b).max(1e-9);
+                ((d0[0] - a[0]) * (b[1] - a[1]) - (d0[1] - a[1]) * (b[0] - a[0])).abs() / l
+            };
+            off(i).total_cmp(&off(j))
+        })
+        .unwrap_or(0);
+    let along = |a: P2, b: P2| {
+        let l = dist(a, b).max(1e-9);
+        (((d0[0] - a[0]) * (b[0] - a[0]) + (d0[1] - a[1]) * (b[1] - a[1])) / l / l).clamp(0.0, 1.0)
+    };
+    let s_door = match side {
+        0 => along(q[0], q[1]) * len_s,
+        2 => (1.0 - along(q[2], q[3])) * len_s,
+        1 => len_s,
+        _ => 0.0,
+    };
+    let (ca, cb) = (len_t / 2.0 - 1.1, len_t / 2.0 + 1.1);
+    let (target, entry_name, ground, upper, big, head) = program_rooms(program);
+    let n_cells = ((len_s / target).round() as usize).max(2);
+    let cw = len_s / n_cells as f64;
+    let storeys = (((wall_top - z0 + 0.3) / storey).floor() as usize).max(1);
+    let rise = 0.18;
+    let run = (storey / rise).ceil() * 0.28;
+    // the stair room: back band, behind the entrance, wide enough for a flight
+    let entry_band = if side == 2 { 1 } else { 0 };
+    let stair_band = 1 - entry_band;
+    let k_door = ((s_door / cw).floor() as usize).min(n_cells - 1);
+    let need = ((run + 1.6) / cw).ceil() as usize;
+    let k0 = k_door
+        .saturating_sub(need / 2)
+        .min(n_cells.saturating_sub(need));
+    let stairs = storeys >= 2 && max_floors >= 2 && need <= n_cells;
+    let n_floors = if stairs { storeys.min(max_floors) } else { 1 };
+    let (ss0, ss1) = (k0 as f64 * cw, (k0 + need) as f64 * cw);
+    let band_t = |b: usize| if b == 0 { (0.0, ca) } else { (cb, len_t) };
+    // the flight along the outer wall of the stair room
+    let (hs0, hs1) = (ss0 + 0.6, ss0 + 0.6 + run);
+    let (ht0, ht1) = if stair_band == 1 {
+        (len_t - 1.3, len_t - 0.1)
+    } else {
+        (0.1, 1.3)
+    };
+    let mut it = Interior::default();
+    let mut rng = Rng::new(seed ^ 0xC0_771D0);
+    for f in 0..n_floors {
+        let zf = z0 + f as f64 * storey;
+        let top_floor = f + 1 == n_floors;
+        let zc = if top_floor {
+            (zf + storey).min(wall_top) - 0.15
+        } else {
+            zf + storey - 0.15
+        };
+        if zc - zf < 2.2 {
+            break;
+        }
+        // outer linings, the entrance opening on the ground floor
+        for i in 0..4 {
+            let (a, b) = (inner[i], inner[(i + 1) % 4]);
+            let l = dist(a, b);
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let (oa, ob) = (outer[i], outer[(i + 1) % 4]);
+            let ol = dist(oa, ob).max(1e-9);
+            let ou = [(ob[0] - oa[0]) / ol, (ob[1] - oa[1]) / ol];
+            let open: Vec<(f64, f64, f64)> = if f == 0 {
+                doors
+                    .iter()
+                    .filter(|d| ((d[0] - oa[0]) * ou[1] - (d[1] - oa[1]) * ou[0]).abs() < 0.1)
+                    .map(|d| {
+                        let s = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1];
+                        (s - d[4], s + d[4], z0 + d[5])
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            wall_with_openings(&mut it.walls, a, b, zf, zc, [-u[1], u[0]], &open);
+        }
+        // floor and ceiling, with the stair hole
+        let pieces = |hole: bool| -> Vec<[P2; 4]> {
+            if !hole {
+                return vec![quad(0.0, len_s, 0.0, len_t)];
+            }
+            let (lo_t, hi_t) = (ht0.min(ht1), ht0.max(ht1));
+            vec![
+                quad(0.0, len_s, 0.0, lo_t),
+                quad(0.0, len_s, hi_t, len_t),
+                quad(0.0, hs0, lo_t, hi_t),
+                quad(hs1, len_s, lo_t, hi_t),
+            ]
+        };
+        for pq in pieces(f > 0 && stairs) {
+            flat(&mut it.floor, pq, zf + 0.08, 1.0);
+        }
+        for pq in pieces(stairs && !top_floor) {
+            flat(&mut it.ceiling, pq, zc, -1.0);
+        }
+        if stairs && !top_floor {
+            let steps = (storey / rise).ceil() as usize;
+            let (tr, rz) = (run / steps as f64, storey / steps as f64);
+            for k in 0..steps {
+                let s = hs0 + k as f64 * tr;
+                let c = quad(s, s + tr, ht0.min(ht1) + 0.05, ht0.max(ht1) - 0.05);
+                box_faces(
+                    &mut it.walls,
+                    c.map(|p| [p[0], p[1], zf]),
+                    zf,
+                    zf + (k + 1) as f64 * rz,
+                );
+            }
+            let tw = if stair_band == 1 { ht0 } else { ht1 };
+            partition_plain(
+                &mut it.walls,
+                at(hs0, tw),
+                at(hs1, tw),
+                zf + storey * 0.2,
+                zf + storey + 0.9,
+            );
+        }
+        // rooms: cells along each band; the stair cells merge into one room
+        let mut doorways: Vec<P2> = if f == 0 {
+            doors.iter().map(|d| [d[0], d[1]]).collect()
+        } else {
+            Vec::new()
+        };
+        let mut rooms: Vec<(usize, f64, f64)> = Vec::new(); // (band, s0, s1)
+        for band in 0..2 {
+            let mut k = 0;
+            while k < n_cells {
+                if stairs && band == stair_band && k == k0 {
+                    rooms.push((band, ss0, ss1));
+                    k += need;
+                } else {
+                    rooms.push((band, k as f64 * cw, (k + 1) as f64 * cw));
+                    k += 1;
+                }
+            }
+        }
+        // corridor walls with a door per room (the entrance room opens wide), cross walls
+        for band in 0..2 {
+            let t = if band == 0 { ca } else { cb };
+            let mut open = Vec::new();
+            for &(b, s0, s1) in rooms.iter().filter(|r| r.0 == band) {
+                let entry =
+                    f == 0 && b == entry_band && side % 2 == 0 && s_door >= s0 && s_door <= s1;
+                let stair_room = stairs && b == stair_band && (s0 - ss0).abs() < 1e-6;
+                let (o0, o1) = if entry || stair_room {
+                    (s0 + 0.3, s1 - 0.3)
+                } else {
+                    let m = (s0 + s1) / 2.0;
+                    (m - 0.5, m + 0.5)
+                };
+                open.push((o0, o1));
+                doorways.push(at((o0 + o1) / 2.0, t));
+            }
+            wall_both(&mut it.walls, at(0.0, t), at(len_s, t), zf, zc, &open);
+            let (t0, t1) = band_t(band);
+            for &(b, s0, _) in rooms.iter().filter(|r| r.0 == band) {
+                if s0 > 0.01 && b == band {
+                    wall_both(&mut it.walls, at(s0, t0), at(s0, t1), zf, zc, &[]);
+                }
+            }
+        }
+        // names
+        let first = it.rooms.len();
+        it.rooms.push(Room {
+            poly: quad(0.0, len_s, ca, cb).to_vec(),
+            kind: "corridor".into(),
+            floor_z: zf,
+            way,
+        });
+        let mut free: Vec<usize> = (0..rooms.len()).collect();
+        let mut named: Vec<(usize, &str)> = Vec::new();
+        let take =
+            |pred: &dyn Fn(&(usize, f64, f64)) -> bool, free: &mut Vec<usize>| -> Option<usize> {
+                let pos = free.iter().position(|&i| pred(&rooms[i]))?;
+                Some(free.remove(pos))
+            };
+        if stairs {
+            if let Some(i) = take(
+                &|r| r.0 == stair_band && (r.1 - ss0).abs() < 1e-6,
+                &mut free,
+            ) {
+                named.push((i, "stairs"));
+            }
+        }
+        if f == 0 {
+            if let Some(i) = take(
+                &|r| r.0 == entry_band && s_door >= r.1 && s_door <= r.2 && side % 2 == 0,
+                &mut free,
+            ) {
+                named.push((i, entry_name));
+            } else if let Some(i) = take(
+                &|r| {
+                    r.0 == 0
+                        && (if side == 1 {
+                            r.2 > len_s - 0.01
+                        } else {
+                            r.1 < 0.01
+                        })
+                },
+                &mut free,
+            ) {
+                named.push((i, entry_name));
+            }
+        }
+        // a toilet at the far end of the stair band
+        if let Some(i) = take(
+            &|r| r.0 == stair_band && (r.1 < 0.01 || r.2 > len_s - 0.01),
+            &mut free,
+        ) {
+            named.push((i, "toilet"));
+        }
+        if top_floor && n_floors > 1 {
+            if let Some(h) = head {
+                // the head office at an end of the building, its secretariat next door
+                let ends: [&CellTest<'_>; 4] = [
+                    &|r| r.0 == 0 && r.2 > len_s - 0.01,
+                    &|r| r.0 == 1 && r.2 > len_s - 0.01,
+                    &|r| r.0 == 0 && r.1 < 0.01,
+                    &|r| r.0 == 1 && r.1 < 0.01,
+                ];
+                for e in ends {
+                    if let Some(i) = take(e, &mut free) {
+                        named.push((i, h));
+                        let (b, s0, s1) = rooms[i];
+                        let next = move |r: &(usize, f64, f64)| {
+                            r.0 == b && ((r.2 - s0).abs() < 0.01 || (r.1 - s1).abs() < 0.01)
+                        };
+                        if let Some(j) = take(&next, &mut free) {
+                            named.push((j, "secretariat"));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(i) = free.get(free.len() / 2).copied() {
+            free.retain(|&x| x != i);
+            named.push((i, big));
+        }
+        let list: &[&str] = if f == 0 { ground } else { upper };
+        for (n, i) in free.into_iter().enumerate() {
+            let name = if f == 0 && n < list.len() {
+                list[n]
+            } else {
+                list[list.len() - 1]
+            };
+            named.push((i, name));
+        }
+        for (i, name) in named {
+            let (b, s0, s1) = rooms[i];
+            let (t0, t1) = band_t(b);
+            it.rooms.push(Room {
+                poly: quad(s0, s1, t0, t1).to_vec(),
+                kind: name.into(),
+                floor_z: zf,
+                way,
+            });
+        }
+        let new: Vec<(Vec<P2>, String)> = it.rooms[first..]
+            .iter()
+            .map(|r| (r.poly.clone(), r.kind.clone()))
+            .collect();
+        for (poly, kind) in new {
+            fit_room(&mut it, &poly, &kind, zf + 0.08, &doorways, &mut rng);
+        }
+    }
+    it.floors = n_floors;
+    Some(it)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1523,6 +2085,41 @@ mod tests {
             );
         }
         assert!(l_cells(&[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]]).is_none());
+    }
+
+    #[test]
+    fn a_ministry_has_a_corridor_plan() {
+        let outer = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 14.0], [0.0, 14.0]];
+        let d = [15.0, 0.0, 0.0, -1.0, 0.8, 2.5];
+        let it = corridor_floors(&outer, 0.0, 3.8, 11.4, &[d], "government", 3, 1, 8).unwrap();
+        assert_eq!(it.floors, 3);
+        let on = |f: usize| -> Vec<&str> {
+            it.rooms
+                .iter()
+                .filter(|r| (r.floor_z - f as f64 * 3.8).abs() < 1e-6)
+                .map(|r| r.kind.as_str())
+                .collect()
+        };
+        for k in [
+            "lobby",
+            "security",
+            "waiting room",
+            "archive",
+            "corridor",
+            "stairs",
+            "office",
+        ] {
+            assert!(on(0).contains(&k), "ground floor lacks {k}: {:?}", on(0));
+        }
+        assert!(on(1).contains(&"meeting room") && on(1).contains(&"office"));
+        assert!(on(2).contains(&"minister's office") && on(2).contains(&"secretariat"));
+        assert!(it.furniture.tri_count() > 0);
+        // too narrow for a corridor: no corridor plan
+        let thin = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 7.0], [0.0, 7.0]];
+        assert!(corridor_floors(&thin, 0.0, 3.8, 11.4, &[d], "government", 3, 1, 8).is_none());
+        // a hotel's upper floors are guest rooms
+        let it = corridor_floors(&outer, 0.0, 3.2, 9.6, &[d], "hotel", 3, 1, 8).unwrap();
+        assert!(it.rooms.iter().filter(|r| r.kind == "guest room").count() >= 8);
     }
 
     #[test]

@@ -209,6 +209,8 @@ pub struct Stats {
     pub interior_floors: usize,
     /// Of those, L-shaped (corner hub, day wing, night wing).
     pub interiors_l: usize,
+    /// Enterable buildings by program (government, office, school, hospital, hotel, public).
+    pub programs: BTreeMap<String, usize>,
     /// Shops fitted out, by where their trade came from: [map, photo, chosen].
     pub shops: [usize; 3],
     pub shop_kinds: BTreeMap<String, usize>,
@@ -433,6 +435,69 @@ struct Candidate {
     tags: Tags,
     is_part: bool,
     bbox: [f64; 4],
+}
+
+/// What a building is used for, as far as its interior goes: a ministry or public office,
+/// an office block, a school, a hospital, a hotel. None for homes, shops and the rest.
+pub fn program_of(t: &Tags) -> Option<&'static str> {
+    let g = |k: &str| t.get(k).map(|s| s.as_str());
+    let name = g("name").unwrap_or("").to_lowercase();
+    let gov_name = [
+        "bakanl",
+        "müdürlü",
+        "valilik",
+        "belediye",
+        "başkanlığ",
+        "kurumu",
+        "ministry",
+        "directorate",
+        "ministero",
+        "ministère",
+        "ministerium",
+    ]
+    .iter()
+    .any(|w| name.contains(w));
+    if matches!(
+        g("building"),
+        Some("government" | "public" | "civic" | "townhall" | "courthouse")
+    ) || g("office") == Some("government")
+        || t.contains_key("government")
+        || matches!(
+            g("amenity"),
+            Some("townhall" | "courthouse" | "police" | "embassy")
+        )
+        || gov_name
+    {
+        return Some("government");
+    }
+    if matches!(
+        g("amenity"),
+        Some("school" | "college" | "university" | "kindergarten")
+    ) || matches!(
+        g("building"),
+        Some("school" | "college" | "university" | "kindergarten")
+    ) {
+        return Some("school");
+    }
+    if matches!(g("amenity"), Some("hospital" | "clinic"))
+        || matches!(g("building"), Some("hospital"))
+        || g("healthcare") == Some("hospital")
+    {
+        return Some("hospital");
+    }
+    if matches!(
+        g("tourism"),
+        Some("hotel" | "hostel" | "guest_house" | "motel")
+    ) || g("building") == Some("hotel")
+    {
+        return Some("hotel");
+    }
+    if g("building") == Some("office")
+        || (t.contains_key("office") && g("office") != Some("government"))
+    {
+        return Some("office");
+    }
+    None
 }
 
 /// What kind of place a land-use or site area is, for choosing building styles.
@@ -839,6 +904,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
     let mut g_rooms: Vec<crate::interior::Room> = Vec::new();
     let mut furniture = Mesh::default();
+    // ministries, schools, hotels... mapped as points inside buildings
+    let prog_pois: Vec<(P2, &'static str)> = osm
+        .nodes
+        .values()
+        .filter_map(|n| program_of(&n.tags).map(|p| (proj.xy(n.lat, n.lon), p)))
+        .collect();
     // shops and cafes mapped as points inside buildings
     let pois: Vec<(P2, &'static str)> = osm
         .nodes
@@ -1320,7 +1391,21 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         if enter && !door_list.is_empty() {
             let z0 = min_z + lift as f64;
             wall_mesh = crate::interior::cut_doors(&wall_mesh, z0, &door_list);
-            let shop = matches!(room_style.as_str(), "shop_apartment" | "commercial").then(|| {
+            let program = program_of(t)
+                .or_else(|| {
+                    prog_pois
+                        .iter()
+                        .find(|(p, _)| roof::contains(&c.outer, *p))
+                        .map(|x| x.1)
+                })
+                .or(match room_style.as_str() {
+                    "office" => Some("office"),
+                    "public" => Some("public"),
+                    _ => None,
+                });
+            let shop = (program.is_none()
+                && matches!(room_style.as_str(), "shop_apartment" | "commercial"))
+            .then(|| {
                 let tagged = ["shop", "amenity", "craft"]
                     .iter()
                     .find_map(|k| t.get(*k).and_then(|v| crate::interior::shop_kind(v)));
@@ -1355,18 +1440,38 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             } else {
                 crate::interior::floors
             };
-            let it = fit(
-                &c.outer,
-                z0,
-                lh,
-                wall_top + lift as f64,
-                &door_list,
-                &room_style,
-                facade::seed_of(&c.outer),
-                c.way,
-                8,
-                shop,
-            );
+            let use_style = program.unwrap_or(room_style.as_str());
+            let corridor = program.filter(|_| c.outer.len() == 4).and_then(|p| {
+                crate::interior::corridor_floors(
+                    &c.outer,
+                    z0,
+                    lh,
+                    wall_top + lift as f64,
+                    &door_list,
+                    p,
+                    facade::seed_of(&c.outer),
+                    c.way,
+                    8,
+                )
+            });
+            if let Some(p) = program {
+                *st.programs.entry(p.to_string()).or_default() += 1;
+            }
+            let it = match corridor {
+                Some(it) => it,
+                None => fit(
+                    &c.outer,
+                    z0,
+                    lh,
+                    wall_top + lift as f64,
+                    &door_list,
+                    use_style,
+                    facade::seed_of(&c.outer),
+                    c.way,
+                    8,
+                    shop,
+                ),
+            };
             furniture.append(&it.furniture);
             facades.glass.append(&it.glass);
             st.interiors += 1;
