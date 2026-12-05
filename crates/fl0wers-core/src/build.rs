@@ -207,6 +207,8 @@ pub struct Stats {
     /// Buildings with an enterable ground floor, and their rooms.
     pub interiors: usize,
     pub interior_floors: usize,
+    /// Of those, L-shaped (corner hub, day wing, night wing).
+    pub interiors_l: usize,
     /// Shops fitted out, by where their trade came from: [map, photo, chosen].
     pub shops: [usize; 3],
     pub shop_kinds: BTreeMap<String, usize>,
@@ -1232,7 +1234,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             && opts.facades
             && !c.is_part
             && c.holes.is_empty()
-            && roof::is_quad(&c.outer)
+            && (roof::is_quad(&c.outer) || crate::interior::l_cells(&c.outer).is_some())
             && (30.0..3000.0).contains(&area)
             && min_z < 0.5;
         let mut door_list: Vec<[f64; 6]> = Vec::new();
@@ -1345,7 +1347,15 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             if let Some(k) = shop {
                 *st.shop_kinds.entry(k.to_string()).or_default() += 1;
             }
-            let it = crate::interior::floors(
+            if c.outer.len() == 6 {
+                st.interiors_l += 1;
+            }
+            let fit = if c.outer.len() == 6 {
+                crate::interior::l_floors
+            } else {
+                crate::interior::floors
+            };
+            let it = fit(
                 &c.outer,
                 z0,
                 lh,

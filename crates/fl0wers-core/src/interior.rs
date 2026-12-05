@@ -921,7 +921,7 @@ pub fn floors(
             ]
         };
         for pq in pieces(below) {
-            flat(&mut it.floor, pq, zf + 0.03, 1.0);
+            flat(&mut it.floor, pq, zf + 0.08, 1.0);
         }
         for pq in pieces(here) {
             flat(&mut it.ceiling, pq, zc, -1.0);
@@ -1025,7 +1025,7 @@ pub fn floors(
                     .then_some(shop)
                     .flatten();
                 if let Some(sk) = shop_here {
-                    fit_shop(&mut it, leaves[k], [d0[0], d0[1]], zf + 0.03, sk, &mut rng);
+                    fit_shop(&mut it, leaves[k], [d0[0], d0[1]], zf + 0.08, sk, &mut rng);
                     it.rooms.push(Room {
                         poly: leaves[k].to_vec(),
                         kind: sk.into(),
@@ -1068,7 +1068,7 @@ pub fn floors(
             .map(|r| (r.poly.clone(), r.kind.clone()))
             .collect();
         for (poly, kind) in new {
-            fit_room(&mut it, &poly, &kind, zf + 0.03, &doorways, &mut rng);
+            fit_room(&mut it, &poly, &kind, zf + 0.08, &doorways, &mut rng);
         }
     }
     it.floors = n_floors;
@@ -1099,9 +1099,431 @@ fn partition_plain(m: &mut Mesh, a: P2, b: P2, z0: f64, z1: f64) {
     );
 }
 
+/// An L-shaped footprint split into its corner square and two wings (each four corners,
+/// CCW), longer wing first. None unless the outline is six walls at right angles.
+pub fn l_cells(ring: &[P2]) -> Option<([P2; 4], [P2; 4], [P2; 4])> {
+    if ring.len() != 6 {
+        return None;
+    }
+    // frame along the first wall
+    let e = [ring[1][0] - ring[0][0], ring[1][1] - ring[0][1]];
+    let l = (e[0] * e[0] + e[1] * e[1]).sqrt().max(1e-9);
+    let u = [e[0] / l, e[1] / l];
+    let v = [-u[1], u[0]];
+    let ab: Vec<P2> = ring
+        .iter()
+        .map(|p| [p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]])
+        .collect();
+    for k in 0..6 {
+        let d = [ab[(k + 1) % 6][0] - ab[k][0], ab[(k + 1) % 6][1] - ab[k][1]];
+        let dl = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        if dl < 1.0 || ((d[0] / dl).abs() < 0.99 && (d[1] / dl).abs() < 0.99) {
+            return None;
+        }
+    }
+    let uniq = |mut v: Vec<f64>| {
+        v.sort_by(|a, b| a.total_cmp(b));
+        let mut o: Vec<f64> = Vec::new();
+        for x in v {
+            if o.last().is_none_or(|l| x - l > 0.3) {
+                o.push(x);
+            }
+        }
+        o
+    };
+    let xs = uniq(ab.iter().map(|p| p[0]).collect());
+    let ys = uniq(ab.iter().map(|p| p[1]).collect());
+    if xs.len() != 3 || ys.len() != 3 {
+        return None;
+    }
+    let inside = |i: usize, j: usize| {
+        crate::roof::contains(&ab, [(xs[i] + xs[i + 1]) / 2.0, (ys[j] + ys[j + 1]) / 2.0])
+    };
+    let cells: Vec<(usize, usize)> = (0..2)
+        .flat_map(|i| (0..2).map(move |j| (i, j)))
+        .filter(|&(i, j)| inside(i, j))
+        .collect();
+    if cells.len() != 3 {
+        return None;
+    }
+    // the corner cell touches both others
+    let touches = |a: (usize, usize), b: (usize, usize)| (a.0 == b.0) != (a.1 == b.1);
+    let corner = *cells
+        .iter()
+        .find(|&&c| cells.iter().filter(|&&o| o != c && touches(c, o)).count() == 2)?;
+    let w = |x0: f64, x1: f64, y0: f64, y1: f64| {
+        let p = |a: f64, b: f64| [u[0] * a + v[0] * b, u[1] * a + v[1] * b];
+        [p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)]
+    };
+    let rect = |c: (usize, usize)| w(xs[c.0], xs[c.0 + 1], ys[c.1], ys[c.1 + 1]);
+    let mut wings: Vec<[P2; 4]> = cells
+        .iter()
+        .filter(|&&c| c != corner)
+        .map(|&c| rect(c))
+        .collect();
+    let area = |q: &[P2; 4]| quad_area(q);
+    wings.sort_by(|a, b| area(b).total_cmp(&area(a)));
+    // every part wide enough to be a room (a notch of a few decimetres is not an L)
+    let ok = |q: &[P2; 4]| dist(q[0], q[1]).min(dist(q[1], q[2])) >= 3.0;
+    if !(ok(&rect(corner)) && ok(&wings[0]) && ok(&wings[1])) {
+        return None;
+    }
+    Some((rect(corner), wings[0], wings[1]))
+}
+
+/// The common wall of two touching rectangles (as a segment), if they share one.
+fn shared_wall(a: &[P2; 4], b: &[P2; 4]) -> Option<(P2, P2)> {
+    for i in 0..4 {
+        let (p, q) = (a[i], a[(i + 1) % 4]);
+        let l = dist(p, q);
+        let u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+        let on = |x: P2| ((x[0] - p[0]) * u[1] - (x[1] - p[1]) * u[0]).abs() < 0.05;
+        let s = |x: P2| (x[0] - p[0]) * u[0] + (x[1] - p[1]) * u[1];
+        let ins: Vec<f64> = (0..4).map(|j| b[j]).filter(|x| on(*x)).map(s).collect();
+        if ins.len() == 2 {
+            let (s0, s1) = (ins[0].min(ins[1]).max(0.0), ins[0].max(ins[1]).min(l));
+            if s1 - s0 > 1.0 {
+                return Some((lerp(p, q, s0 / l), lerp(p, q, s1 / l)));
+            }
+        }
+    }
+    None
+}
+
+/// Floors of an L-shaped building, laid out the way such plans usually are: the corner
+/// square is the hub (entrance hall, and the stairs on blocks of several storeys), the
+/// longer wing holds the day rooms (living room, kitchen; the shop floor on a shop) and the
+/// shorter wing the private ones (bedrooms, bathroom; storage behind a shop). Each wing opens
+/// onto the hub through a doorway.
+#[allow(clippy::too_many_arguments)]
+pub fn l_floors(
+    outer: &[P2],
+    z0: f64,
+    storey: f64,
+    wall_top: f64,
+    doors: &[[f64; 6]],
+    style: &str,
+    seed: u64,
+    way: i64,
+    max_floors: usize,
+    shop: Option<&str>,
+) -> Interior {
+    let mut it = Interior::default();
+    let inner = offset_ring(outer, -0.2);
+    let Some((hub, day, night)) = l_cells(&inner) else {
+        return it;
+    };
+    let (hw, hd) = (dist(hub[0], hub[1]), dist(hub[1], hub[2]));
+    let storeys = (((wall_top - z0 + 0.3) / storey).floor() as usize).max(1);
+    let rise = 0.18;
+    let run = (storey / rise).ceil() * 0.28;
+    // the flight runs along the hub's longer side, against its outer edge
+    let (a0, a1, a3, along) = if hw >= hd {
+        (hub[0], hub[1], hub[3], hw)
+    } else {
+        (hub[1], hub[2], hub[0], hd)
+    };
+    let across = dist(a0, a3);
+    let stairs = storeys >= 2 && along >= run + 2.2 && across >= 2.6 && max_floors >= 2;
+    let n_floors = if stairs { storeys.min(max_floors) } else { 1 };
+    let su = [(a1[0] - a0[0]) / along, (a1[1] - a0[1]) / along];
+    let sv = [(a3[0] - a0[0]) / across, (a3[1] - a0[1]) / across];
+    let hp = |s: f64, t: f64| [a0[0] + su[0] * s + sv[0] * t, a0[1] + su[1] * s + sv[1] * t];
+    let (ts, te) = ((along - run) / 2.0, (along + run) / 2.0); // flight centred along the hub
+    let hole = [hp(ts, 0.0), hp(te, 0.0), hp(te, 1.2), hp(ts, 1.2)];
+    let mut rng = Rng::new(seed ^ 0x1D0_0125);
+    let shop_style = matches!(style, "shop_apartment" | "commercial");
+    for f in 0..n_floors {
+        let zf = z0 + f as f64 * storey;
+        let top_floor = f + 1 == n_floors;
+        let zc = if top_floor {
+            (zf + storey).min(wall_top) - 0.15
+        } else {
+            zf + storey - 0.15
+        };
+        if zc - zf < 2.2 {
+            break;
+        }
+        let mut doorways: Vec<P2> = if f == 0 {
+            doors.iter().map(|d| [d[0], d[1]]).collect()
+        } else {
+            Vec::new()
+        };
+        // linings round the whole L, door openings on the ground floor
+        let n = inner.len();
+        for i in 0..n {
+            let (a, b) = (inner[i], inner[(i + 1) % n]);
+            let l = dist(a, b);
+            if l < 0.5 {
+                continue;
+            }
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let (oa, ob) = (outer[i], outer[(i + 1) % n]);
+            let ol = dist(oa, ob).max(1e-9);
+            let ou = [(ob[0] - oa[0]) / ol, (ob[1] - oa[1]) / ol];
+            let open: Vec<(f64, f64, f64)> = if f == 0 {
+                doors
+                    .iter()
+                    .filter(|d| {
+                        let s = (d[0] - oa[0]) * ou[0] + (d[1] - oa[1]) * ou[1];
+                        ((d[0] - oa[0]) * ou[1] - (d[1] - oa[1]) * ou[0]).abs() < 0.1
+                            && s > 0.0
+                            && s < ol
+                    })
+                    .map(|d| {
+                        let s = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1];
+                        (s - d[4], s + d[4], z0 + d[5])
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            wall_with_openings(&mut it.walls, a, b, zf, zc, [-u[1], u[0]], &open);
+        }
+        // floors and ceilings: wings whole, the hub with the stair hole
+        let below = f > 0 && stairs;
+        let here = stairs && !top_floor;
+        let hub_pieces = |hole_on: bool| -> Vec<[P2; 4]> {
+            if !hole_on {
+                return vec![hub];
+            }
+            vec![
+                [hp(0.0, 0.0), hp(ts, 0.0), hp(ts, across), hp(0.0, across)],
+                [
+                    hp(te, 0.0),
+                    hp(along, 0.0),
+                    hp(along, across),
+                    hp(te, across),
+                ],
+                [hp(ts, 1.2), hp(te, 1.2), hp(te, across), hp(ts, across)],
+            ]
+        };
+        for q in [day, night].into_iter().chain(hub_pieces(below)) {
+            flat(&mut it.floor, q, zf + 0.08, 1.0);
+        }
+        for q in [day, night].into_iter().chain(hub_pieces(here)) {
+            flat(&mut it.ceiling, q, zc, -1.0);
+        }
+        if here {
+            let steps = (storey / rise).ceil() as usize;
+            let (tr, rz) = (run / steps as f64, storey / steps as f64);
+            for k in 0..steps {
+                let s = ts + k as f64 * tr;
+                let c = [hp(s, 0.05), hp(s + tr, 0.05), hp(s + tr, 1.15), hp(s, 1.15)];
+                box_faces(
+                    &mut it.walls,
+                    c.map(|p| [p[0], p[1], zf]),
+                    zf,
+                    zf + (k + 1) as f64 * rz,
+                );
+            }
+            partition_plain(
+                &mut it.walls,
+                hp(ts, 1.2),
+                hp(te, 1.2),
+                zf + storey * 0.2,
+                zf + storey + 0.9,
+            );
+        }
+        let _ = hole;
+        // the wings open onto the hub
+        for wing in [&day, &night] {
+            if let Some((a, b)) = shared_wall(&hub, wing) {
+                partition(&mut it.walls, a, b, zf, zc, &mut rng, &mut doorways);
+            }
+        }
+        if stairs {
+            doorways.push(hp(ts - 0.6, 0.6));
+            doorways.push(hp(te + 0.6, 0.6));
+        }
+        let first_room = it.rooms.len();
+        // a large corner keeps only a hall strip (with the stairs) and gives the rest to rooms
+        let big_hub = across >= 6.5 && along * across > 50.0;
+        let hall_poly: Vec<P2> = if big_hub {
+            partition(
+                &mut it.walls,
+                hp(0.0, 3.0),
+                hp(along, 3.0),
+                zf,
+                zc,
+                &mut rng,
+                &mut doorways,
+            );
+            vec![hp(0.0, 0.0), hp(along, 0.0), hp(along, 3.0), hp(0.0, 3.0)]
+        } else {
+            hub.to_vec()
+        };
+        it.rooms.push(Room {
+            poly: hall_poly,
+            kind: if stairs {
+                "stairs".into()
+            } else {
+                "hall".into()
+            },
+            floor_z: zf,
+            way,
+        });
+        // day wing
+        let day_kind: &[&str] = if shop_style && f == 0 {
+            &["shop floor"]
+        } else {
+            &["living room", "kitchen", "toilet"]
+        };
+        let night_kind: &[&str] = if shop_style && f == 0 {
+            &["storage", "office", "toilet"]
+        } else {
+            &["bedroom", "bathroom"]
+        };
+        let hub_rest = [
+            hp(0.0, 3.0),
+            hp(along, 3.0),
+            hp(along, across),
+            hp(0.0, across),
+        ];
+        let mut parts = vec![(day, day_kind), (night, night_kind)];
+        if big_hub {
+            let names: &[&str] = if shop_style && f == 0 {
+                &["storage", "office", "toilet"]
+            } else {
+                day_kind
+            };
+            parts.push((
+                hub_rest,
+                if names.len() == 1 {
+                    &["living room", "kitchen", "toilet"]
+                } else {
+                    names
+                },
+            ));
+        }
+        for (wing, names) in parts {
+            let mut leaves = Vec::new();
+            if names.len() == 1 {
+                leaves.push(wing);
+            } else {
+                split(
+                    wing,
+                    zf,
+                    zc,
+                    &mut rng,
+                    &mut it.walls,
+                    &mut leaves,
+                    &mut doorways,
+                );
+            }
+            let mut order: Vec<usize> = (0..leaves.len()).collect();
+            order.sort_by(|&a, &b| quad_area(&leaves[b]).total_cmp(&quad_area(&leaves[a])));
+            for (rank, &k) in order.iter().enumerate() {
+                // big wings hold several flats: day rooms alternate living room / kitchen,
+                // night rooms are bedrooms; small rooms and the smallest are wet rooms
+                let small =
+                    quad_area(&leaves[k]) < 7.0 || (rank + 1 == order.len() && order.len() > 2);
+                let kind = if names.len() == 1 {
+                    names[0]
+                } else if small {
+                    names[names.len() - 1]
+                } else {
+                    names[rank % (names.len() - 1)]
+                };
+                if kind == "shop floor" {
+                    let sk = shop.unwrap_or("grocery");
+                    let entry = doors.first().map(|d| [d[0], d[1]]).unwrap_or(hub[0]);
+                    fit_shop(&mut it, leaves[k], entry, zf + 0.08, sk, &mut rng);
+                    it.rooms.push(Room {
+                        poly: leaves[k].to_vec(),
+                        kind: sk.into(),
+                        floor_z: zf,
+                        way,
+                    });
+                } else {
+                    it.rooms.push(Room {
+                        poly: leaves[k].to_vec(),
+                        kind: kind.into(),
+                        floor_z: zf,
+                        way,
+                    });
+                }
+            }
+        }
+        let shop_rooms = [
+            "grocery",
+            "bakery",
+            "cafe",
+            "restaurant",
+            "butcher",
+            "pharmacy",
+            "clothes",
+            "hardware",
+            "barber",
+            "electronics",
+            "office",
+        ];
+        let new: Vec<(Vec<P2>, String)> = it.rooms[first_room..]
+            .iter()
+            .filter(|r| {
+                !(shop.is_some()
+                    && shop_rooms.contains(&r.kind.as_str())
+                    && f == 0
+                    && r.kind == shop.unwrap_or(""))
+            })
+            .map(|r| (r.poly.clone(), r.kind.clone()))
+            .collect();
+        for (poly, kind) in new {
+            fit_room(&mut it, &poly, &kind, zf + 0.08, &doorways, &mut rng);
+        }
+    }
+    it.floors = n_floors;
+    it
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_shaped_blocks_have_a_hub_and_two_wings() {
+        // an L: long wing along x (20 x 9), short wing up the left side (9 x 11 more)
+        let l = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 9.0],
+            [9.0, 9.0],
+            [9.0, 20.0],
+            [0.0, 20.0],
+        ];
+        let (hub, day, night) = l_cells(&l).unwrap();
+        assert!((quad_area(&hub) - 81.0).abs() < 0.1);
+        assert!((quad_area(&day) - 99.0).abs() < 0.1 && (quad_area(&night) - 99.0).abs() < 0.1);
+        let door = [14.0, 0.0, 0.0, -1.0, 0.55, 2.1];
+        let it = l_floors(&l, 0.0, 3.0, 12.0, &[door], "apartment", 5, 9, 8, None);
+        assert_eq!(it.floors, 4);
+        for f in 0..4 {
+            let z = f as f64 * 3.0;
+            let on: Vec<&Room> = it
+                .rooms
+                .iter()
+                .filter(|r| (r.floor_z - z).abs() < 1e-9)
+                .collect();
+            assert!(on.iter().any(|r| r.kind == "stairs"));
+            assert!(on.iter().any(|r| r.kind == "living room"));
+            assert!(on.iter().any(|r| r.kind == "bedroom"));
+        }
+        assert!(it.furniture.tri_count() > 0);
+        // everything inside the L
+        let grown = offset_ring(&l, 0.05);
+        for p in it
+            .furniture
+            .positions
+            .iter()
+            .chain(it.walls.positions.iter())
+        {
+            assert!(
+                crate::roof::contains(&grown, [p[0] as f64, p[1] as f64]),
+                "{p:?}"
+            );
+        }
+        assert!(l_cells(&[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]]).is_none());
+    }
 
     #[test]
     fn shops_are_fitted_by_trade() {

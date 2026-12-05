@@ -257,8 +257,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
     if opts.interiors && !json {
         println!(
-            "interiors: {} enterable buildings, {} floors, {} rooms; shops: {} from the map, {} from photos, {} chosen{}",
+            "interiors: {} enterable buildings ({} L-shaped), {} floors, {} rooms; shops: {} from the map, {} from photos, {} chosen{}",
             st.interiors,
+            st.interiors_l,
             st.interior_floors,
             st.rooms,
             st.shops[0],
