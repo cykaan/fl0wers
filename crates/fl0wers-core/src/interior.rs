@@ -20,6 +20,8 @@ pub struct Interior {
     pub floor: Mesh,
     pub ceiling: Mesh,
     pub rooms: Vec<Room>,
+    /// Floors fitted out (1 = ground floor only).
+    pub floors: usize,
 }
 
 type V3 = [f64; 3];
@@ -246,10 +248,46 @@ fn room_names(style: &str) -> (&'static str, &'static [&'static str], &'static s
     }
 }
 
-/// The ground floor of a four-sided building: wall linings with the door openings, floor,
-/// ceiling, partitions. `outer` CCW, `doors` as for `cut_doors`.
+fn box_faces(m: &mut Mesh, c: [V3; 4], z0: f64, z1: f64) {
+    // a block standing on the quad c (corners at height z0), top at z1
+    let top = |p: V3| [p[0], p[1], z1];
+    let bot = |p: V3| [p[0], p[1], z0];
+    face(
+        m,
+        [top(c[0]), top(c[1]), top(c[2]), top(c[3])],
+        [0.0, 0.0, 1.0],
+    );
+    for i in 0..4 {
+        let (a, b) = (c[i], c[(i + 1) % 4]);
+        let mid = [
+            (a[0] + b[0]) / 2.0 - (c[0][0] + c[2][0]) / 2.0,
+            (a[1] + b[1]) / 2.0 - (c[0][1] + c[2][1]) / 2.0,
+            0.0,
+        ];
+        face(m, [bot(a), bot(b), top(b), top(a)], mid);
+    }
+}
+
+fn flat(m: &mut Mesh, q: [P2; 4], z: f64, dir: f64) {
+    face(
+        m,
+        [
+            [q[0][0], q[0][1], z],
+            [q[1][0], q[1][1], z],
+            [q[2][0], q[2][1], z],
+            [q[3][0], q[3][1], z],
+        ],
+        [0.0, 0.0, dir],
+    );
+}
+
+/// The floors of a four-sided building: wall linings (door openings on the ground floor),
+/// floors and ceilings, rooms split by partitions with doorways. Buildings of two or more
+/// storeys that are deep enough get a stair hall from the entrance to the back wall, with a
+/// straight flight per storey and the rooms on either side; others get the ground floor only.
+/// `outer` CCW, `doors` as for `cut_doors`; at most `max_floors` floors are fitted out.
 #[allow(clippy::too_many_arguments)]
-pub fn ground_floor(
+pub fn floors(
     outer: &[P2],
     z0: f64,
     storey: f64,
@@ -258,104 +296,254 @@ pub fn ground_floor(
     style: &str,
     seed: u64,
     way: i64,
+    max_floors: usize,
 ) -> Interior {
     let mut it = Interior::default();
-    if outer.len() != 4 {
+    if outer.len() != 4 || doors.is_empty() {
         return it;
     }
-    let zc = z0 + storey.min(wall_top - z0) - 0.15;
     let inner = offset_ring(outer, -0.2);
-    // linings facing in, with the doors carried through
-    for i in 0..4 {
-        let (a, b) = (inner[i], inner[(i + 1) % 4]);
-        let l = dist(a, b);
-        if l < 0.5 {
-            continue;
+    // turn the quad so that edge 0 is the wall with the (first) door
+    let d0 = doors[0];
+    let k0 = (0..4)
+        .min_by(|&i, &j| {
+            let off = |e: usize| {
+                let (a, b) = (outer[e], outer[(e + 1) % 4]);
+                let l = dist(a, b).max(1e-9);
+                ((d0[0] - a[0]) * (b[1] - a[1]) - (d0[1] - a[1]) * (b[0] - a[0])).abs() / l
+            };
+            off(i).total_cmp(&off(j))
+        })
+        .unwrap_or(0);
+    let q = [
+        inner[k0],
+        inner[(k0 + 1) % 4],
+        inner[(k0 + 2) % 4],
+        inner[(k0 + 3) % 4],
+    ];
+    let len_s = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2.0;
+    let len_t = (dist(q[1], q[2]) + dist(q[0], q[3])) / 2.0;
+    // a point by metres along the door wall (s) and in from it (t)
+    let at = |s: f64, t: f64| -> P2 {
+        let (u, v) = ((s / len_s).clamp(0.0, 1.0), (t / len_t).clamp(0.0, 1.0));
+        lerp(lerp(q[0], q[1], u), lerp(q[3], q[2], u), v)
+    };
+    let quad =
+        |s0: f64, s1: f64, t0: f64, t1: f64| [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)];
+    let sd = {
+        let e = [q[1][0] - q[0][0], q[1][1] - q[0][1]];
+        let l = dist(q[0], q[1]).max(1e-9);
+        ((d0[0] - q[0][0]) * e[0] + (d0[1] - q[0][1]) * e[1]) / l * len_s / l
+    };
+    let storeys = (((wall_top - z0 + 0.3) / storey).floor() as usize).max(1);
+    let rise = 0.18;
+    let run = (storey / rise).ceil() * 0.28;
+    let stairs = storeys >= 2 && len_t >= run + 3.2 && len_s >= 6.0 && max_floors >= 2;
+    let n_floors = if stairs { storeys.min(max_floors) } else { 1 };
+    // the stair hall: a 2.6 m strip behind the entrance, front wall to back wall
+    let (c0, c1) = (
+        (sd - 1.3).clamp(0.0, len_s - 2.6),
+        (sd - 1.3).clamp(0.0, len_s - 2.6) + 2.6,
+    );
+    let (ts, te) = (len_t - 1.1 - run, len_t - 1.1); // the flight, rising towards a landing at the back
+    let (h0, h1) = (c0, c0 + 1.3); // its width in the strip
+    let mut rng = Rng::new(seed ^ 0x1D0_0125);
+    let single = matches!(style, "mosque" | "church" | "kulliye");
+    for f in 0..n_floors {
+        let zf = z0 + f as f64 * storey;
+        let top_floor = f + 1 == n_floors;
+        let zc = if top_floor {
+            (zf + storey).min(wall_top) - 0.15
+        } else {
+            zf + storey - 0.15
+        };
+        if zc - zf < 2.2 {
+            break;
         }
-        let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-        let (oa, ob) = (outer[i], outer[(i + 1) % 4]);
-        let ol = dist(oa, ob).max(1e-9);
-        let ou = [(ob[0] - oa[0]) / ol, (ob[1] - oa[1]) / ol];
-        let open: Vec<(f64, f64, f64)> = doors
-            .iter()
-            .filter(|d| ((d[0] - oa[0]) * ou[1] - (d[1] - oa[1]) * ou[0]).abs() < 0.1)
-            .map(|d| {
-                let s = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1];
-                (s - d[4], s + d[4], z0 + d[5])
-            })
-            .collect();
-        wall_with_openings(&mut it.walls, a, b, z0, zc, [-u[1], u[0]], &open);
-        // reveal: the door's sides and head through the wall's thickness
-        for &(s0, s1, top) in &open {
-            let (p0, p1) = (lerp(a, b, s0 / l), lerp(a, b, s1 / l));
-            let n = [u[1], -u[0]];
-            let out = |p: P2| [p[0] + n[0] * 0.2, p[1] + n[1] * 0.2];
-            face(
-                &mut it.walls,
-                [
-                    [p0[0], p0[1], top],
-                    [p1[0], p1[1], top],
-                    [out(p1)[0], out(p1)[1], top],
-                    [out(p0)[0], out(p0)[1], top],
-                ],
-                [0.0, 0.0, -1.0],
-            );
-            for (p, dir) in [(p0, 1.0), (p1, -1.0)] {
+        // linings, door openings on the ground floor
+        for i in 0..4 {
+            let (a, b) = (inner[i], inner[(i + 1) % 4]);
+            let l = dist(a, b);
+            if l < 0.5 {
+                continue;
+            }
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let (oa, ob) = (outer[i], outer[(i + 1) % 4]);
+            let ol = dist(oa, ob).max(1e-9);
+            let ou = [(ob[0] - oa[0]) / ol, (ob[1] - oa[1]) / ol];
+            let open: Vec<(f64, f64, f64)> = if f == 0 {
+                doors
+                    .iter()
+                    .filter(|d| ((d[0] - oa[0]) * ou[1] - (d[1] - oa[1]) * ou[0]).abs() < 0.1)
+                    .map(|d| {
+                        let s = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1];
+                        (s - d[4], s + d[4], z0 + d[5])
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            wall_with_openings(&mut it.walls, a, b, zf, zc, [-u[1], u[0]], &open);
+            for &(s0, s1, top) in &open {
+                let (p0, p1) = (lerp(a, b, s0 / l), lerp(a, b, s1 / l));
+                let n = [u[1], -u[0]];
+                let out = |p: P2| [p[0] + n[0] * 0.2, p[1] + n[1] * 0.2];
                 face(
                     &mut it.walls,
                     [
-                        [p[0], p[1], z0],
-                        [out(p)[0], out(p)[1], z0],
-                        [out(p)[0], out(p)[1], top],
-                        [p[0], p[1], top],
+                        [p0[0], p0[1], top],
+                        [p1[0], p1[1], top],
+                        [out(p1)[0], out(p1)[1], top],
+                        [out(p0)[0], out(p0)[1], top],
                     ],
-                    [u[0] * dir, u[1] * dir, 0.0],
+                    [0.0, 0.0, -1.0],
                 );
+                for (p, dir) in [(p0, 1.0), (p1, -1.0)] {
+                    face(
+                        &mut it.walls,
+                        [
+                            [p[0], p[1], zf],
+                            [out(p)[0], out(p)[1], zf],
+                            [out(p)[0], out(p)[1], top],
+                            [p[0], p[1], top],
+                        ],
+                        [u[0] * dir, u[1] * dir, 0.0],
+                    );
+                }
+            }
+        }
+        // floor (with the hole of the flight below) and ceiling (with the hole of this flight)
+        let below = f > 0;
+        let here = stairs && !top_floor;
+        let pieces = |hole: bool| -> Vec<[P2; 4]> {
+            if !hole {
+                return vec![quad(0.0, len_s, 0.0, len_t)];
+            }
+            vec![
+                quad(0.0, h0, 0.0, len_t),
+                quad(h1, len_s, 0.0, len_t),
+                quad(h0, h1, 0.0, ts),
+                quad(h0, h1, te, len_t),
+            ]
+        };
+        for pq in pieces(below) {
+            flat(&mut it.floor, pq, zf + 0.03, 1.0);
+        }
+        for pq in pieces(here) {
+            flat(&mut it.ceiling, pq, zc, -1.0);
+        }
+        if here {
+            // a slab edge so the hole has a thickness, and the flight itself
+            let steps = (storey / rise).ceil() as usize;
+            let (tr, rz) = (run / steps as f64, storey / steps as f64);
+            for k in 0..steps {
+                let t = ts + k as f64 * tr;
+                let c = quad(h0 + 0.05, h1 - 0.05, t, t + tr);
+                box_faces(
+                    &mut it.walls,
+                    c.map(|p| [p[0], p[1], zf]),
+                    zf,
+                    zf + (k + 1) as f64 * rz,
+                );
+            }
+            // a low wall along the open side of the flight
+            partition_plain(
+                &mut it.walls,
+                at(h1, ts),
+                at(h1, te),
+                zf + storey * 0.2,
+                zf + storey + 0.9,
+            );
+        }
+        // rooms
+        let mut regions: Vec<([P2; 4], &str)> = Vec::new();
+        if single && f == 0 {
+            regions.push((quad(0.0, len_s, 0.0, len_t), "hall"));
+        } else if stairs {
+            if c0 >= 2.5 {
+                partition(&mut it.walls, at(c0, 0.0), at(c0, len_t), zf, zc, &mut rng);
+                regions.push((quad(0.0, c0, 0.0, len_t), "side"));
+            }
+            if len_s - c1 >= 2.5 {
+                partition(&mut it.walls, at(c1, len_t), at(c1, 0.0), zf, zc, &mut rng);
+                regions.push((quad(c1, len_s, 0.0, len_t), "side"));
+            }
+            let (a0, a1) = (
+                if c0 >= 2.5 { c0 } else { 0.0 },
+                if len_s - c1 >= 2.5 { c1 } else { len_s },
+            );
+            it.rooms.push(Room {
+                poly: quad(a0, a1, 0.0, len_t).to_vec(),
+                kind: "stairs".into(),
+                floor_z: zf,
+                way,
+            });
+        } else {
+            regions.push((quad(0.0, len_s, 0.0, len_t), "side"));
+        }
+        let floor_style = if f > 0 && style == "shop_apartment" {
+            "apartment"
+        } else {
+            style
+        };
+        for (r, what) in regions {
+            if what == "hall" {
+                it.rooms.push(Room {
+                    poly: r.to_vec(),
+                    kind: room_names(style).0.into(),
+                    floor_z: zf,
+                    way,
+                });
+                continue;
+            }
+            let mut leaves = Vec::new();
+            split(r, zf, zc, &mut rng, &mut it.walls, &mut leaves);
+            let mut order: Vec<usize> = (0..leaves.len()).collect();
+            order.sort_by(|&a, &b| quad_area(&leaves[b]).total_cmp(&quad_area(&leaves[a])));
+            let (first, middle, last) = room_names(floor_style);
+            for (rank, &k) in order.iter().enumerate() {
+                let kind = if rank == 0 {
+                    first
+                } else if rank == order.len() - 1 && order.len() > 2 {
+                    last
+                } else {
+                    middle[(rank - 1) % middle.len()]
+                };
+                it.rooms.push(Room {
+                    poly: leaves[k].to_vec(),
+                    kind: kind.into(),
+                    floor_z: zf,
+                    way,
+                });
             }
         }
     }
-    let q = [inner[0], inner[1], inner[2], inner[3]];
-    let up = |m: &mut Mesh, z: f64, dir: f64| {
-        face(
-            m,
-            [
-                [q[0][0], q[0][1], z],
-                [q[1][0], q[1][1], z],
-                [q[2][0], q[2][1], z],
-                [q[3][0], q[3][1], z],
-            ],
-            [0.0, 0.0, dir],
-        );
-    };
-    up(&mut it.floor, z0 + 0.03, 1.0);
-    up(&mut it.ceiling, zc, -1.0);
-    let mut rng = Rng::new(seed ^ 0x1D0_0125);
-    let mut leaves = Vec::new();
-    let single = matches!(style, "mosque" | "church" | "kulliye");
-    if single {
-        leaves.push(q);
-    } else {
-        split(q, z0, zc, &mut rng, &mut it.walls, &mut leaves);
-    }
-    let mut order: Vec<usize> = (0..leaves.len()).collect();
-    order.sort_by(|&a, &b| quad_area(&leaves[b]).total_cmp(&quad_area(&leaves[a])));
-    let (first, middle, last) = room_names(style);
-    for (rank, &k) in order.iter().enumerate() {
-        let kind = if rank == 0 {
-            first
-        } else if rank == order.len() - 1 && order.len() > 2 {
-            last
-        } else {
-            middle[(rank - 1) % middle.len()]
-        };
-        it.rooms.push(Room {
-            poly: leaves[k].to_vec(),
-            kind: kind.into(),
-            floor_z: z0,
-            way,
-        });
-    }
+    it.floors = n_floors;
     it
+}
+
+/// A solid wall strip (no doorway), both faces.
+fn partition_plain(m: &mut Mesh, a: P2, b: P2, z0: f64, z1: f64) {
+    let l = dist(a, b);
+    if l < 0.1 {
+        return;
+    }
+    let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    let n = [u[1], -u[0]];
+    let t = 0.05;
+    let off = |p: P2, d: f64| [p[0] + n[0] * d, p[1] + n[1] * d];
+    wall_with_openings(m, off(a, t), off(b, t), z0, z1, n, &[]);
+    wall_with_openings(m, off(a, -t), off(b, -t), z0, z1, [-n[0], -n[1]], &[]);
+    face(
+        m,
+        [
+            [off(a, t)[0], off(a, t)[1], z1],
+            [off(b, t)[0], off(b, t)[1], z1],
+            [off(b, -t)[0], off(b, -t)[1], z1],
+            [off(a, -t)[0], off(a, -t)[1], z1],
+        ],
+        [0.0, 0.0, 1.0],
+    );
 }
 
 #[cfg(test)]
@@ -366,7 +554,7 @@ mod tests {
     fn a_house_gets_rooms_and_a_door_hole() {
         let outer = vec![[0.0, 0.0], [14.0, 0.0], [14.0, 10.0], [0.0, 10.0]];
         let door = [7.0, 0.0, 0.0, -1.0, 0.55, 2.1];
-        let it = ground_floor(&outer, 0.0, 3.0, 9.0, &[door], "apartment", 42, 1);
+        let it = floors(&outer, 0.0, 3.0, 3.0, &[door], "apartment", 42, 1, 8);
         assert!(it.rooms.len() >= 2, "{}", it.rooms.len());
         assert_eq!(
             it.rooms.iter().filter(|r| r.kind == "living room").count(),
@@ -391,5 +579,37 @@ mod tests {
                 && zs.iter().cloned().fold(f32::MAX, f32::min) < 0.5
         });
         assert!(!blocks);
+        // a deeper five-storey block gets a stair hall and every floor
+        let deep = vec![[0.0, 0.0], [16.0, 0.0], [16.0, 12.0], [0.0, 12.0]];
+        let d = [8.0, 0.0, 0.0, -1.0, 0.55, 2.1];
+        let it = floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 8);
+        assert_eq!(it.floors, 5);
+        for f in 0..5 {
+            let z = f as f64 * 3.0;
+            assert!(it
+                .rooms
+                .iter()
+                .any(|r| r.kind == "stairs" && (r.floor_z - z).abs() < 1e-9));
+            assert!(
+                it.rooms
+                    .iter()
+                    .filter(|r| (r.floor_z - z).abs() < 1e-9)
+                    .count()
+                    >= 3
+            );
+        }
+        // steps reach the next floor
+        let top = it
+            .walls
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::MIN, f32::max);
+        assert!(top >= 12.0, "{top}");
+        // capped
+        assert_eq!(
+            floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 2).floors,
+            2
+        );
     }
 }

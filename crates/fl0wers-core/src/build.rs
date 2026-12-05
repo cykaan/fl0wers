@@ -202,6 +202,7 @@ pub struct Stats {
     pub roof_domes: usize,
     /// Buildings with an enterable ground floor, and their rooms.
     pub interiors: usize,
+    pub interior_floors: usize,
     pub rooms: usize,
     /// Gameplay layer: spawns, cover points, loot points.
     pub gameplay: [usize; 3],
@@ -1298,7 +1299,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         if enter && !door_list.is_empty() {
             let z0 = min_z + lift as f64;
             wall_mesh = crate::interior::cut_doors(&wall_mesh, z0, &door_list);
-            let it = crate::interior::ground_floor(
+            let it = crate::interior::floors(
                 &c.outer,
                 z0,
                 lh,
@@ -1307,8 +1308,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 &room_style,
                 facade::seed_of(&c.outer),
                 c.way,
+                8,
             );
             st.interiors += 1;
+            st.interior_floors += it.floors;
             st.rooms += it.rooms.len();
             inside.append(&it.walls);
             floors.append(&it.floor);

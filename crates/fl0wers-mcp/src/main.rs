@@ -275,8 +275,8 @@ impl Server {
         let mut gp_text = String::new();
         if o.interiors {
             gp_text.push_str(&format!(
-                "\nInteriors: {} buildings with an enterable ground floor, {} rooms.",
-                stats.interiors, stats.rooms
+                "\nInteriors: {} enterable buildings, {} floors fitted out (stairs where there are several), {} rooms.",
+                stats.interiors, stats.interior_floors, stats.rooms
             ));
         }
         if let Some(g) = scene.gameplay.as_ref() {
