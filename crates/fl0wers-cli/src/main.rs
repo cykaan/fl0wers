@@ -34,6 +34,11 @@ OPTIONS:
                              (bakery, pharmacy, cafe...; e.g. tools/style-eval/photo_shops.py)
       --cutaway <m>          preview only: cut everything above this height away (to see rooms)
       --interiors            enterable ground floors: open doors, rooms with doorways (four-sided buildings)
+      --unreal <dir>         Unreal Engine 5 package: level.glb, markers in UE centimetres and
+                             an editor script that imports it with PlayerStarts, cover, loot,
+                             rooms and a NavMesh volume (turns the gameplay layer on)
+      --godot <dir>          the same for Godot 4 (GDScript editor script)
+      --unity <dir>          the same for Unity (C# editor menu: Tools > Fl0wers)
       --gameplay-markers     also show those points as coloured posts in the level and preview
       --list-styles          list the available styles (built-in and --style-pack) and exit
       --heights <file.json>  building heights from another dataset where the map has none
@@ -85,6 +90,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut styles_report: Option<&String> = None;
     let mut list_styles = false;
     let mut gameplay_out: Option<&String> = None;
+    let mut engines: Vec<(fl0wers_core::engine::Engine, &String)> = Vec::new();
     let mut cutaway: Option<f32> = None;
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -158,6 +164,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.gameplay = true;
             }
             "--interiors" => opts.interiors = true,
+            "--unreal" | "--godot" | "--unity" => {
+                let e = fl0wers_core::engine::Engine::parse(&a[2..]).ok_or("engine")?;
+                engines.push((e, need(&mut it, a)?));
+                opts.gameplay = true;
+            }
             "--interiors-near" => {
                 let v: Vec<f64> = need(&mut it, a)?
                     .split(',')
@@ -297,6 +308,22 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let text = serde_json::to_string(&g.to_json(st.centre, st.terrain_base.is_some()))
             .unwrap_or_default();
         std::fs::write(path, text).map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    for (e, dir) in &engines {
+        let files =
+            fl0wers_core::engine::write_package(*e, &scene, st.centre, std::path::Path::new(dir))
+                .map_err(|err| format!("cannot write the {} package in {dir}: {err}", e.name()))?;
+        if !json {
+            println!(
+                "{} package: {}",
+                e.name(),
+                files
+                    .iter()
+                    .map(|f| f.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
     }
     if let Some(path) = styles_report {
         let rows: Vec<serde_json::Value> = st

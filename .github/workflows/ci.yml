@@ -14,3 +14,5 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --release --all-targets -- -D warnings
       - run: cargo test --release
+      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --unreal /tmp/ue
+      - run: python3 tools/engine-test/check_unreal.py /tmp/ue

@@ -1571,6 +1571,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
     // one group of nodes per building: interior_<way>_walls / _furniture / _floors / _ceilings
+    let insides_ways: Vec<i64> = insides.iter().map(|x| x.0).collect();
     for (way, meshes) in insides {
         for (kind, (m, mesh)) in ["walls", "furniture", "floors", "ceilings"].iter().zip(
             [
@@ -1607,6 +1608,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         } else {
             mesh::ground(glo, ghi, 0.0)
         };
+        let g_bounds = g.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
         scene.parts.insert(
             0,
             Part {
@@ -1616,7 +1618,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             },
         );
         if opts.gameplay {
-            let gp = crate::gameplay::compute(
+            let mut gp = crate::gameplay::compute(
                 glo,
                 ghi,
                 &g_buildings,
@@ -1656,6 +1658,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     }
                 }
             }
+            let gb = g_bounds;
+            gp.ground_min = [gb.0[0] as f64, gb.0[1] as f64, gb.0[2] as f64];
+            gp.ground_max = [gb.1[0] as f64, gb.1[1] as f64, gb.1[2] as f64];
+            gp.interiors = insides_ways.clone();
             scene.gameplay = Some(gp);
         }
     }

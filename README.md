@@ -112,6 +112,26 @@ Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 `.osm.pbf` input and an Unreal level manifest.
 
+## Game engines (Unreal first)
+
+`--unreal <dir>` (agents: `"engine": "unreal"`) writes a folder you can hand to Unreal Engine 5:
+
+* `level.glb`: the level (Unreal's glTF importer reads it as is);
+* `fl0wers_unreal.json`: spawns, cover, loot, rooms, building interiors and a navigation box,
+  already in Unreal's units and axes (centimetres; X east, Y south, Z up; yaw 0 = east);
+* `fl0wers_unreal_import.py`: run it in the editor (Tools > Execute Python Script). It imports
+  the level with walkable collision, places PlayerStarts, TargetPoints tagged `fl0wers_cover`,
+  `fl0wers_loot`, `fl0wers_room` (plus `loot_shop`, `room_kitchen`, `way_<osm id>`...), a
+  NavMeshBoundsVolume, and a sun and sky if the level has none. Running it again replaces the
+  previous import, and it is one undo step. After import it checks that the ground landed where
+  the markers expect it and says so in the Output Log.
+
+`--godot <dir>` and `--unity <dir>` write the same package for Godot 4 (an EditorScript: collision,
+a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers > Import Level;
+needs glTFast or UnityGLTF; markers carry a `Fl0wersMarker` component).
+`tools/engine-test/check_unreal.py` dry-runs the Unreal script outside Unreal (CI runs it); the
+scripts themselves still want a first try inside each editor.
+
 ## Numbers (release build, one laptop-class CPU core)
 
 | Measure | Result |

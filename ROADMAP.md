@@ -133,6 +133,13 @@ overrule only map choices that are themselves unsure: 81% → 84% there, 79% unc
 historic areas. Still to come: more labelled buildings, offices
 in shopping streets, regional priors from photos.
 
+## Engine packages
+
+Unreal first (PIAP runs on Unreal): GLB + markers in UE centimetres + an editor Python script
+(PlayerStarts, tagged TargetPoints, NavMeshBoundsVolume, collision). Godot and Unity get the same
+package. Checked with a stand-in Unreal module in CI; not yet tried inside a real editor.
+Next: a runtime loader (Blueprint/C++ reading the manifest) and World Partition for big areas.
+
 ## Measures
 
 - Hand-labelled test set: at least 30 buildings per style.

@@ -1,0 +1,127 @@
+@tool
+extends EditorScript
+## Fl0wers -> Godot 4 level import.
+##
+## 1. Copy this whole folder (level.glb, fl0wers_godot.json, this script) into your project,
+##    e.g. res://levels/malatya/, and let Godot import level.glb.
+## 2. Open the scene you want the level in, open this script in the Script editor and use
+##    File > Run (Ctrl+Shift+X).
+##
+## It adds a "Fl0wers" node holding: the level, trimesh collision for walking, a
+## NavigationRegion3D baked over it, and Marker3D nodes for spawns, cover, loot and rooms.
+## Markers are in groups (fl0wers_spawn, fl0wers_cover, fl0wers_loot, fl0wers_room) and carry
+## metadata "kind" and "way", so game code can call get_tree().get_nodes_in_group(...).
+## Running it again replaces the previous "Fl0wers" node.
+
+const ADD_COLLISION := true
+const ADD_NAVIGATION := true
+const PLACE_ROOMS := true
+
+
+func _run() -> void:
+	build(get_scene(), get_script().resource_path.get_base_dir())
+
+
+## Does the work; `root` is the scene to add to, `dir` the folder holding the package.
+func build(root: Node, dir: String) -> void:
+	var text := FileAccess.get_file_as_string(dir + "/fl0wers_godot.json")
+	var man = JSON.parse_string(text)
+	if typeof(man) != TYPE_DICTIONARY:
+		push_error("[Fl0wers] cannot read fl0wers_godot.json in " + dir)
+		return
+	if root == null:
+		push_error("[Fl0wers] open a scene first")
+		return
+	var old := root.get_node_or_null("Fl0wers")
+	if old:
+		old.free()
+
+	var top := Node3D.new()
+	top.name = "Fl0wers"
+	root.add_child(top)
+	top.owner = root
+
+	var packed: PackedScene = load(dir + "/" + str(man.get("glb", "level.glb")))
+	var holder: Node3D = top
+	if ADD_NAVIGATION and man.has("nav_bounds"):
+		var region := NavigationRegion3D.new()
+		region.name = "Navigation"
+		var nm := NavigationMesh.new()
+		nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+		nm.agent_max_climb = 0.35
+		nm.agent_max_slope = 40.0
+		region.navigation_mesh = nm
+		top.add_child(region)
+		region.owner = root
+		holder = region
+	var level := packed.instantiate()
+	level.name = "Level"
+	holder.add_child(level)
+	level.owner = root
+
+	if ADD_COLLISION:
+		var body := StaticBody3D.new()
+		body.name = "Collision"
+		holder.add_child(body)
+		body.owner = root
+		for mi in level.find_children("*", "MeshInstance3D", true, false):
+			var m := mi as MeshInstance3D
+			if m.mesh == null:
+				continue
+			var cs := CollisionShape3D.new()
+			cs.name = m.name
+			cs.shape = m.mesh.create_trimesh_shape()
+			cs.transform = level.global_transform.affine_inverse() * m.global_transform
+			body.add_child(cs)
+			cs.owner = root
+
+	_check_landing(level, man)
+
+	_markers(top, root, "Spawns", man.get("spawns", []), "fl0wers_spawn", 1.0)
+	_markers(top, root, "Cover", man.get("cover", []), "fl0wers_cover", 0.0)
+	_markers(top, root, "Loot", man.get("loot", []), "fl0wers_loot", 0.0)
+	if PLACE_ROOMS:
+		var rooms := []
+		for r in man.get("rooms", []):
+			rooms.append({"pos": r["centre"], "yaw": 0, "kind": r["kind"], "way": r["way"]})
+		_markers(top, root, "Rooms", rooms, "fl0wers_room", 0.0)
+
+	if ADD_NAVIGATION and holder is NavigationRegion3D:
+		(holder as NavigationRegion3D).bake_navigation_mesh(false)
+	print("[Fl0wers] done. Map data: ", man.get("attribution", ""))
+
+
+func _markers(top: Node3D, root: Node, folder: String, items: Array, group: String, lift: float) -> void:
+	var parent := Node3D.new()
+	parent.name = folder
+	top.add_child(parent)
+	parent.owner = root
+	var i := 0
+	for it in items:
+		var m := Marker3D.new()
+		m.name = "%s_%s_%d" % [folder, str(it.get("kind", "")), i]
+		var p: Array = it["pos"]
+		m.position = Vector3(p[0], p[1] + lift, p[2])
+		m.rotation_degrees = Vector3(0, float(it.get("yaw", 0)), 0)
+		m.set_meta("kind", it.get("kind", ""))
+		m.set_meta("way", it.get("way", 0))
+		parent.add_child(m)
+		m.owner = root
+		m.add_to_group(group, true)
+		i += 1
+
+
+func _check_landing(level: Node, man: Dictionary) -> void:
+	if not man.has("ground_bounds"):
+		return
+	var g := level.find_child("ground", true, false) as MeshInstance3D
+	if g == null:
+		return
+	var aabb := g.global_transform * g.get_aabb()
+	var b: Dictionary = man["ground_bounds"]
+	var want := Vector3((b["min"][0] + b["max"][0]) / 2.0, (b["min"][1] + b["max"][1]) / 2.0, (b["min"][2] + b["max"][2]) / 2.0)
+	var got := aabb.get_center()
+	if Vector2(got.x - want.x, got.z - want.z).length() < max(2.0, 0.02 * aabb.size.x):
+		print("[Fl0wers] ground landed where expected; markers line up")
+	else:
+		push_warning("[Fl0wers] ground centre %s, expected %s: markers may be offset" % [got, want])

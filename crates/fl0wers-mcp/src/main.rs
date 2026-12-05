@@ -226,9 +226,35 @@ impl Server {
                 o.shop_for.insert(w, k.as_str().unwrap_or("").to_string());
             }
         }
+        let engines: Vec<fl0wers_core::engine::Engine> = match &a["engine"] {
+            Value::Null => Vec::new(),
+            Value::String(s) => vec![s.clone()],
+            Value::Array(v) => v
+                .iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect(),
+            _ => {
+                return Err(
+                    "engine: give \"unreal\", \"godot\", \"unity\" or a list of them".into(),
+                )
+            }
+        }
+        .iter()
+        .map(|s| {
+            fl0wers_core::engine::Engine::parse(s).ok_or(format!(
+                "engine: unknown engine '{s}' (unreal, godot, unity)"
+            ))
+        })
+        .collect::<Result<_, _>>()?;
         if a["gameplay"].as_bool() == Some(true) {
             o.gameplay = true;
-            o.gameplay_markers = a["gameplay_markers"].as_bool().unwrap_or(true);
+            o.gameplay_markers = a["gameplay_markers"]
+                .as_bool()
+                .unwrap_or(engines.is_empty());
+        } else if !engines.is_empty() {
+            // The engine places its own markers; the level itself stays clean.
+            o.gameplay = true;
+            o.gameplay_markers = a["gameplay_markers"].as_bool().unwrap_or(false);
         }
         if let Some(id) = a["style"].as_str() {
             o.style_all = Some(id.to_string());
@@ -328,6 +354,26 @@ impl Server {
                 p.display(),
                 if o.gameplay_markers { " (shown as posts: green spawns, yellow cover, blue loot)" } else { "" }
             );
+        }
+        for e in &engines {
+            let dir = out_dir.join(format!("{name}_{}", e.name()));
+            let files = fl0wers_core::engine::write_package(*e, &scene, stats.centre, &dir)
+                .map_err(|err| format!("cannot write the {} package: {err}", e.name()))?;
+            gp_text.push_str(&format!(
+                "\n{} package in {}: {}. {}",
+                e.name(),
+                dir.display(),
+                files
+                    .iter()
+                    .filter_map(|f| f.strip_prefix(&dir).ok().map(|r| r.display().to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                match e {
+                    fl0wers_core::engine::Engine::Unreal => "In the Unreal Editor: Tools > Execute Python Script and pick fl0wers_unreal_import.py (imports the level, PlayerStarts, tagged cover/loot/room TargetPoints, a NavMesh volume).",
+                    fl0wers_core::engine::Engine::Godot => "Copy the folder into the Godot project, open fl0wers_import.gd and use File > Run.",
+                    fl0wers_core::engine::Engine::Unity => "Copy the folder into Assets/ (needs glTFast or UnityGLTF), then Tools > Fl0wers > Import Level.",
+                }
+            ));
         }
         let view = parse_view(a["view"].as_str().unwrap_or("iso"))?;
         let size = size_of(a)?;
@@ -654,6 +700,7 @@ fn tools() -> Value {
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
+                    "engine": {"description": "Also write a ready-to-import package for a game engine, in <out_dir>/<name>_<engine>/: the level GLB, the gameplay points converted to that engine's axes and units, and an editor script that imports both. \"unreal\" (UE5: centimetres, Z up; Python editor script places PlayerStarts, tagged TargetPoints for cover/loot/rooms and a NavMeshBoundsVolume), \"godot\" (Godot 4 EditorScript: collision, navigation region, Marker3D groups) or \"unity\" (C# editor menu; needs glTFast or UnityGLTF). A list writes several. Turns the gameplay layer on.", "oneOf": [{"type": "string", "enum": ["unreal", "godot", "unity"]}, {"type": "array", "items": {"type": "string", "enum": ["unreal", "godot", "unity"]}}]},
                     "interiors": {"type": "boolean", "description": "Make ground floors enterable: doors stand open, and four-sided buildings get rooms (partition walls with doorways, floor, ceiling) named by building kind (living room, kitchen, shop floor, workshop, office...). With gameplay on, rooms and in-room loot points go into the gameplay file."},
                     "interiors_near": {"type": "object", "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}, "radius_m": {"type": "number", "description": "Default 100."}}, "required": ["lat", "lon"], "description": "Fit out only the buildings within radius_m of this point (e.g. around the player's start), to keep big levels light; turns interiors on. Each fitted building's insides are separate nodes in the .glb (interior_<way id>_walls/_furniture/_floors/_ceilings), so a game can stream them in and out."},
                     "shop_file_path": {"type": "string", "description": "JSON {\"<way id>\": \"<shop>\"} saying what shops sell where the map does not (bakery, pharmacy, cafe, barber...), e.g. read from street photos. Shops still unknown get a trade chosen by Fl0wers."},
@@ -839,6 +886,26 @@ mod tests {
                 .unwrap();
         assert!(!g["spawns"].as_array().unwrap().is_empty());
         assert!(!g["cover"].as_array().unwrap().is_empty());
+        let r = s
+            .handle(&call(
+                "build_level",
+                json!({"name": "eng", "osm_path": osm, "out_dir": dir, "size": 128, "engine": ["unreal", "godot"]}),
+            ))
+            .unwrap();
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("unreal package") && text.contains("godot package"),
+            "{text}"
+        );
+        let ue = dir.join("eng_unreal");
+        assert!(ue.join("level.glb").exists() && ue.join("fl0wers_unreal_import.py").exists());
+        let m: Value =
+            serde_json::from_str(&std::fs::read_to_string(ue.join("fl0wers_unreal.json")).unwrap())
+                .unwrap();
+        assert_eq!(m["engine"], "unreal");
+        assert!(!m["spawns"].as_array().unwrap().is_empty());
+        assert!(m["nav_bounds"]["max"][2].as_f64().unwrap() > 0.0);
+        assert!(dir.join("eng_godot").join("fl0wers_import.gd").exists());
         let r = s
             .handle(&call(
                 "build_level",

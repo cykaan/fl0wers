@@ -1,0 +1,42 @@
+"""Dry-run the Unreal import script outside Unreal, against a stand-in `unreal` module
+(unreal_stub/unreal.py) whose glTF importer reads the real GLB the way UE does.
+
+    cargo run --release -p fl0wers-cli -- build examples/ornek_mahalle.osm --unreal /tmp/ue
+    python3 tools/engine-test/check_unreal.py /tmp/ue
+
+Checks: everything is placed, the ground lands where the markers expect it, a second run
+replaces the first instead of doubling it, and a mirroring importer is caught.
+"""
+import collections
+import os
+import runpy
+import subprocess
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+pkg = os.path.abspath(sys.argv[1])
+script = os.path.join(pkg, "fl0wers_unreal_import.py")
+
+if os.environ.get("CHILD") != "1":
+    for mirror in ("0", "1"):
+        env = dict(os.environ, CHILD="1", STUB_MIRROR=mirror)
+        subprocess.run([sys.executable, "-I", os.path.abspath(__file__), pkg], env=env, check=True)
+    print("unreal script: OK")
+    sys.exit(0)
+
+sys.path.insert(0, os.path.join(here, "unreal_stub"))
+import unreal  # noqa: E402
+
+runpy.run_path(script, run_name="__main__")
+first = len(unreal._SUB.level)
+runpy.run_path(script, run_name="__main__")
+level = unreal._SUB.level
+kinds = collections.Counter(a.cls.__name__ for a in level)
+assert len(level) == first, "second run doubled the actors"
+assert kinds["PlayerStart"] > 0 and kinds["NavMeshBoundsVolume"] == 1, kinds
+warns = [m for k, m in unreal.LOG if k == "warn"]
+if os.environ.get("STUB_MIRROR") == "1":
+    assert any("mirrored" in w for w in warns), warns
+else:
+    assert not warns, warns
+print(dict(kinds))

@@ -37,6 +37,12 @@ pub struct Gameplay {
     /// b'^' too steep to walk, b'i' inside an enterable building.
     pub cells: Vec<u8>,
     pub rooms: Vec<crate::interior::Room>,
+    /// Extent of the ground mesh (scene metres: x east, y north, z up), so engine importers
+    /// can check how the model landed in their own axes.
+    pub ground_min: [f64; 3],
+    pub ground_max: [f64; 3],
+    /// OSM way ids of the buildings fitted out inside (their nodes: interior_<way>_*).
+    pub interiors: Vec<i64>,
     pub heights: Vec<f32>,
     /// Share of walkable cells in the largest connected area.
     pub connected: f64,
@@ -383,6 +389,9 @@ pub fn compute(
         cover,
         loot,
         spawns,
+        ground_min: [lo[0], lo[1], 0.0],
+        ground_max: [hi[0], hi[1], 0.0],
+        interiors: Vec::new(),
     }
 }
 
@@ -407,6 +416,8 @@ impl Gameplay {
             "spawns": m(&self.spawns),
             "cover": m(&self.cover),
             "loot": m(&self.loot),
+            "ground_bounds": {"min": self.ground_min.map(r2), "max": self.ground_max.map(r2)},
+            "interiors": self.interiors,
             "rooms": self.rooms.iter().map(|r| json!({"way": r.way, "kind": r.kind, "floor_z": r2(r.floor_z), "poly": r.poly.iter().map(|p| [r2(p[0]), r2(p[1])]).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         });
         if with_heights {
