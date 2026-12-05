@@ -100,6 +100,8 @@ for b in B:
     off = W if x0 < 0 else 0
     box = (int(x0 - pad + off), int(max(0, y0 - pad)), int(x1 + pad + off), int(min(H, y1 + pad)))
     crop = big.crop(box)
+    os.makedirs(f'{out}/crops', exist_ok=True)
+    clean = crop.copy(); clean.thumbnail((640, 640)); clean.save(f"{out}/crops/{b['id']}.jpg", quality=90)
     dr = ImageDraw.Draw(crop)
     n = len(r)
     for i in range(n):

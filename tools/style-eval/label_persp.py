@@ -107,7 +107,10 @@ for k, ci, d in picked:
     x0, x1, y0, y1 = uv[:, 0].min(), uv[:, 0].max(), uv[:, 1].min(), uv[:, 1].max()
     pad = 0.2 * max(x1 - x0, y1 - y0)
     box = (int(max(0, x0 - pad)), int(max(0, y0 - pad)), int(min(W, x1 + pad)), int(min(H, y1 + pad)))
-    crop = img.crop(box); dr = ImageDraw.Draw(crop)
+    crop = img.crop(box)
+    os.makedirs(f'{out}/crops', exist_ok=True)
+    clean = crop.copy(); clean.thumbnail((640, 640)); clean.save(f"{out}/crops/{b['id']}.jpg", quality=90)
+    dr = ImageDraw.Draw(crop)
     for i in range(n):
         for z, col in ((0.3, (255, 40, 40)), (b['h'], (255, 230, 0))):
             s, _ = proj(c, [(r[i][0], r[i][1], z), (r[(i + 1) % n][0], r[(i + 1) % n][1], z)], W, H)
