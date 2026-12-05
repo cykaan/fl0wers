@@ -35,7 +35,7 @@ Tools:
 
 | Tool | What it does |
 | --- | --- |
-| `build_level` | `lat`, `lon`, `radius_m` (or `osm_path`), options (storeys, facade detail, terrain, photo evidence). Returns the report and the preview image. |
+| `build_level` | `lat`, `lon`, `radius_m` (or `osm_path`), options (storeys, facade detail, photo evidence, styles). `terrain: "auto"` downloads the real ground (Copernicus GLO-30, 30 m) and caches it. Returns the report and the preview image. |
 | `render_level` | Looks at a built level again: `view` (`iso`, `top`, `iso:<bearing>`), `focus` on a point, `size`. No rebuild. |
 | `list_levels` | Levels built in this session and their files. |
 | `list_styles` | The building styles Fl0wers can draw, what each looks like, and the JSON format for a new one. |
@@ -92,7 +92,7 @@ Early (v0.8). This is the first working slice:
 - [x] World styles (chosen from tags such as `building:architecture`, or set by an agent): church (also picked for Christian places of worship), European city block, Soviet panel block, Mediterranean house, timber-frame house. Styles may set their own storey height and assumed storeys.
 - [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included, and can define, preview and apply their own building styles
 
-Planned next: real terrain downloaded automatically in `build_level`, a short pipe language
+Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 gameplay markers (cover, spawn, loot), `.osm.pbf` input and an Unreal level manifest.
 

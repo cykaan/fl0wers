@@ -35,7 +35,7 @@ pub fn overpass_query(b: [f64; 4]) -> String {
     )
 }
 
-fn agent() -> ureq::Agent {
+pub fn agent() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();

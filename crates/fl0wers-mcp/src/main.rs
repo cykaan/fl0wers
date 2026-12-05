@@ -6,6 +6,7 @@
 //! and the preview image. Levels stay in memory, so `render_level` can look at them
 //! again from another side or closer up without rebuilding.
 
+mod dem;
 mod osmfetch;
 
 use fl0wers_core::{
@@ -237,7 +238,11 @@ impl Server {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             o.heights = Some(Arc::new(fl0wers_core::evidence::parse_heights(&text)?));
         }
-        if let Some(p) = a["terrain_path"].as_str() {
+        if a["terrain"].as_str() == Some("auto") || a["terrain"].as_bool() == Some(true) {
+            let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
+            let t = dem::terrain_for(bbox, 150.0, &out_dir.join("dem"))?;
+            o.terrain = Some(Arc::new(t));
+        } else if let Some(p) = a["terrain_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             let mut t = terrain::Terrain::parse_asc(&text)?;
             t.source = std::fs::read_to_string(Path::new(p).with_extension("source.txt"))
@@ -581,6 +586,7 @@ fn tools() -> Value {
                     "guess_roofs": {"type": "boolean", "description": "Guess roof shapes where the map has none (default true)."},
                     "style_pack_paths": {"type": "array", "items": {"type": "string"}, "description": "Extra building style packs (JSON files like styles/*.json in the repo); they add or replace styles by id."},
                     "heights_path": {"type": "string", "description": "Building heights from another dataset ({\"source\", \"buildings\": {way id: metres}}; see tools/heights/ms_heights.py), used where the map has none."},
+                    "terrain": {"type": "string", "enum": ["auto", "flat"], "description": "'auto': real ground from Copernicus GLO-30 (30 m), downloaded and cached in out_dir/dem (a tile is ~25 MB). Default flat."},
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},
