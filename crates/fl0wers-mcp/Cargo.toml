@@ -1,0 +1,16 @@
+[package]
+name = "fl0wers-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "MCP server for Fl0wers: lets AI agents build game levels from real places."
+
+[[bin]]
+name = "fl0wers-mcp"
+path = "src/main.rs"
+
+[dependencies]
+fl0wers-core = { path = "../fl0wers-core" }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }

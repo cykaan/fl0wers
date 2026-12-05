@@ -623,18 +623,28 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         .map(|(i, c)| (roof::centroid(&c.outer), i))
         .collect();
     let mut has_parts = vec![false; cands.len()];
+    // Parts of a mosque or church outline are parts of a place of worship too: the
+    // courtyard arcade of a mosque must not get apartment windows and balconies.
+    let mut in_worship = vec![false; cands.len()];
     for (i, c) in cands.iter().enumerate() {
         if c.is_part {
             continue;
         }
         let b = c.bbox;
-        has_parts[i] = part_centres.iter().any(|(p, _)| {
-            p[0] >= b[0]
+        let worship_outline = is_worship(&c.tags);
+        for (p, j) in &part_centres {
+            if p[0] >= b[0]
                 && p[0] <= b[2]
                 && p[1] >= b[1]
                 && p[1] <= b[3]
                 && roof::contains(&c.outer, *p)
-        });
+            {
+                has_parts[i] = true;
+                if worship_outline {
+                    in_worship[*j] = true;
+                }
+            }
+        }
     }
 
     // Spatial grid of drawn footprints, to find walls that touch a neighbour.
@@ -662,7 +672,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             continue;
         }
         let t = &c.tags;
-        let worship = is_worship(t);
+        let worship = is_worship(t) || in_worship[i];
         let minaret = is_minaret(t);
         let min_z = parse_num(t, "min_height")
             .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
@@ -865,7 +875,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
 
         if opts.facades {
             let seed = facade::seed_of(&c.outer);
-            if let Some(kind) = facade_kind(t, levels.unwrap_or((wall_top - min_z) / lh), seed) {
+            let kind = if worship && !minaret {
+                Some(FacadeKind::Worship)
+            } else {
+                facade_kind(t, levels.unwrap_or((wall_top - min_z) / lh), seed)
+            };
+            if let Some(kind) = kind {
                 let blocked = |p: P2| -> bool {
                     grid.get(&cell(p[0], p[1]))
                         .map(|v| {

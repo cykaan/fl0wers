@@ -89,6 +89,27 @@ mod tests {
     }
 
     #[test]
+    fn parts_of_a_mosque_get_mosque_facades() {
+        // a mosque outline drawn by two parts (prayer hall and courtyard), no tags on the parts
+        let osm = r#"<osm version="0.6">
+  <node id="1" lat="38.3500" lon="38.3100"/><node id="2" lat="38.3500" lon="38.3104"/>
+  <node id="3" lat="38.3504" lon="38.3104"/><node id="4" lat="38.3504" lon="38.3100"/>
+  <node id="5" lat="38.3502" lon="38.3100"/><node id="6" lat="38.3502" lon="38.3104"/>
+  <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+    <tag k="building" v="mosque"/><tag k="amenity" v="place_of_worship"/></way>
+  <way id="11"><nd ref="1"/><nd ref="2"/><nd ref="6"/><nd ref="5"/><nd ref="1"/>
+    <tag k="building:part" v="yes"/><tag k="building:levels" v="4"/></way>
+  <way id="12"><nd ref="5"/><nd ref="6"/><nd ref="3"/><nd ref="4"/><nd ref="5"/>
+    <tag k="building:part" v="yes"/><tag k="building:levels" v="4"/></way>
+</osm>"#;
+        let (_, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        assert_eq!(st.building_parts, 2);
+        assert_eq!(st.balconies, 0, "{st:?}");
+        assert_eq!(st.shop_windows, 0);
+        assert!(st.windows > 0);
+    }
+
+    #[test]
     fn builds_sample() {
         let (scene, st) = build_from_osm(SAMPLE, &BuildOptions::default()).unwrap();
         assert_eq!(st.buildings, 1);

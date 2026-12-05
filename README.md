@@ -23,6 +23,36 @@ Real data, Malatya centre: Mapillary photo (rectified) / rules only / with photo
 | --- | --- |
 | ![](docs/cephe_balkon.png) | ![](docs/cephe_bulvar.png) |
 
+## Use it from an AI agent (MCP)
+
+`fl0wers-mcp` is an MCP server: an agent such as Claude can build a level from any real
+place in one call. It downloads the OpenStreetMap data itself (Overpass, or the OSM API as
+a fallback), builds the level, writes `.glb` + `.png` and shows the agent the preview.
+
+![Sultanahmet, built by an agent with one build_level call, then render_level close-up](docs/sultanahmet_mcp.png)
+
+Tools:
+
+| Tool | What it does |
+| --- | --- |
+| `build_level` | `lat`, `lon`, `radius_m` (or `osm_path`), options (storeys, facade detail, terrain, photo evidence). Returns the report and the preview image. |
+| `render_level` | Looks at a built level again: `view` (`iso`, `top`, `iso:<bearing>`), `focus` on a point, `size`. No rebuild. |
+| `list_levels` | Levels built in this session and their files. |
+
+Claude Desktop (`claude_desktop_config.json`), with the binary from the
+[releases page](https://github.com/cykaan/fl0wers/releases) or `cargo build --release`:
+
+```json
+{
+  "mcpServers": {
+    "fl0wers": { "command": "C:\\tools\\fl0wers\\fl0wers-mcp.exe" }
+  }
+}
+```
+
+Then ask, for example: *"Build a 250 m level around Sultanahmet Mosque and show me the courtyard."*
+Levels are written to `./fl0wers-out` (or `out_dir`). The binary is about 2.8 MB.
+
 ## Status
 
 Early (v0.5). This is the first working slice:
@@ -45,9 +75,12 @@ Early (v0.5). This is the first working slice:
 - [x] CPU preview renderer (`iso` and `top` views)
 - [x] Deterministic output: same input, same bytes
 
-Planned next: a short pipe language for agents (`fl0wers-lang`), facade rules that place
-modular kit pieces, damage states, gameplay markers (cover, spawn, loot), an MCP server
-(`fl0wers-mcp`), `.osm.pbf` input and an Unreal level manifest.
+- [x] Places of worship (also when drawn by `building:part`s inside a mosque outline): pointed-arch windows and a portal, no balconies or shop fronts
+- [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included
+
+Planned next: real terrain downloaded automatically in `build_level`, a short pipe language
+for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
+gameplay markers (cover, spawn, loot), `.osm.pbf` input and an Unreal level manifest.
 
 ## Numbers (release build, one laptop-class CPU core)
 
@@ -91,6 +124,8 @@ Options: `--view iso|top`, `--size <px>`, `--focus <lat,lon,r>` (close-up previe
 
 - `crates/fl0wers-core`: OSM reader, projection, building shapes and roofs (`roof.rs`), facades (`facade.rs`), GLB writer, preview renderer
 - `crates/fl0wers-cli`: the `fl0wers` command
+- `crates/fl0wers-mcp`: the MCP server (`fl0wers-mcp`)
+- `tools/`: elevation grid cutter (`dem/`) and the street-photo facade pipeline (`mapillary-pilot/`)
 
 ## Data licence note
 
