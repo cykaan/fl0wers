@@ -1,0 +1,118 @@
+//! Binary glTF 2.0 (.glb) writer.
+//!
+//! One node + mesh per scene part, one PBR material each. Internal Z-up metres are
+//! converted to glTF's Y-up metres: (x, y, z) -> (x, z, -y).
+
+use crate::build::Scene;
+use serde_json::json;
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_gltf(p: [f32; 3]) -> [f32; 3] {
+    [p[0], p[2], -p[1]]
+}
+
+fn pad4(buf: &mut Vec<u8>, byte: u8) {
+    while !buf.len().is_multiple_of(4) {
+        buf.push(byte);
+    }
+}
+
+/// Serialise a scene to GLB bytes.
+pub fn write(scene: &Scene) -> Vec<u8> {
+    let mut bin: Vec<u8> = Vec::new();
+    let mut buffer_views = Vec::new();
+    let mut accessors = Vec::new();
+    let mut meshes = Vec::new();
+    let mut materials = Vec::new();
+    let mut nodes = Vec::new();
+
+    for (i, part) in scene.parts.iter().enumerate() {
+        let m = &part.mesh;
+        let pos: Vec<[f32; 3]> = m.positions.iter().map(|p| to_gltf(*p)).collect();
+        let nor: Vec<[f32; 3]> = m.normals.iter().map(|n| to_gltf(*n)).collect();
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for p in &pos {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+
+        let mut view = |bytes: &[u8], target: u32, bin: &mut Vec<u8>| -> usize {
+            pad4(bin, 0);
+            let off = bin.len();
+            bin.extend_from_slice(bytes);
+            buffer_views.push(json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len(), "target": target}));
+            buffer_views.len() - 1
+        };
+        let pos_bytes: Vec<u8> = pos
+            .iter()
+            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
+        let nor_bytes: Vec<u8> = nor
+            .iter()
+            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
+            .collect();
+        let idx_bytes: Vec<u8> = m.indices.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let vp = view(&pos_bytes, 34962, &mut bin);
+        let vn = view(&nor_bytes, 34962, &mut bin);
+        let vi = view(&idx_bytes, 34963, &mut bin);
+
+        let a0 = accessors.len();
+        accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi}));
+        accessors.push(
+            json!({"bufferView": vn, "componentType": 5126, "count": nor.len(), "type": "VEC3"}),
+        );
+        accessors.push(json!({"bufferView": vi, "componentType": 5125, "count": m.indices.len(), "type": "SCALAR"}));
+
+        let c = part.material.color;
+        materials.push(json!({
+            "name": part.material.name,
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), 1.0],
+                "metallicFactor": 0.0,
+                "roughnessFactor": part.material.roughness
+            }
+        }));
+        meshes.push(json!({
+            "name": part.name,
+            "primitives": [{"attributes": {"POSITION": a0, "NORMAL": a0 + 1}, "indices": a0 + 2, "material": i}]
+        }));
+        nodes.push(json!({"name": part.name, "mesh": i}));
+    }
+    pad4(&mut bin, 0);
+
+    let doc = json!({
+        "asset": {"version": "2.0", "generator": concat!("fl0wers ", env!("CARGO_PKG_VERSION")), "copyright": scene.attribution},
+        "scene": 0,
+        "scenes": [{"name": "fl0wers", "nodes": (0..nodes.len()).collect::<Vec<_>>()}],
+        "nodes": nodes,
+        "meshes": meshes,
+        "materials": materials,
+        "accessors": accessors,
+        "bufferViews": buffer_views,
+        "buffers": [{"byteLength": bin.len()}]
+    });
+    let mut js = serde_json::to_vec(&doc).expect("json");
+    pad4(&mut js, b' ');
+
+    let total = 12 + 8 + js.len() + 8 + bin.len();
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+    out.extend_from_slice(&(js.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&js);
+    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"BIN\0");
+    out.extend_from_slice(&bin);
+    out
+}

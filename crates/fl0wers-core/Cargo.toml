@@ -1,0 +1,13 @@
+[package]
+name = "fl0wers-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core of Fl0wers: OSM reading, local projection, building/road/tree geometry, GLB export and preview rendering."
+
+[dependencies]
+quick-xml = "0.42"
+earcutr = "0.5"
+png = "0.18"
+serde_json = "1"

@@ -1,0 +1,153 @@
+//! # fl0wers-core
+//!
+//! Builds game-level geometry from real map data (OpenStreetMap), headless and tiny.
+//!
+//! Current slice: OSM XML -> building masses (height from `height`, `building:levels`
+//! or a default), road ribbons, trees at their real positions, a ground plane;
+//! exported as `.glb` and previewed as a PNG.
+
+pub mod build;
+pub mod evidence;
+pub mod facade;
+pub mod glb;
+pub mod mesh;
+pub mod osm;
+pub mod render;
+pub mod roof;
+pub mod terrain;
+
+pub use build::{BuildOptions, Scene, Stats};
+
+/// Parse OSM XML and build a scene in one call.
+pub fn build_from_osm(xml: &str, opts: &BuildOptions) -> Result<(Scene, Stats), osm::OsmError> {
+    let data = osm::parse(xml)?;
+    Ok(build::build(&data, opts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"<?xml version="1.0"?>
+<osm version="0.6">
+  <node id="1" lat="38.3500" lon="38.3100"/>
+  <node id="2" lat="38.3500" lon="38.3102"/>
+  <node id="3" lat="38.3502" lon="38.3102"/>
+  <node id="4" lat="38.3502" lon="38.3100"/>
+  <node id="5" lat="38.3499" lon="38.3095"/>
+  <node id="6" lat="38.3499" lon="38.3110"/>
+  <node id="7" lat="38.3504" lon="38.3105"><tag k="natural" v="tree"/></node>
+  <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+    <tag k="building" v="yes"/><tag k="building:levels" v="4"/></way>
+  <way id="11"><nd ref="5"/><nd ref="6"/><tag k="highway" v="residential"/></way>
+</osm>"#;
+
+    #[test]
+    fn terrain_lifts_and_drapes() {
+        // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
+        let mut rows = String::new();
+        for _ in 0..12 {
+            let row: Vec<String> = (0..12).map(|c| format!("{}", 100 + c * 10)).collect();
+            rows.push_str(&row.join(" "));
+            rows.push('\n');
+        }
+        let asc = format!(
+            "ncols 12\nnrows 12\nxllcorner 38.3090\nyllcorner 38.3494\ncellsize 0.0002\n{rows}"
+        );
+        let t = terrain::Terrain::parse_asc(&asc).unwrap();
+        let opts = BuildOptions {
+            terrain: Some(std::sync::Arc::new(t)),
+            ..Default::default()
+        };
+        let (scene, st) = build_from_osm(SAMPLE, &opts).unwrap();
+        assert!(st.terrain_base.is_some());
+        assert!(st.terrain_relief > 50.0, "relief {}", st.terrain_relief);
+        assert_eq!(st.buildings_on_slope, 1);
+        // the building's lowest wall vertex sits on the ground at its lowest (west) corner
+        let walls = scene
+            .parts
+            .iter()
+            .find(|p| p.name.starts_with("walls"))
+            .unwrap();
+        let zmin = walls
+            .mesh
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::MAX, f32::min);
+        let [x, _] = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3500, 38.3100);
+        let expect = (x * 10.0 / (0.0002 * 111_195.0 * 38.35f64.to_radians().cos())) as f32;
+        assert!((zmin - expect).abs() < 1.5, "zmin {zmin} expect {expect}");
+        // the road follows the slope: its two ends differ by many metres
+        let road = scene.parts.iter().find(|p| p.name == "roads").unwrap();
+        let (lo, hi) = road
+            .mesh
+            .positions
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+        assert!(hi - lo > 10.0);
+    }
+
+    #[test]
+    fn builds_sample() {
+        let (scene, st) = build_from_osm(SAMPLE, &BuildOptions::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+        assert_eq!(st.heights_from_levels, 1);
+        assert_eq!(st.roads, 1);
+        assert_eq!(st.trees, 1);
+        // 4 levels x 3 m = 12 m tall.
+        assert!(
+            (st.size_m[2] - 12.0).abs() < 0.01,
+            "height {}",
+            st.size_m[2]
+        );
+        let glb = glb::write(&scene);
+        assert_eq!(&glb[0..4], b"glTF");
+        assert_eq!(
+            u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize,
+            glb.len()
+        );
+    }
+
+    const PARTS_AND_COURTYARD: &str = r#"<?xml version="1.0"?>
+<osm version="0.6">
+  <node id="1" lat="38.0000" lon="38.0000"/><node id="2" lat="38.0000" lon="38.0004"/>
+  <node id="3" lat="38.0004" lon="38.0004"/><node id="4" lat="38.0004" lon="38.0000"/>
+  <node id="5" lat="38.0001" lon="38.0001"/><node id="6" lat="38.0001" lon="38.0003"/>
+  <node id="7" lat="38.0003" lon="38.0003"/><node id="8" lat="38.0003" lon="38.0001"/>
+  <node id="11" lat="38.0010" lon="38.0000"/><node id="12" lat="38.0010" lon="38.0002"/>
+  <node id="13" lat="38.0012" lon="38.0002"/><node id="14" lat="38.0012" lon="38.0000"/>
+  <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
+  <way id="101"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/></way>
+  <relation id="1"><member type="way" ref="100" role="outer"/><member type="way" ref="101" role="inner"/>
+    <tag k="type" v="multipolygon"/><tag k="building" v="yes"/><tag k="building:levels" v="2"/></relation>
+  <way id="200"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
+    <tag k="building" v="mosque"/><tag k="height" v="20"/></way>
+  <way id="201"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
+    <tag k="building:part" v="yes"/><tag k="height" v="12"/><tag k="roof:shape" v="dome"/><tag k="roof:height" v="5"/></way>
+</osm>"#;
+
+    #[test]
+    fn courtyards_and_parts() {
+        let (_, st) = build_from_osm(PARTS_AND_COURTYARD, &BuildOptions::default()).unwrap();
+        assert_eq!(st.courtyards, 1);
+        assert_eq!(
+            st.outlines_hidden_by_parts, 1,
+            "mosque outline is drawn by its part"
+        );
+        assert_eq!(st.building_parts, 1);
+        assert_eq!(st.roofs.get("dome"), Some(&1));
+        assert!(
+            (st.size_m[2] - 12.0).abs() < 0.01,
+            "dome part tops out at 12 m, got {}",
+            st.size_m[2]
+        );
+    }
+
+    #[test]
+    fn deterministic_output() {
+        let a = glb::write(&build_from_osm(SAMPLE, &BuildOptions::default()).unwrap().0);
+        let b = glb::write(&build_from_osm(SAMPLE, &BuildOptions::default()).unwrap().0);
+        assert_eq!(a, b);
+    }
+}

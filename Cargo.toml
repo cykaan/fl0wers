@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/fl0wers-core", "crates/fl0wers-cli"]
+default-members = ["crates/fl0wers-core", "crates/fl0wers-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/<owner>/fl0wers"
+description = "Fl0wers: a tiny headless engine that builds game levels from real map data, made for AI agents."
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

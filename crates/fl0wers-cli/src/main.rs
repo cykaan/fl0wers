@@ -1,0 +1,221 @@
+//! `fl0wers` command-line tool.
+
+use fl0wers_core::{build_from_osm, glb, render, BuildOptions};
+use std::process::ExitCode;
+use std::time::Instant;
+
+const HELP: &str = "fl0wers - build game-level geometry from OpenStreetMap data
+
+USAGE:
+  fl0wers build <input.osm> [options]
+
+OPTIONS:
+  -o, --out <file.glb>        write the scene as binary glTF
+  -p, --preview <file.png>    write a preview image
+      --view <iso|top|iso:N>  preview camera; iso:N looks from compass bearing N (default: iso)
+      --size <px>             preview size in pixels (default: 1024)
+      --focus <lat,lon,r>     preview only the area within r metres of a point
+      --default-levels <n>    storeys when OSM gives no height (default: 3)
+      --level-height <m>      metres per storey (default: 3.0)
+      --tree-height <m>       default tree height (default: 7.0)
+      --no-roof-guess         keep roofs flat when OSM has no roof:shape
+      --no-facades            skip windows, doors, shop fronts and balconies
+      --facade-detail <full|low>  low = panes and balcony slabs only (default: full)
+      --facade-evidence <file.json>  windows observed in street photos (replaces the rules on those walls)
+      --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
+                             <file>.source.txt next to it, if present, is the data credit
+      --json                  print the report as JSON
+  -h, --help                  show this help
+  -V, --version               show version
+";
+
+fn main() -> ExitCode {
+    match run(std::env::args().skip(1).collect()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("ERR: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn need<'a>(it: &mut impl Iterator<Item = &'a String>, flag: &str) -> Result<&'a String, String> {
+    it.next().ok_or_else(|| format!("{flag} needs a value"))
+}
+
+fn run(args: Vec<String>) -> Result<(), String> {
+    let mut it = args.iter();
+    match it.next().map(|s| s.as_str()) {
+        None | Some("-h" | "--help" | "help") => {
+            print!("{HELP}");
+            return Ok(());
+        }
+        Some("-V" | "--version") => {
+            println!("fl0wers {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("build") => {}
+        Some(other) => return Err(format!("unknown command '{other}' (try --help)")),
+    }
+
+    let mut input: Option<&String> = None;
+    let mut out: Option<&String> = None;
+    let mut preview: Option<&String> = None;
+    let mut view = render::View::Iso;
+    let mut size = 1024u32;
+    let mut json = false;
+    let mut focus: Option<(f64, f64, f64)> = None;
+    let mut opts = BuildOptions::default();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--out" => out = Some(need(&mut it, a)?),
+            "-p" | "--preview" => preview = Some(need(&mut it, a)?),
+            "--view" => view = need(&mut it, a)?.parse()?,
+            "--size" => {
+                size = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--size must be a number")?
+            }
+            "--default-levels" => {
+                opts.default_levels = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--default-levels must be a whole number")?
+            }
+            "--level-height" => {
+                opts.level_height = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--level-height must be a number")?
+            }
+            "--tree-height" => {
+                opts.tree_height = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--tree-height must be a number")?
+            }
+            "--json" => json = true,
+            "--focus" => {
+                let v: Vec<f64> = need(&mut it, a)?
+                    .split(',')
+                    .map(|x| x.trim().parse::<f64>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| "--focus must be lat,lon,radius")?;
+                if v.len() != 3 || v[2] <= 0.0 {
+                    return Err("--focus must be lat,lon,radius".into());
+                }
+                focus = Some((v[0], v[1], v[2]));
+            }
+            "--no-roof-guess" => opts.guess_roofs = false,
+            "--no-facades" => opts.facades = false,
+            "--facade-evidence" => {
+                let path = need(&mut it, a)?;
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {path}: {e}"))?;
+                opts.evidence = Some(std::sync::Arc::new(fl0wers_core::evidence::parse(&text)?));
+            }
+            "--terrain" => {
+                let path = need(&mut it, a)?;
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {path}: {e}"))?;
+                let mut t = fl0wers_core::terrain::Terrain::parse_asc(&text)?;
+                let side = std::path::Path::new(path.as_str()).with_extension("source.txt");
+                t.source = std::fs::read_to_string(&side).unwrap_or_default();
+                opts.terrain = Some(std::sync::Arc::new(t));
+            }
+            "--facade-detail" => {
+                opts.facade_detail = match need(&mut it, a)?.as_str() {
+                    "full" => fl0wers_core::facade::Detail::Full,
+                    "low" => fl0wers_core::facade::Detail::Low,
+                    v => return Err(format!("--facade-detail must be full or low, got '{v}'")),
+                }
+            }
+            s if s.starts_with('-') => return Err(format!("unknown option '{s}'")),
+            _ if input.is_none() => input = Some(a),
+            s => return Err(format!("unexpected argument '{s}'")),
+        }
+    }
+    let input = input.ok_or("missing <input.osm>")?;
+    if !(64..=4096).contains(&size) {
+        return Err("--size must be between 64 and 4096".into());
+    }
+
+    let t0 = Instant::now();
+    let xml = std::fs::read_to_string(input).map_err(|e| format!("cannot read {input}: {e}"))?;
+    let (scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
+    let t_build = t0.elapsed();
+
+    if let Some(path) = out {
+        std::fs::write(path, glb::write(&scene))
+            .map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    if let Some(path) = preview {
+        let f = focus.map(|(lat, lon, r)| {
+            let xy = fl0wers_core::build::Projection::new(st.centre[0], st.centre[1]).xy(lat, lon);
+            ([xy[0] as f32, xy[1] as f32], r as f32)
+        });
+        let rgb = render::render_focus(&scene, view, size, f);
+        std::fs::write(path, render::to_png(&rgb, size))
+            .map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    let total = t0.elapsed();
+
+    if json {
+        println!(
+            "{{\"ok\":true,\"build_ms\":{:.2},\"total_ms\":{:.2},\"buildings\":{},\"skipped_buildings\":{},\"heights\":{{\"tag\":{},\"levels\":{},\"default\":{}}},\"roads\":{},\"road_km\":{:.3},\"trees\":{},\"tris\":{},\"size_m\":[{:.1},{:.1},{:.1}],\"building_parts\":{},\"outlines_hidden_by_parts\":{},\"courtyards\":{},\"roofs\":{{{}}},\"roofs_from_tag\":{},\"roofs_guessed\":{},\"roofs_simplified\":{},\"facade\":{{\"windows\":{},\"doors\":{},\"shop_windows\":{},\"balconies\":{},\"blind_walls\":{}}}}}",
+            t_build.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, st.buildings, st.skipped_buildings,
+            st.heights_from_tag, st.heights_from_levels, st.heights_default, st.roads, st.road_km, st.trees, st.tris,
+            st.size_m[0], st.size_m[1], st.size_m[2], st.building_parts, st.outlines_hidden_by_parts, st.courtyards,
+            st.roofs.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect::<Vec<_>>().join(","),
+            st.roofs_from_tag, st.roofs_guessed, st.roofs_simplified,
+            st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls
+        );
+    } else {
+        println!(
+            "OK [{:.1} ms build, {:.1} ms total] buildings={} roads={} ({:.2} km) trees={} tris={} size={:.0}x{:.0}x{:.0} m",
+            t_build.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, st.buildings, st.roads, st.road_km, st.trees,
+            st.tris, st.size_m[0], st.size_m[1], st.size_m[2]
+        );
+        println!(
+            "heights: {} from height tag, {} from building:levels, {} default{}",
+            st.heights_from_tag,
+            st.heights_from_levels,
+            st.heights_default,
+            if st.skipped_buildings > 0 {
+                format!(" | skipped {} unusable footprints", st.skipped_buildings)
+            } else {
+                String::new()
+            }
+        );
+        println!(
+            "shapes: {} parts ({} outlines drawn by their parts), {} courtyards | roofs: {} | {} from tag, {} guessed, {} simplified",
+            st.building_parts, st.outlines_hidden_by_parts, st.courtyards,
+            st.roofs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" "),
+            st.roofs_from_tag, st.roofs_guessed, st.roofs_simplified
+        );
+        if opts.facades {
+            println!(
+                "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
+                st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls
+            );
+        }
+        if let Some(b) = st.terrain_base {
+            println!(
+                "terrain: ground at the centre {:.0} m above sea level, {:.1} m relief across the level, {} buildings on a slope",
+                b, st.terrain_relief, st.buildings_on_slope
+            );
+            if st.terrain_points_outside > 0 {
+                println!("terrain: note - part of the level lies outside the height grid ({} sampled points held at the edge height); cut a larger grid", st.terrain_points_outside);
+            }
+        } else if opts.terrain.is_some() {
+            println!("terrain: the height grid does not cover this area; ground left flat");
+        }
+        if opts.evidence.is_some() {
+            println!(
+                "photos: {} walls built from street photos ({} anchored at true positions), {} windows, {} balconies, {} relief blocks, {} buildings got their storey count from photos",
+                st.walls_from_photo, st.walls_anchored, st.windows_from_photo, st.balconies_from_photo, st.relief_blocks, st.heights_from_photo
+            );
+        }
+        if opts.evidence.is_some() || st.terrain_base.is_some() {
+            println!("attribution: {}", scene.attribution);
+        }
+    }
+    Ok(())
+}

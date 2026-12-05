@@ -1,0 +1,1080 @@
+//! Turn OSM data into a scene: buildings (real footprints, parts, courtyards, roof
+//! shapes, colours), roads, trees and ground.
+
+use crate::evidence::Evidence;
+use crate::facade::{self, EdgeEvidence, FacadeKind, FacadeMeshes};
+use crate::mesh::{self, Mesh};
+use crate::osm::{OsmData, Tags};
+use crate::roof::{self, RoofShape, P2};
+use std::collections::BTreeMap;
+
+/// Display colour (sRGB, 0..1) plus roughness for one material.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    pub name: String,
+    pub color: [f32; 3],
+    pub roughness: f32,
+}
+
+fn mat(name: &str, color: [f32; 3], roughness: f32) -> Material {
+    Material {
+        name: name.to_string(),
+        color,
+        roughness,
+    }
+}
+
+const C_GROUND: [f32; 3] = [0.46, 0.43, 0.36];
+const C_ROAD: [f32; 3] = [0.22, 0.22, 0.23];
+const C_PLASTER: [f32; 3] = [0.80, 0.76, 0.68];
+const C_STONE: [f32; 3] = [0.86, 0.84, 0.78];
+const C_TILE: [f32; 3] = [0.66, 0.33, 0.22];
+const C_FLAT_ROOF: [f32; 3] = [0.58, 0.57, 0.55];
+const C_LEAD: [f32; 3] = [0.52, 0.55, 0.58];
+const C_TRUNK: [f32; 3] = [0.36, 0.26, 0.17];
+const C_LEAVES: [f32; 3] = [0.28, 0.42, 0.22];
+const C_GLASS: [f32; 3] = [0.30, 0.38, 0.45];
+const C_FRAME: [f32; 3] = [0.30, 0.31, 0.32];
+const C_SLAB: [f32; 3] = [0.78, 0.77, 0.74];
+const C_DOOR: [f32; 3] = [0.36, 0.24, 0.16];
+
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub name: String,
+    pub material: Material,
+    pub mesh: Mesh,
+}
+
+#[derive(Debug, Default)]
+pub struct Scene {
+    pub parts: Vec<Part>,
+    /// Data attribution written into exported files.
+    pub attribution: String,
+}
+
+impl Scene {
+    pub fn tri_count(&self) -> usize {
+        self.parts.iter().map(|p| p.mesh.tri_count()).sum()
+    }
+    pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        let mut acc: Option<([f32; 3], [f32; 3])> = None;
+        for p in &self.parts {
+            if let Some((lo, hi)) = p.mesh.bounds() {
+                acc = Some(match acc {
+                    None => (lo, hi),
+                    Some((a, b)) => (
+                        [a[0].min(lo[0]), a[1].min(lo[1]), a[2].min(lo[2])],
+                        [b[0].max(hi[0]), b[1].max(hi[1]), b[2].max(hi[2])],
+                    ),
+                });
+            }
+        }
+        acc
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BuildOptions {
+    /// Storeys assumed when OSM has neither `height` nor `building:levels`.
+    pub default_levels: u32,
+    /// Metres per storey.
+    pub level_height: f64,
+    /// Default tree height in metres.
+    pub tree_height: f64,
+    /// Guess roof shapes when OSM has no `roof:shape` (small houses hipped,
+    /// minarets conical, mosques domed, others flat).
+    pub guess_roofs: bool,
+    /// Generate windows, doors, shop fronts and balconies.
+    pub facades: bool,
+    /// Facade geometry detail.
+    pub facade_detail: facade::Detail,
+    /// Facades observed in street photos; they replace the rules on matching walls.
+    pub evidence: Option<std::sync::Arc<Evidence>>,
+    /// Real ground heights. Without it the ground is flat at z = 0.
+    pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
+}
+
+impl Default for BuildOptions {
+    fn default() -> Self {
+        Self {
+            default_levels: 3,
+            level_height: 3.0,
+            tree_height: 7.0,
+            guess_roofs: true,
+            facades: true,
+            facade_detail: facade::Detail::Full,
+            evidence: None,
+            terrain: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct Stats {
+    pub buildings: usize,
+    pub building_parts: usize,
+    pub outlines_hidden_by_parts: usize,
+    pub courtyards: usize,
+    pub skipped_buildings: usize,
+    pub heights_from_tag: usize,
+    pub heights_from_levels: usize,
+    pub heights_default: usize,
+    pub roofs: BTreeMap<String, usize>,
+    pub roofs_from_tag: usize,
+    pub roofs_guessed: usize,
+    pub roofs_simplified: usize,
+    pub windows: usize,
+    pub doors: usize,
+    pub shop_windows: usize,
+    pub balconies: usize,
+    pub blind_walls: usize,
+    pub walls_from_photo: usize,
+    pub windows_from_photo: usize,
+    pub balconies_from_photo: usize,
+    /// Blocks added for facade relief measured from photos.
+    pub relief_blocks: usize,
+    /// Photo walls whose positions were anchored (measured plane, photos agree).
+    pub walls_anchored: usize,
+    pub heights_from_photo: usize,
+    pub roads: usize,
+    pub road_km: f64,
+    pub trees: usize,
+    pub tris: usize,
+    /// Ground height (m above sea level) at the scene centre, and the relief across the level.
+    pub terrain_base: Option<f64>,
+    pub terrain_relief: f64,
+    /// Buildings standing on a slope: the downhill side gets a plinth (exposed basement wall).
+    pub buildings_on_slope: usize,
+    /// Sampled points beyond the height grid (held at the grid's edge height).
+    pub terrain_points_outside: usize,
+    pub size_m: [f32; 3],
+    /// Latitude/longitude the local metre grid is centred on.
+    pub centre: [f64; 2],
+}
+
+/// Local equirectangular projection around a centre point (good to a few km).
+pub struct Projection {
+    lat0: f64,
+    lon0: f64,
+    kx: f64,
+    ky: f64,
+}
+
+impl Projection {
+    pub fn new(lat0: f64, lon0: f64) -> Self {
+        let r = 6_371_008.8_f64;
+        let ky = r * std::f64::consts::PI / 180.0;
+        Self {
+            lat0,
+            lon0,
+            kx: ky * lat0.to_radians().cos(),
+            ky,
+        }
+    }
+    pub fn xy(&self, lat: f64, lon: f64) -> [f64; 2] {
+        [(lon - self.lon0) * self.kx, (lat - self.lat0) * self.ky]
+    }
+    pub fn latlon(&self, x: f64, y: f64) -> [f64; 2] {
+        [self.lat0 + y / self.ky, self.lon0 + x / self.kx]
+    }
+}
+
+fn parse_metres(s: &str) -> Option<f64> {
+    let t = s.trim().trim_end_matches('m').trim().replace(',', ".");
+    t.parse::<f64>().ok().filter(|v| *v >= 0.0 && *v < 1000.0)
+}
+
+fn parse_num(tags: &Tags, k: &str) -> Option<f64> {
+    tags.get(k).and_then(|v| parse_metres(v))
+}
+
+/// OSM colour: `#rgb`, `#rrggbb` or a common name.
+pub fn parse_colour(v: &str) -> Option<[f32; 3]> {
+    let v = v.trim().to_ascii_lowercase();
+    if let Some(h) = v.strip_prefix('#') {
+        let hex = |s: &str| u8::from_str_radix(s, 16).ok().map(|x| x as f32 / 255.0);
+        return match h.len() {
+            6 => Some([hex(&h[0..2])?, hex(&h[2..4])?, hex(&h[4..6])?]),
+            3 => {
+                let d = |i: usize| hex(&h[i..i + 1].repeat(2));
+                Some([d(0)?, d(1)?, d(2)?])
+            }
+            _ => None,
+        };
+    }
+    Some(match v.as_str() {
+        "white" => [0.93, 0.93, 0.91],
+        "black" => [0.12, 0.12, 0.12],
+        "grey" | "gray" => [0.55, 0.55, 0.55],
+        "lightgrey" | "lightgray" | "silver" => [0.75, 0.75, 0.75],
+        "darkgrey" | "darkgray" => [0.35, 0.35, 0.35],
+        "red" => [0.70, 0.22, 0.18],
+        "darkred" | "maroon" => [0.48, 0.15, 0.12],
+        "brown" => [0.45, 0.30, 0.20],
+        "orange" => [0.85, 0.50, 0.20],
+        "yellow" => [0.90, 0.80, 0.35],
+        "beige" | "tan" => [0.85, 0.78, 0.62],
+        "cream" | "ivory" => [0.93, 0.90, 0.80],
+        "green" => [0.30, 0.50, 0.30],
+        "darkgreen" => [0.18, 0.32, 0.18],
+        "blue" => [0.25, 0.38, 0.62],
+        "lightblue" => [0.60, 0.72, 0.85],
+        "pink" => [0.88, 0.62, 0.65],
+        "terracotta" => C_TILE,
+        _ => return None,
+    })
+}
+
+fn colour_key(c: [f32; 3]) -> String {
+    format!(
+        "{:02x}{:02x}{:02x}",
+        (c[0] * 255.0).round() as u8,
+        (c[1] * 255.0).round() as u8,
+        (c[2] * 255.0).round() as u8
+    )
+}
+
+fn road_width(tags: &Tags) -> Option<f64> {
+    if let Some(w) = parse_num(tags, "width").filter(|w| *w > 0.0) {
+        return Some(w);
+    }
+    let kind = tags.get("highway")?;
+    Some(match kind.as_str() {
+        "motorway" | "trunk" => 14.0,
+        "primary" => 11.0,
+        "secondary" => 9.0,
+        "tertiary" => 7.5,
+        "residential" | "unclassified" | "living_street" => 6.0,
+        "service" => 4.0,
+        "pedestrian" => 5.0,
+        "footway" | "path" | "cycleway" | "steps" => 2.0,
+        _ => 5.0,
+    })
+}
+
+fn is_worship(t: &Tags) -> bool {
+    t.get("amenity")
+        .map(|a| a == "place_of_worship")
+        .unwrap_or(false)
+        || matches!(
+            t.get("building").map(|s| s.as_str()),
+            Some("mosque" | "church" | "cathedral" | "chapel" | "temple" | "synagogue")
+        )
+}
+
+fn is_minaret(t: &Tags) -> bool {
+    t.get("building").map(|v| v == "minaret").unwrap_or(false)
+        || t.get("man_made").map(|v| v == "minaret").unwrap_or(false)
+        || t.get("tower:type").map(|v| v == "minaret").unwrap_or(false)
+}
+
+/// Join way pieces (node-id lists) into closed rings.
+fn assemble_rings(mut pieces: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
+    let mut rings = Vec::new();
+    pieces.retain(|p| p.len() >= 2);
+    while let Some(mut ring) = pieces.pop() {
+        loop {
+            if ring.len() >= 4 && ring.first() == ring.last() {
+                rings.push(ring);
+                break;
+            }
+            let end = *ring.last().unwrap();
+            let pos = pieces
+                .iter()
+                .position(|p| p.first() == Some(&end) || p.last() == Some(&end));
+            match pos {
+                Some(i) => {
+                    let mut p = pieces.swap_remove(i);
+                    if p.first() != Some(&end) {
+                        p.reverse();
+                    }
+                    ring.extend_from_slice(&p[1..]);
+                }
+                None => break, // unclosed: drop
+            }
+        }
+    }
+    rings
+}
+
+/// Which facade rules fit this building (None = leave the walls plain).
+fn facade_kind(t: &Tags, levels: f64, seed: u64) -> Option<FacadeKind> {
+    if is_minaret(t) {
+        return None;
+    }
+    if is_worship(t) {
+        return Some(FacadeKind::Worship);
+    }
+    let b = t
+        .get("building")
+        .or(t.get("building:part"))
+        .map(|s| s.as_str())
+        .unwrap_or("yes");
+    if matches!(
+        b,
+        "garage"
+            | "garages"
+            | "shed"
+            | "roof"
+            | "carport"
+            | "ruins"
+            | "construction"
+            | "greenhouse"
+            | "silo"
+            | "storage_tank"
+            | "tank"
+            | "bunker"
+            | "container"
+            | "transformer_tower"
+            | "service"
+            | "balcony"
+            | "tower"
+            | "chimney"
+            | "bridge"
+    ) {
+        return None;
+    }
+    let shop = t.contains_key("shop")
+        || matches!(b, "retail" | "commercial" | "supermarket")
+        || matches!(
+            t.get("amenity").map(|s| s.as_str()),
+            Some("restaurant" | "cafe" | "bank" | "pharmacy" | "fast_food" | "bar" | "pub")
+        );
+    if shop {
+        return Some(FacadeKind::Shopfront);
+    }
+    let chance = (facade::Rng::new(seed).unit() * 100.0) as u32;
+    match b {
+        "apartments" | "residential" | "dormitory" | "yes" if levels >= 3.0 => {
+            Some(FacadeKind::Residential {
+                balconies: chance < 80,
+            })
+        }
+        "house" | "detached" | "semidetached_house" | "terrace" | "bungalow" | "villa" | "farm"
+        | "residential" | "apartments" | "yes" => Some(FacadeKind::Residential {
+            balconies: levels >= 2.0 && chance < 30,
+        }),
+        _ => Some(FacadeKind::Generic),
+    }
+}
+
+struct Candidate {
+    /// OSM way id (0 for relations).
+    way: i64,
+    outer: Vec<P2>,
+    holes: Vec<Vec<P2>>,
+    tags: Tags,
+    is_part: bool,
+    bbox: [f64; 4],
+}
+
+fn bbox(r: &[P2]) -> [f64; 4] {
+    r.iter()
+        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        })
+}
+
+/// For each edge of `outer`, find a photographed facade of the same OSM way lying along it
+/// (same direction, midpoint within 2 m of the edge) and re-express its window positions
+/// as fractions along this edge.
+fn match_evidence(
+    ev: Option<&Evidence>,
+    way: i64,
+    outer: &[P2],
+    proj: &Projection,
+) -> Vec<Option<EdgeEvidence>> {
+    let mut out = vec![None; outer.len()];
+    let Some(ev) = ev else { return out };
+    if way == 0 {
+        return out;
+    }
+    for f in ev.facades.iter().filter(|f| f.way == way) {
+        let (fa, fb) = (proj.xy(f.a[0], f.a[1]), proj.xy(f.b[0], f.b[1]));
+        let fd = [fb[0] - fa[0], fb[1] - fa[1]];
+        let fl = (fd[0] * fd[0] + fd[1] * fd[1]).sqrt();
+        if fl < 1.0 {
+            continue;
+        }
+        let fm = [(fa[0] + fb[0]) / 2.0, (fa[1] + fb[1]) / 2.0];
+        for (i, slot) in out.iter_mut().enumerate() {
+            let (ea, eb) = (outer[i], outer[(i + 1) % outer.len()]);
+            let ed = [eb[0] - ea[0], eb[1] - ea[1]];
+            let el = (ed[0] * ed[0] + ed[1] * ed[1]).sqrt();
+            if el < 1.0 || slot.is_some() {
+                continue;
+            }
+            let (eu, fu) = ([ed[0] / el, ed[1] / el], [fd[0] / fl, fd[1] / fl]);
+            if eu[0] * fu[0] + eu[1] * fu[1] < 0.95 {
+                continue;
+            }
+            let rel = [fm[0] - ea[0], fm[1] - ea[1]];
+            let along = rel[0] * eu[0] + rel[1] * eu[1];
+            let off = (rel[0] * eu[1] - rel[1] * eu[0]).abs();
+            if off > 2.0 || along < 0.0 || along > el {
+                continue;
+            }
+            let to_edge = |u: f64| -> f64 {
+                let p = [fa[0] + fd[0] * u - ea[0], fa[1] + fd[1] * u - ea[1]];
+                (p[0] * eu[0] + p[1] * eu[1]) / el
+            };
+            let storeys = f
+                .storeys
+                .iter()
+                .map(|(z, us)| {
+                    (
+                        *z,
+                        us.iter()
+                            .map(|&u| to_edge(u))
+                            .filter(|t| (0.0..=1.0).contains(t))
+                            .collect(),
+                    )
+                })
+                .collect();
+            if std::env::var_os("FL0WERS_DEBUG").is_some() {
+                eprintln!("evidence way {way}: photo wall {fl:.1} m -> edge {i} ({el:.1} m), offset {off:.2} m, along {along:.1} m");
+            }
+            let balconies = f
+                .balconies
+                .iter()
+                .filter_map(|b| {
+                    let t = to_edge(b.u);
+                    (0.0..=1.0).contains(&t).then_some(facade::EdgeBalcony {
+                        u: t,
+                        z: b.z,
+                        w: b.w,
+                        depth: b.depth,
+                        glazed: b.glazed,
+                    })
+                })
+                .collect();
+            let relief = f
+                .relief
+                .iter()
+                .filter_map(|r| {
+                    let (a, b) = (to_edge(r.u0).clamp(0.0, 1.0), to_edge(r.u1).clamp(0.0, 1.0));
+                    let (a, b) = (a.min(b), a.max(b));
+                    (b - a > 0.02).then_some((a, b, r.z0, r.z1, r.depth))
+                })
+                .collect();
+            *slot = Some(EdgeEvidence {
+                storeys,
+                win_w: f.win_w,
+                win_h: f.win_h,
+                shopfront: f.shopfront,
+                anchored: f.anchored,
+                balconies,
+                relief,
+            });
+        }
+    }
+    out
+}
+
+/// Meshes grouped by material name (BTreeMap keeps output order deterministic).
+#[derive(Default)]
+struct Bins(BTreeMap<String, (Material, Mesh)>);
+
+impl Bins {
+    fn get(&mut self, m: Material) -> &mut Mesh {
+        &mut self
+            .0
+            .entry(m.name.clone())
+            .or_insert_with(|| (m, Mesh::default()))
+            .1
+    }
+}
+
+/// Build a scene from parsed OSM data.
+pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
+    let mut st = Stats::default();
+    let lh = opts.level_height;
+
+    let (mut lat_s, mut lon_s) = (0.0, 0.0);
+    for nd in osm.nodes.values() {
+        lat_s += nd.lat;
+        lon_s += nd.lon;
+    }
+    let n = osm.nodes.len().max(1) as f64;
+    let proj = Projection::new(lat_s / n, lon_s / n);
+    st.centre = [lat_s / n, lon_s / n];
+
+    // Ground height relative to the scene centre (0 everywhere without terrain data).
+    let base = opts
+        .terrain
+        .as_ref()
+        .and_then(|t| t.height(st.centre[0], st.centre[1]));
+    st.terrain_base = base;
+    let outside = std::cell::Cell::new(0usize);
+    let gz = |x: f64, y: f64| -> f64 {
+        match (opts.terrain.as_ref(), base) {
+            (Some(t), Some(b)) => {
+                let [la, lo] = proj.latlon(x, y);
+                match t.height_clamped(la, lo) {
+                    Some((h, inside)) => {
+                        if !inside {
+                            outside.set(outside.get() + 1);
+                        }
+                        h - b
+                    }
+                    None => 0.0,
+                }
+            }
+            _ => 0.0,
+        }
+    };
+
+    let pts_of = |refs: &[i64]| -> Option<Vec<P2>> {
+        refs.iter()
+            .map(|r| osm.nodes.get(r).map(|nd| proj.xy(nd.lat, nd.lon)))
+            .collect()
+    };
+    let clean_ring = |refs: &[i64], ccw: bool| -> Option<Vec<P2>> {
+        if refs.len() < 4 || refs.first() != refs.last() {
+            return None;
+        }
+        let mut r = roof::simplify(&pts_of(&refs[..refs.len() - 1])?);
+        if r.len() < 3 || mesh::signed_area(&r).abs() < 1.0 {
+            return None;
+        }
+        if (mesh::signed_area(&r) > 0.0) != ccw {
+            r.reverse();
+        }
+        Some(r)
+    };
+
+    // 1. Collect building candidates from ways and multipolygon relations.
+    let mut cands: Vec<Candidate> = Vec::new();
+    let is_bld = |t: &Tags| t.contains_key("building") || t.contains_key("building:part");
+    let ways_by_id: BTreeMap<i64, &crate::osm::Way> = osm.ways.iter().map(|w| (w.id, w)).collect();
+    for w in &osm.ways {
+        if !is_bld(&w.tags) {
+            continue;
+        }
+        match clean_ring(&w.refs, true) {
+            Some(outer) => cands.push(Candidate {
+                way: w.id,
+                bbox: bbox(&outer),
+                outer,
+                holes: vec![],
+                is_part: w.tags.contains_key("building:part") && !w.tags.contains_key("building"),
+                tags: w.tags.clone(),
+            }),
+            None => st.skipped_buildings += 1,
+        }
+    }
+    for r in &osm.relations {
+        let mp = matches!(
+            r.tags.get("type").map(|s| s.as_str()),
+            Some("multipolygon" | "building")
+        );
+        if !mp || !is_bld(&r.tags) {
+            continue;
+        }
+        let piece = |role: &str| -> Vec<Vec<i64>> {
+            r.members
+                .iter()
+                .filter(|m| {
+                    m.kind == "way" && (m.role == role || (role == "outer" && m.role.is_empty()))
+                })
+                .filter_map(|m| ways_by_id.get(&m.id).map(|w| w.refs.clone()))
+                .collect()
+        };
+        let outers: Vec<Vec<P2>> = assemble_rings(piece("outer"))
+            .iter()
+            .filter_map(|r| clean_ring(r, true))
+            .collect();
+        let inners: Vec<Vec<P2>> = assemble_rings(piece("inner"))
+            .iter()
+            .filter_map(|r| clean_ring(r, false))
+            .collect();
+        if outers.is_empty() {
+            st.skipped_buildings += 1;
+            continue;
+        }
+        for outer in outers {
+            let holes: Vec<Vec<P2>> = inners
+                .iter()
+                .filter(|h| roof::contains(&outer, h[0]))
+                .cloned()
+                .collect();
+            st.courtyards += holes.len();
+            cands.push(Candidate {
+                way: 0,
+                bbox: bbox(&outer),
+                outer,
+                holes,
+                is_part: r.tags.contains_key("building:part") && !r.tags.contains_key("building"),
+                tags: r.tags.clone(),
+            });
+        }
+    }
+
+    // 2. Outlines that contain building:parts are drawn by their parts instead (S3DB rule).
+    let part_centres: Vec<(P2, usize)> = cands
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.is_part)
+        .map(|(i, c)| (roof::centroid(&c.outer), i))
+        .collect();
+    let mut has_parts = vec![false; cands.len()];
+    for (i, c) in cands.iter().enumerate() {
+        if c.is_part {
+            continue;
+        }
+        let b = c.bbox;
+        has_parts[i] = part_centres.iter().any(|(p, _)| {
+            p[0] >= b[0]
+                && p[0] <= b[2]
+                && p[1] >= b[1]
+                && p[1] <= b[3]
+                && roof::contains(&c.outer, *p)
+        });
+    }
+
+    // Spatial grid of drawn footprints, to find walls that touch a neighbour.
+    const CELL: f64 = 32.0;
+    let cell = |x: f64, y: f64| ((x / CELL).floor() as i64, (y / CELL).floor() as i64);
+    let mut grid: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+    for (i, c) in cands.iter().enumerate() {
+        if has_parts[i] {
+            continue;
+        }
+        let (a, b) = (cell(c.bbox[0], c.bbox[1]), cell(c.bbox[2], c.bbox[3]));
+        for gx in a.0..=b.0 {
+            for gy in a.1..=b.1 {
+                grid.entry((gx, gy)).or_default().push(i);
+            }
+        }
+    }
+    let mut facades = FacadeMeshes::default();
+
+    // 3. Build each candidate.
+    let mut bins = Bins::default();
+    for (i, c) in cands.iter().enumerate() {
+        if has_parts[i] {
+            st.outlines_hidden_by_parts += 1;
+            continue;
+        }
+        let t = &c.tags;
+        let worship = is_worship(t);
+        let minaret = is_minaret(t);
+        let min_z = parse_num(t, "min_height")
+            .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
+            .unwrap_or(0.0);
+
+        // Roof shape: tag, else guess, else flat.
+        let tag_levels = parse_num(t, "building:levels");
+        let photo_levels = if tag_levels.is_none() && parse_num(t, "height").is_none() {
+            opts.evidence
+                .as_ref()
+                .and_then(|e| e.levels.get(&c.way).copied())
+        } else {
+            None
+        };
+        let levels = tag_levels.or(photo_levels);
+        let area = mesh::signed_area(&c.outer).abs();
+        let (mut shape, mut guessed) = (RoofShape::Flat, false);
+        if let Some((s, approx)) = t.get("roof:shape").and_then(|v| RoofShape::from_osm(v)) {
+            shape = s;
+            st.roofs_from_tag += 1;
+            if approx {
+                st.roofs_simplified += 1;
+            }
+        } else if opts.guess_roofs && c.holes.is_empty() {
+            let lv = levels.unwrap_or(opts.default_levels as f64);
+            let house_like = matches!(
+                t.get("building")
+                    .or(t.get("building:part"))
+                    .map(|s| s.as_str()),
+                Some(
+                    "house"
+                        | "detached"
+                        | "semidetached_house"
+                        | "bungalow"
+                        | "villa"
+                        | "farm"
+                        | "cabin"
+                        | "hut"
+                        | "residential"
+                        | "yes"
+                        | "terrace"
+                        | "farm_auxiliary"
+                        | "shed"
+                        | "garage"
+                )
+            );
+            if minaret {
+                shape = RoofShape::Cone;
+                guessed = true;
+            } else if !worship
+                && house_like
+                && lv <= 3.0
+                && area < 300.0
+                && roof::is_quad(&c.outer)
+                && !c.is_part
+            {
+                shape = RoofShape::Hipped;
+                guessed = true;
+            }
+        }
+        if guessed {
+            st.roofs_guessed += 1;
+        }
+
+        let mut roof_h = parse_num(t, "roof:height")
+            .or_else(|| parse_num(t, "roof:levels").map(|l| l * lh))
+            .unwrap_or_else(|| roof::default_roof_height(shape, &c.outer));
+        if minaret && t.get("roof:height").is_none() {
+            roof_h = roof_h.max(4.0);
+        }
+
+        // Wall top: `height` includes the roof; `building:levels` does not.
+        let wall_top = if let Some(h) = parse_num(t, "height").filter(|h| *h > 0.0) {
+            st.heights_from_tag += 1;
+            if h - roof_h < min_z + 0.5 {
+                roof_h = ((h - min_z) * 0.5).max(0.0);
+            }
+            h - roof_h
+        } else if let Some(l) = levels {
+            if photo_levels.is_some() {
+                st.heights_from_photo += 1
+            } else {
+                st.heights_from_levels += 1
+            }
+            (l.max(0.0) * lh).max(min_z + 0.5)
+        } else {
+            st.heights_default += 1;
+            if c.is_part && min_z > 0.0 {
+                min_z + 0.5
+            } else {
+                (opts.default_levels as f64 * lh).max(min_z + 0.5)
+            }
+        };
+        if wall_top <= min_z {
+            st.skipped_buildings += 1;
+            continue;
+        }
+
+        // Colours.
+        let wall_c = t
+            .get("building:colour")
+            .and_then(|v| parse_colour(v))
+            .unwrap_or(if worship { C_STONE } else { C_PLASTER });
+        let wall_m = mat(&format!("walls_{}", colour_key(wall_c)), wall_c, 0.9);
+
+        let across = t
+            .get("roof:orientation")
+            .map(|v| v == "across")
+            .unwrap_or(false);
+        let direction = t.get("roof:direction").and_then(|v| {
+            v.trim()
+                .parse::<f64>()
+                .ok()
+                .or(match v.trim().to_ascii_uppercase().as_str() {
+                    "N" => Some(0.0),
+                    "NE" => Some(45.0),
+                    "E" => Some(90.0),
+                    "SE" => Some(135.0),
+                    "S" => Some(180.0),
+                    "SW" => Some(225.0),
+                    "W" => Some(270.0),
+                    "NW" => Some(315.0),
+                    _ => None,
+                })
+        });
+
+        // Stand the building on its lowest footprint point; uphill walls run into the ground.
+        let (z_lo, z_hi) = c
+            .outer
+            .iter()
+            .map(|p| gz(p[0], p[1]))
+            .fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(z), b.max(z)));
+        let lift = if z_lo.is_finite() { z_lo as f32 } else { 0.0 };
+        if !c.is_part && z_hi - z_lo > 0.5 {
+            st.buildings_on_slope += 1;
+        }
+        let (mut wall_mesh, mut roof_mesh) = (Mesh::default(), Mesh::default());
+        let shp = roof::BuildingShape {
+            outer: &c.outer,
+            holes: &c.holes,
+            min_z,
+            wall_top,
+            roof: shape,
+            roof_h,
+            across,
+            direction,
+        };
+        let used = roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh);
+        if used != shape {
+            st.roofs_simplified += 1;
+        }
+        // Roof colour follows the shape actually built (a flat fallback is not tiled).
+        let roof_default = match used {
+            RoofShape::Flat => C_FLAT_ROOF,
+            RoofShape::Dome | RoofShape::Onion | RoofShape::Cone => C_LEAD,
+            _ => C_TILE,
+        };
+        let roof_c = t
+            .get("roof:colour")
+            .and_then(|v| parse_colour(v))
+            .unwrap_or(roof_default);
+        let roof_m = mat(&format!("roofs_{}", colour_key(roof_c)), roof_c, 0.85);
+        // Mosques mapped as a single outline: put a lead dome on the flat roof.
+        if worship
+            && !c.is_part
+            && used == RoofShape::Flat
+            && opts.guess_roofs
+            && t.get("roof:shape").is_none()
+            && c.holes.is_empty()
+        {
+            let ctr = roof::centroid(&c.outer);
+            if roof::contains(&c.outer, ctr) {
+                let (short, _) = roof::short_long(&c.outer);
+                let lead = mat(&format!("roofs_{}", colour_key(C_LEAD)), C_LEAD, 0.6);
+                let mut dome = Mesh::default();
+                roof::dome_on_top(ctr, short * 0.36, wall_top, &mut dome);
+                dome.lift(lift);
+                bins.get(lead).append(&dome);
+                st.roofs_guessed += 1;
+                *st.roofs.entry("dome".into()).or_default() += 1;
+            }
+        }
+        *st.roofs.entry(used.name().into()).or_default() += 1;
+        // facade relief seen in photos (bay windows, projecting entrance blocks)
+        if opts.facades && opts.evidence.is_some() {
+            for (k, ev) in match_evidence(opts.evidence.as_deref(), c.way, &c.outer, &proj)
+                .iter()
+                .enumerate()
+            {
+                if let Some(ev) = ev {
+                    st.relief_blocks +=
+                        facade::build_relief(&c.outer, k, ev, min_z, wall_top, &mut wall_mesh);
+                }
+            }
+        }
+        wall_mesh.lift(lift);
+        roof_mesh.lift(lift);
+        bins.get(wall_m).append(&wall_mesh);
+        bins.get(roof_m).append(&roof_mesh);
+
+        if opts.facades {
+            let seed = facade::seed_of(&c.outer);
+            if let Some(kind) = facade_kind(t, levels.unwrap_or((wall_top - min_z) / lh), seed) {
+                let blocked = |p: P2| -> bool {
+                    grid.get(&cell(p[0], p[1]))
+                        .map(|v| {
+                            v.iter().any(|&j| {
+                                j != i && {
+                                    let o = &cands[j];
+                                    p[0] >= o.bbox[0]
+                                        && p[0] <= o.bbox[2]
+                                        && p[1] >= o.bbox[1]
+                                        && p[1] <= o.bbox[3]
+                                        && roof::contains(&o.outer, p)
+                                        && !o.holes.iter().any(|h| roof::contains(h, p))
+                                }
+                            })
+                        })
+                        .unwrap_or(false)
+                };
+                let mut rings: Vec<&[P2]> = vec![&c.outer];
+                rings.extend(c.holes.iter().map(|h| h.as_slice()));
+                let edge_ev = match_evidence(opts.evidence.as_deref(), c.way, &c.outer, &proj);
+                let inp = facade::FacadeInput {
+                    rings: &rings,
+                    min_z,
+                    wall_top,
+                    level_height: lh,
+                    kind,
+                    seed,
+                    detail: opts.facade_detail,
+                    evidence: &edge_ev,
+                };
+                let mut fm = FacadeMeshes::default();
+                let fs = facade::build_facade(&inp, &blocked, &mut fm);
+                for (dst, mut src) in [
+                    (&mut facades.glass, fm.glass),
+                    (&mut facades.frame, fm.frame),
+                    (&mut facades.slab, fm.slab),
+                    (&mut facades.door, fm.door),
+                ] {
+                    src.lift(lift);
+                    dst.append(&src);
+                }
+                st.windows += fs.windows;
+                st.doors += fs.doors;
+                st.shop_windows += fs.shop_windows;
+                st.balconies += fs.balconies;
+                st.blind_walls += fs.blind_walls;
+                st.walls_from_photo += fs.walls_from_photo;
+                st.windows_from_photo += fs.windows_from_photo;
+                st.balconies_from_photo += fs.balconies_from_photo;
+                st.walls_anchored += edge_ev.iter().flatten().filter(|e| e.anchored).count();
+            }
+        }
+        if c.is_part {
+            st.building_parts += 1
+        } else {
+            st.buildings += 1
+        }
+    }
+
+    // 4. Roads and trees.
+    let mut roads = Mesh::default();
+    for w in &osm.ways {
+        if is_bld(&w.tags) || w.tags.contains_key("area") {
+            continue;
+        }
+        if let Some(width) = road_width(&w.tags) {
+            if let Some(line) = pts_of(&w.refs) {
+                st.roads += 1;
+                st.road_km += line
+                    .windows(2)
+                    .map(|s| ((s[1][0] - s[0][0]).powi(2) + (s[1][1] - s[0][1]).powi(2)).sqrt())
+                    .sum::<f64>()
+                    / 1000.0;
+                // on terrain the ground grid is coarser than the road, so float roads a bit higher
+                let lift = if base.is_some() { 0.25 } else { 0.03 };
+                let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
+                r.drape(gz);
+                roads.append(&r);
+            }
+        }
+    }
+    let (mut trunks, mut canopies) = (Mesh::default(), Mesh::default());
+    for nd in osm.nodes.values() {
+        if nd.tags.get("natural").map(|v| v == "tree").unwrap_or(false) {
+            let [x, y] = proj.xy(nd.lat, nd.lon);
+            let h = parse_num(&nd.tags, "height")
+                .filter(|h| *h > 0.5)
+                .unwrap_or(opts.tree_height);
+            let (mut t, mut c) = mesh::tree(x, y, h);
+            let z = gz(x, y) as f32;
+            t.lift(z);
+            c.lift(z);
+            trunks.append(&t);
+            canopies.append(&c);
+            st.trees += 1;
+        }
+    }
+
+    // 5. Assemble the scene in a fixed order.
+    let mut scene = Scene::default();
+    for (name, (m, mesh)) in bins.0 {
+        if !mesh.indices.is_empty() {
+            scene.parts.push(Part {
+                name,
+                material: m,
+                mesh,
+            });
+        }
+    }
+    let mut push = |name: &str, m: Material, mesh: Mesh| {
+        if !mesh.indices.is_empty() {
+            scene.parts.push(Part {
+                name: name.to_string(),
+                material: m,
+                mesh,
+            });
+        }
+    };
+    push("facade_glass", mat("glass", C_GLASS, 0.15), facades.glass);
+    push(
+        "facade_frames",
+        mat("metal_frame", C_FRAME, 0.6),
+        facades.frame,
+    );
+    push(
+        "facade_slabs",
+        mat("concrete_slab", C_SLAB, 0.9),
+        facades.slab,
+    );
+    push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
+    push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    push("tree_trunks", mat("trunk", C_TRUNK, 0.9), trunks);
+    push("tree_canopies", mat("leaves", C_LEAVES, 0.9), canopies);
+
+    if let Some((lo, hi)) = scene.bounds() {
+        let pad = 10.0;
+        let (glo, ghi) = (
+            [lo[0] as f64 - pad, lo[1] as f64 - pad],
+            [hi[0] as f64 + pad, hi[1] as f64 + pad],
+        );
+        let g = if base.is_some() {
+            let step = ((ghi[0] - glo[0]).max(ghi[1] - glo[1]) / 160.0).max(3.0);
+            let g = mesh::ground_grid(glo, ghi, step, gz);
+            let (a, b) = g
+                .positions
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+            st.terrain_relief = (b - a) as f64;
+            st.terrain_points_outside = outside.get();
+            g
+        } else {
+            mesh::ground(glo, ghi, 0.0)
+        };
+        scene.parts.insert(
+            0,
+            Part {
+                name: "ground".into(),
+                material: mat("ground", C_GROUND, 1.0),
+                mesh: g,
+            },
+        );
+    }
+    scene.attribution = "Map data (c) OpenStreetMap contributors, ODbL".to_string();
+    if let (Some(t), Some(_)) = (opts.terrain.as_ref(), base) {
+        scene.attribution.push_str(&format!(
+            "; elevation: {}",
+            if t.source.is_empty() {
+                "user-supplied height grid"
+            } else {
+                t.source.trim()
+            }
+        ));
+    }
+    if let Some(e) = opts.evidence.as_ref().filter(|_| st.walls_from_photo > 0) {
+        let names: Vec<&str> = e.photographers.iter().map(|s| s.as_str()).collect();
+        scene.attribution.push_str(&format!(
+            "; facades from street-level photos: {} (photographers: {})",
+            if e.source.is_empty() {
+                "Mapillary, CC BY-SA 4.0"
+            } else {
+                &e.source
+            },
+            names.join(", ")
+        ));
+    }
+    st.tris = scene.tri_count();
+    if let Some((lo, hi)) = scene.bounds() {
+        st.size_m = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    }
+    (scene, st)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours() {
+        assert_eq!(colour_key(parse_colour("#ff0000").unwrap()), "ff0000");
+        assert_eq!(colour_key(parse_colour("#0f0").unwrap()), "00ff00");
+        assert!(parse_colour("white").is_some());
+        assert!(parse_colour("not-a-colour").is_none());
+    }
+
+    #[test]
+    fn rings_join_across_pieces() {
+        let rings = assemble_rings(vec![vec![1, 2, 3], vec![5, 4, 3], vec![5, 6, 1]]);
+        assert_eq!(rings.len(), 1);
+        assert_eq!(rings[0].first(), rings[0].last());
+        assert_eq!(rings[0].len(), 7);
+    }
+}

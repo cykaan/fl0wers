@@ -1,0 +1,550 @@
+//! Building shapes beyond flat boxes: walls with varying tops and the roof shapes of
+//! OSM's Simple 3D Buildings scheme (flat, gabled, hipped, pyramidal, skillion,
+//! dome, onion, cone; gambrel/mansard/round fall back to the nearest shape).
+//!
+//! All rings are counter-clockwise outer rings in metres (X east, Y north).
+
+use crate::mesh::{self, Mesh};
+
+pub type P2 = [f64; 2];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RoofShape {
+    Flat,
+    Gabled,
+    Hipped,
+    Pyramidal,
+    Skillion,
+    Dome,
+    Onion,
+    Cone,
+}
+
+impl RoofShape {
+    /// Map an OSM `roof:shape` value. Returns (shape, was_approximated).
+    pub fn from_osm(v: &str) -> Option<(RoofShape, bool)> {
+        Some(match v.trim() {
+            "flat" => (RoofShape::Flat, false),
+            "gabled" => (RoofShape::Gabled, false),
+            "hipped" => (RoofShape::Hipped, false),
+            "pyramidal" => (RoofShape::Pyramidal, false),
+            "skillion" | "lean_to" => (RoofShape::Skillion, false),
+            "dome" => (RoofShape::Dome, false),
+            "onion" => (RoofShape::Onion, false),
+            "cone" | "conical" => (RoofShape::Cone, false),
+            "gambrel" | "saltbox" => (RoofShape::Gabled, true),
+            "mansard" | "half-hipped" | "side_hipped" | "half_hipped" => (RoofShape::Hipped, true),
+            "round" | "zakomar" => (RoofShape::Dome, true),
+            _ => return None,
+        })
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            RoofShape::Flat => "flat",
+            RoofShape::Gabled => "gabled",
+            RoofShape::Hipped => "hipped",
+            RoofShape::Pyramidal => "pyramidal",
+            RoofShape::Skillion => "skillion",
+            RoofShape::Dome => "dome",
+            RoofShape::Onion => "onion",
+            RoofShape::Cone => "cone",
+        }
+    }
+    pub fn is_sloped(self) -> bool {
+        self != RoofShape::Flat
+    }
+}
+
+fn sub(a: P2, b: P2) -> P2 {
+    [a[0] - b[0], a[1] - b[1]]
+}
+fn len(a: P2) -> f64 {
+    (a[0] * a[0] + a[1] * a[1]).sqrt()
+}
+fn mid(a: P2, b: P2) -> P2 {
+    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
+}
+fn lerp(a: P2, b: P2, t: f64) -> P2 {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+fn p3(p: P2, z: f64) -> [f32; 3] {
+    [p[0] as f32, p[1] as f32, z as f32]
+}
+
+/// Area-weighted centroid of a ring.
+pub fn centroid(ring: &[P2]) -> P2 {
+    let a = mesh::signed_area(ring);
+    if a.abs() < 1e-9 {
+        let n = ring.len() as f64;
+        return [
+            ring.iter().map(|p| p[0]).sum::<f64>() / n,
+            ring.iter().map(|p| p[1]).sum::<f64>() / n,
+        ];
+    }
+    let (mut cx, mut cy) = (0.0, 0.0);
+    for i in 0..ring.len() {
+        let p = ring[i];
+        let q = ring[(i + 1) % ring.len()];
+        let c = p[0] * q[1] - q[0] * p[1];
+        cx += (p[0] + q[0]) * c;
+        cy += (p[1] + q[1]) * c;
+    }
+    [cx / (6.0 * a), cy / (6.0 * a)]
+}
+
+/// Ray-casting point-in-polygon test.
+pub fn contains(ring: &[P2], p: P2) -> bool {
+    let mut inside = false;
+    let n = ring.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[j]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Drop near-duplicate and near-collinear vertices (keeps the real shape, removes noise).
+pub fn simplify(ring: &[P2]) -> Vec<P2> {
+    let mut pts: Vec<P2> = Vec::with_capacity(ring.len());
+    for &p in ring {
+        if pts.last().map(|q| len(sub(p, *q)) > 0.05).unwrap_or(true) {
+            pts.push(p);
+        }
+    }
+    while pts.len() > 3 && len(sub(pts[0], *pts.last().unwrap())) <= 0.05 {
+        pts.pop();
+    }
+    let mut changed = true;
+    while changed && pts.len() > 3 {
+        changed = false;
+        let n = pts.len();
+        for i in 0..n {
+            let a = pts[(i + n - 1) % n];
+            let b = pts[i];
+            let c = pts[(i + 1) % n];
+            let (u, v) = (sub(b, a), sub(c, b));
+            let cross = u[0] * v[1] - u[1] * v[0];
+            let sin = cross / (len(u) * len(v)).max(1e-12);
+            let dot = u[0] * v[0] + u[1] * v[1];
+            if sin.abs() < 0.07 && dot > 0.0 {
+                pts.remove(i);
+                changed = true;
+                break;
+            }
+        }
+    }
+    pts
+}
+
+fn is_convex(ring: &[P2]) -> bool {
+    let n = ring.len();
+    (0..n).all(|i| {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        let c = ring[(i + 2) % n];
+        let (u, v) = (sub(b, a), sub(c, b));
+        u[0] * v[1] - u[1] * v[0] > -1e-9
+    })
+}
+
+/// True when the (simplified) ring is a convex quadrilateral: gabled/hipped apply exactly.
+pub fn is_quad(ring: &[P2]) -> bool {
+    ring.len() == 4 && is_convex(ring)
+}
+
+/// Shorter and longer side lengths of the ring's minimum-area bounding rectangle
+/// (checked along every edge direction; exact for convex shapes, fine for others).
+pub fn short_long(ring: &[P2]) -> (f64, f64) {
+    let mut best = (f64::MAX, 0.0, 0.0);
+    for i in 0..ring.len() {
+        let e = sub(ring[(i + 1) % ring.len()], ring[i]);
+        let l = len(e);
+        if l < 1e-6 {
+            continue;
+        }
+        let (ux, uy) = (e[0] / l, e[1] / l);
+        let (mut a0, mut a1, mut b0, mut b1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in ring {
+            let a = p[0] * ux + p[1] * uy;
+            let b = -p[0] * uy + p[1] * ux;
+            a0 = a0.min(a);
+            a1 = a1.max(a);
+            b0 = b0.min(b);
+            b1 = b1.max(b);
+        }
+        let area = (a1 - a0) * (b1 - b0);
+        if area < best.0 {
+            best = (area, a1 - a0, b1 - b0);
+        }
+    }
+    let (w, h) = (best.1, best.2);
+    (w.min(h), w.max(h))
+}
+
+/// Default roof height for a shape on this footprint when OSM gives none.
+pub fn default_roof_height(shape: RoofShape, ring: &[P2]) -> f64 {
+    let (short, _) = short_long(ring);
+    let r = (mesh::signed_area(ring).abs() / std::f64::consts::PI).sqrt();
+    match shape {
+        RoofShape::Flat => 0.0,
+        // ~30 degree pitch
+        RoofShape::Gabled | RoofShape::Hipped | RoofShape::Pyramidal => {
+            (short * 0.29).clamp(1.0, 8.0)
+        }
+        RoofShape::Skillion => (short * 0.15).clamp(0.5, 4.0),
+        RoofShape::Dome => r,
+        RoofShape::Onion => r * 1.5,
+        RoofShape::Cone => (r * 3.0).max(2.0),
+    }
+}
+
+/// Walls from z0 up to a per-vertex top height. Works for outer (CCW) and
+/// inner (CW) rings: faces always point away from the solid.
+pub fn walls(ring: &[P2], z0: f64, tops: &[f64], m: &mut Mesh) {
+    let n = ring.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (a, b) = (ring[i], ring[j]);
+        if tops[i] - z0 < 1e-6 && tops[j] - z0 < 1e-6 {
+            continue;
+        }
+        m.quad(p3(a, z0), p3(b, z0), p3(b, tops[j]), p3(a, tops[i]));
+    }
+}
+
+/// Flat top (with optional holes) at height z.
+pub fn flat_top(outer: &[P2], holes: &[Vec<P2>], z: f64, m: &mut Mesh) -> bool {
+    let mut flat: Vec<f64> = outer.iter().flat_map(|p| [p[0], p[1]]).collect();
+    let mut hole_idx = Vec::new();
+    let mut all: Vec<P2> = outer.to_vec();
+    for h in holes {
+        hole_idx.push(all.len());
+        all.extend_from_slice(h);
+        flat.extend(h.iter().flat_map(|p| [p[0], p[1]]));
+    }
+    let Ok(tris) = earcutr::earcut(&flat, &hole_idx, 2) else {
+        return false;
+    };
+    if tris.is_empty() {
+        return false;
+    }
+    let base = m.positions.len() as u32;
+    for p in &all {
+        m.positions.push(p3(*p, z));
+        m.normals.push([0.0, 0.0, 1.0]);
+    }
+    for t in tris.chunks(3) {
+        m.indices
+            .extend_from_slice(&[base + t[0] as u32, base + t[1] as u32, base + t[2] as u32]);
+    }
+    true
+}
+
+/// Rotate a quad so that edge 0 (p0->p1) is a long side (or a short side when `across`).
+fn orient_quad(q: &[P2], across: bool) -> [P2; 4] {
+    let e0 = len(sub(q[1], q[0])) + len(sub(q[3], q[2]));
+    let e1 = len(sub(q[2], q[1])) + len(sub(q[0], q[3]));
+    let long_first = e0 >= e1;
+    if long_first != across {
+        [q[0], q[1], q[2], q[3]]
+    } else {
+        [q[1], q[2], q[3], q[0]]
+    }
+}
+
+/// Gabled roof on a convex quad; ridge parallel to edge p0->p1. Also adds the gable walls.
+fn gabled(q: [P2; 4], z: f64, h: f64, roof: &mut Mesh, wall: &mut Mesh) {
+    let [p0, p1, p2, p3_] = q;
+    let r0 = mid(p3_, p0);
+    let r1 = mid(p1, p2);
+    let zt = z + h;
+    roof.quad(p3(p0, z), p3(p1, z), p3(r1, zt), p3(r0, zt));
+    roof.quad(p3(p2, z), p3(p3_, z), p3(r0, zt), p3(r1, zt));
+    wall.tri(p3(p1, z), p3(p2, z), p3(r1, zt));
+    wall.tri(p3(p3_, z), p3(p0, z), p3(r0, zt));
+}
+
+/// Hipped roof on a convex quad; ridge parallel to edge p0->p1, shortened at both ends.
+fn hipped(q: [P2; 4], z: f64, h: f64, roof: &mut Mesh) {
+    let [p0, p1, p2, p3_] = q;
+    let r0 = mid(p3_, p0);
+    let r1 = mid(p1, p2);
+    let ridge = len(sub(r1, r0));
+    let short = (len(sub(p2, p1)) + len(sub(p0, p3_))) / 2.0;
+    let inset = (short / 2.0 / ridge.max(1e-9)).min(0.5);
+    let a = lerp(r0, r1, inset);
+    let b = lerp(r1, r0, inset);
+    let zt = z + h;
+    roof.quad(p3(p0, z), p3(p1, z), p3(b, zt), p3(a, zt));
+    roof.quad(p3(p2, z), p3(p3_, z), p3(a, zt), p3(b, zt));
+    roof.tri(p3(p1, z), p3(p2, z), p3(b, zt));
+    roof.tri(p3(p3_, z), p3(p0, z), p3(a, zt));
+}
+
+/// A roof made of rings shrinking toward the centroid along a (scale, height) profile.
+/// Covers pyramidal, cone, dome and onion on any star-shaped footprint.
+fn profile_roof(ring: &[P2], centre: P2, z: f64, h: f64, profile: &[(f64, f64)], roof: &mut Mesh) {
+    let n = ring.len();
+    let ring_at = |s: f64| -> Vec<P2> { ring.iter().map(|p| lerp(centre, *p, s)).collect() };
+    for w in profile.windows(2) {
+        let ((s0, t0), (s1, t1)) = (w[0], w[1]);
+        let (lo, hi) = (ring_at(s0), ring_at(s1));
+        let (z0, z1) = (z + h * t0, z + h * t1);
+        for i in 0..n {
+            let j = (i + 1) % n;
+            if s1 <= 1e-9 {
+                roof.tri(p3(lo[i], z0), p3(lo[j], z0), p3(centre, z1));
+            } else {
+                roof.quad(p3(lo[i], z0), p3(lo[j], z0), p3(hi[j], z1), p3(hi[i], z1));
+            }
+        }
+    }
+}
+
+const PYRAMID: &[(f64, f64)] = &[(1.0, 0.0), (0.0, 1.0)];
+const ONION: &[(f64, f64)] = &[
+    (1.0, 0.0),
+    (1.12, 0.10),
+    (1.18, 0.22),
+    (1.12, 0.36),
+    (0.92, 0.50),
+    (0.62, 0.64),
+    (0.34, 0.78),
+    (0.14, 0.90),
+    (0.0, 1.0),
+];
+
+fn dome_profile(steps: usize) -> Vec<(f64, f64)> {
+    (0..=steps)
+        .map(|i| {
+            let th = i as f64 / steps as f64 * std::f64::consts::FRAC_PI_2;
+            (th.cos(), th.sin())
+        })
+        .collect()
+}
+
+/// A circle ring (CCW) for domes placed on top of other shapes.
+pub fn circle(c: P2, r: f64, seg: usize) -> Vec<P2> {
+    (0..seg)
+        .map(|i| {
+            let t = i as f64 / seg as f64 * std::f64::consts::TAU;
+            [c[0] + r * t.cos(), c[1] + r * t.sin()]
+        })
+        .collect()
+}
+
+pub struct BuildingShape<'a> {
+    pub outer: &'a [P2],
+    pub holes: &'a [Vec<P2>],
+    pub min_z: f64,
+    pub wall_top: f64,
+    pub roof: RoofShape,
+    pub roof_h: f64,
+    pub across: bool,
+    /// Downslope compass direction in degrees for skillion roofs.
+    pub direction: Option<f64>,
+}
+
+/// Build walls and roof. Returns the roof shape actually used (falls back to flat
+/// when a sloped roof cannot be built on this footprint).
+pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofShape {
+    let outer = s.outer;
+    let mut used = s.roof;
+    if !s.holes.is_empty() && used.is_sloped() {
+        used = RoofShape::Flat;
+    }
+    if matches!(used, RoofShape::Gabled | RoofShape::Hipped) && !is_quad(outer) {
+        // Non-quad footprints: a hipped roof is approximated by a pyramid only when
+        // the shape is convex; otherwise keep it flat rather than invent geometry.
+        used = if is_convex(outer) {
+            RoofShape::Pyramidal
+        } else {
+            RoofShape::Flat
+        };
+    }
+    if matches!(
+        used,
+        RoofShape::Pyramidal | RoofShape::Dome | RoofShape::Onion | RoofShape::Cone
+    ) && !contains(outer, centroid(outer))
+    {
+        used = RoofShape::Flat;
+    }
+    if used.is_sloped() && s.roof_h <= 0.01 {
+        used = RoofShape::Flat;
+    }
+
+    let z = s.wall_top;
+    let n = outer.len();
+    match used {
+        RoofShape::Skillion => {
+            let deg = s.direction.unwrap_or_else(|| {
+                // default: slope falls toward the outside of the longest wall
+                let i = (0..n)
+                    .max_by(|&a, &b| {
+                        len(sub(outer[(a + 1) % n], outer[a]))
+                            .total_cmp(&len(sub(outer[(b + 1) % n], outer[b])))
+                    })
+                    .unwrap_or(0);
+                let e = sub(outer[(i + 1) % n], outer[i]);
+                let out = [e[1], -e[0]]; // right of a CCW edge = outside
+                out[0].atan2(out[1]).to_degrees()
+            });
+            let d = [deg.to_radians().sin(), deg.to_radians().cos()];
+            let proj: Vec<f64> = outer.iter().map(|p| p[0] * d[0] + p[1] * d[1]).collect();
+            let (lo, hi) = proj
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+            let span = (hi - lo).max(1e-9);
+            let tops: Vec<f64> = proj
+                .iter()
+                .map(|v| z + s.roof_h * (1.0 - (v - lo) / span))
+                .collect();
+            walls(outer, s.min_z, &tops, wall);
+            // sloped top: earcut in 2D, lift each vertex to its own height
+            let flat: Vec<f64> = outer.iter().flat_map(|p| [p[0], p[1]]).collect();
+            if let Ok(tris) = earcutr::earcut(&flat, &[], 2) {
+                for t in tris.chunks(3) {
+                    roof.tri(
+                        p3(outer[t[0]], tops[t[0]]),
+                        p3(outer[t[1]], tops[t[1]]),
+                        p3(outer[t[2]], tops[t[2]]),
+                    );
+                }
+            }
+        }
+        _ => {
+            walls(outer, s.min_z, &vec![z; n], wall);
+            for h in s.holes {
+                walls(h, s.min_z, &vec![z; h.len()], wall);
+            }
+            match used {
+                RoofShape::Flat => {
+                    flat_top(outer, s.holes, z, roof);
+                }
+                RoofShape::Gabled => gabled(orient_quad(outer, s.across), z, s.roof_h, roof, wall),
+                RoofShape::Hipped => hipped(orient_quad(outer, s.across), z, s.roof_h, roof),
+                RoofShape::Pyramidal | RoofShape::Cone => {
+                    profile_roof(outer, centroid(outer), z, s.roof_h, PYRAMID, roof)
+                }
+                RoofShape::Dome => {
+                    profile_roof(outer, centroid(outer), z, s.roof_h, &dome_profile(6), roof)
+                }
+                RoofShape::Onion => profile_roof(outer, centroid(outer), z, s.roof_h, ONION, roof),
+                RoofShape::Skillion => unreachable!(),
+            }
+        }
+    }
+    used
+}
+
+/// A dome standing on a flat roof (used for mosques whose OSM data has no parts).
+pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
+    let ring = circle(centre, r, 20);
+    // short drum, then the dome
+    walls(&ring, z, &vec![z + r * 0.25; ring.len()], roof);
+    profile_roof(&ring, centre, z + r * 0.25, r, &dome_profile(6), roof);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(w: f64, d: f64) -> Vec<P2> {
+        vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]]
+    }
+
+    fn run(shape: RoofShape, ring: &[P2]) -> (RoofShape, Mesh, Mesh) {
+        let (mut wall, mut roof) = (Mesh::default(), Mesh::default());
+        let s = BuildingShape {
+            outer: ring,
+            holes: &[],
+            min_z: 0.0,
+            wall_top: 6.0,
+            roof: shape,
+            roof_h: default_roof_height(shape, ring),
+            across: false,
+            direction: None,
+        };
+        let used = build_shape(&s, &mut wall, &mut roof);
+        (used, wall, roof)
+    }
+
+    #[test]
+    fn gabled_ridge_runs_along_long_side() {
+        let (used, _, roof) = run(RoofShape::Gabled, &rect(12.0, 8.0));
+        assert_eq!(used, RoofShape::Gabled);
+        let (lo, hi) = roof.bounds().unwrap();
+        // roof height ~ 8 * 0.29 = 2.32 above 6 m
+        assert!((hi[2] - (6.0 + 2.32)).abs() < 0.01, "{}", hi[2]);
+        // ridge points lie on y = 4 (middle of the short side)
+        let ridge: Vec<_> = roof
+            .positions
+            .iter()
+            .filter(|p| (p[2] - hi[2]).abs() < 1e-4)
+            .collect();
+        assert!(ridge.iter().all(|p| (p[1] - 4.0).abs() < 1e-4));
+        assert_eq!(lo[2], 6.0);
+    }
+
+    #[test]
+    fn hipped_ridge_is_shortened() {
+        let (used, _, roof) = run(RoofShape::Hipped, &rect(12.0, 8.0));
+        assert_eq!(used, RoofShape::Hipped);
+        let top = roof.bounds().unwrap().1[2];
+        let xs: Vec<f32> = roof
+            .positions
+            .iter()
+            .filter(|p| (p[2] - top).abs() < 1e-4)
+            .map(|p| p[0])
+            .collect();
+        let (mn, mx) = xs
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        assert!(
+            (mn - 4.0).abs() < 1e-3 && (mx - 8.0).abs() < 1e-3,
+            "{mn} {mx}"
+        );
+    }
+
+    #[test]
+    fn l_shape_hipped_falls_back_flat() {
+        let l = vec![
+            [0.0, 0.0],
+            [12.0, 0.0],
+            [12.0, 8.0],
+            [6.0, 8.0],
+            [6.0, 14.0],
+            [0.0, 14.0],
+        ];
+        assert_eq!(run(RoofShape::Hipped, &l).0, RoofShape::Flat);
+    }
+
+    #[test]
+    fn dome_and_cone_on_round_footprint() {
+        let c = circle([0.0, 0.0], 5.0, 24);
+        assert_eq!(run(RoofShape::Dome, &c).0, RoofShape::Dome);
+        let (_, _, cone) = run(RoofShape::Cone, &c);
+        assert!(cone.bounds().unwrap().1[2] > 6.0 + 10.0);
+    }
+
+    #[test]
+    fn simplify_removes_collinear_points() {
+        let r = vec![[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]];
+        assert_eq!(simplify(&r).len(), 4);
+    }
+
+    #[test]
+    fn skillion_has_sloped_walls() {
+        let (used, wall, roof) = run(RoofShape::Skillion, &rect(10.0, 6.0));
+        assert_eq!(used, RoofShape::Skillion);
+        let rb = roof.bounds().unwrap();
+        assert!(rb.1[2] > rb.0[2] + 0.5);
+        assert!(wall.bounds().unwrap().1[2] > 6.0);
+    }
+}
