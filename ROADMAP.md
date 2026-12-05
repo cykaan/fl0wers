@@ -116,8 +116,9 @@ applied to Safranbolu's old town (16 houses; mosques keep their own style):
 
 ![Safranbolu](docs/phase4_safranbolu.png)
 
-Known limit: hipped and gabled roofs are drawn only on simple (convex) outlines; L-shaped
-buildings fall back to a flat roof.
+Right-angled L, T, U and Z outlines now get hipped and gabled roofs too: the outline is covered
+with up to four rectangles, each with its own roof, meeting like a cross roof. Outlines that are
+neither convex nor right-angled still fall back to a flat roof.
 
 ## Measures
 

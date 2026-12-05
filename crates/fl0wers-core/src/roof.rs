@@ -339,6 +339,7 @@ pub fn circle(c: P2, r: f64, seg: usize) -> Vec<P2> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
 pub struct BuildingShape<'a> {
     pub outer: &'a [P2],
     pub holes: &'a [Vec<P2>],
@@ -407,6 +408,117 @@ fn soffit(inner: &[P2], outer: &[P2], z: f64, m: &mut Mesh) {
     }
 }
 
+/// Cover a right-angled footprint (L, T, U, Z shapes) with at most four rectangles, which
+/// may overlap; each gets its own roof and the roofs meet like a cross-hipped roof.
+/// None when the walls are not all at right angles to each other.
+pub fn orthogonal_rects(ring: &[P2]) -> Option<Vec<Vec<P2>>> {
+    let n = ring.len();
+    if !(5..=20).contains(&n) {
+        return None;
+    }
+    let i = (0..n).max_by(|&a, &b| {
+        len(sub(ring[(a + 1) % n], ring[a])).total_cmp(&len(sub(ring[(b + 1) % n], ring[b])))
+    })?;
+    let e = sub(ring[(i + 1) % n], ring[i]);
+    let l = len(e).max(1e-9);
+    let u = [e[0] / l, e[1] / l];
+    let v = [-u[1], u[0]];
+    let ab: Vec<P2> = ring
+        .iter()
+        .map(|p| [p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]])
+        .collect();
+    // every wall must run along u or v (within ~8 degrees)
+    for k in 0..n {
+        let d = sub(ab[(k + 1) % n], ab[k]);
+        let dl = len(d);
+        if dl < 1e-6 {
+            continue;
+        }
+        if (d[0] / dl).abs() < 0.99 && (d[1] / dl).abs() < 0.99 {
+            return None;
+        }
+    }
+    let snap = |vals: Vec<f64>| -> Vec<f64> {
+        let mut v = vals;
+        v.sort_by(|a, b| a.total_cmp(b));
+        let mut out: Vec<f64> = Vec::new();
+        for x in v {
+            match out.last() {
+                Some(l) if x - l < 0.4 => {}
+                _ => out.push(x),
+            }
+        }
+        out
+    };
+    let xs = snap(ab.iter().map(|p| p[0]).collect());
+    let ys = snap(ab.iter().map(|p| p[1]).collect());
+    if xs.len() < 2 || ys.len() < 2 || xs.len() > 10 || ys.len() > 10 {
+        return None;
+    }
+    let (nx, ny) = (xs.len() - 1, ys.len() - 1);
+    let inside: Vec<Vec<bool>> = (0..nx)
+        .map(|a| {
+            (0..ny)
+                .map(|b| contains(&ab, [(xs[a] + xs[a + 1]) / 2.0, (ys[b] + ys[b + 1]) / 2.0]))
+                .collect()
+        })
+        .collect();
+    let cell = |a: usize, b: usize| (xs[a + 1] - xs[a]) * (ys[b + 1] - ys[b]);
+    let mut covered = vec![vec![false; ny]; nx];
+    let mut rects = Vec::new();
+    loop {
+        let left: f64 = (0..nx)
+            .flat_map(|a| (0..ny).map(move |b| (a, b)))
+            .filter(|&(a, b)| inside[a][b] && !covered[a][b])
+            .map(|(a, b)| cell(a, b))
+            .sum();
+        if left < 1.0 {
+            break;
+        }
+        if rects.len() == 4 {
+            return None;
+        }
+        // the inside rectangle that covers the most still-uncovered area
+        let mut best: Option<(f64, f64, [usize; 4])> = None;
+        for a0 in 0..nx {
+            for a1 in a0..nx {
+                for b0 in 0..ny {
+                    for b1 in b0..ny {
+                        if !(a0..=a1).all(|a| (b0..=b1).all(|b| inside[a][b])) {
+                            continue;
+                        }
+                        let (mut new, mut all) = (0.0, 0.0);
+                        for (a, row) in covered.iter().enumerate().take(a1 + 1).skip(a0) {
+                            for (b, done) in row.iter().enumerate().take(b1 + 1).skip(b0) {
+                                all += cell(a, b);
+                                if !done {
+                                    new += cell(a, b);
+                                }
+                            }
+                        }
+                        if best.is_none_or(|x| (new, all) > (x.0, x.1)) {
+                            best = Some((new, all, [a0, a1, b0, b1]));
+                        }
+                    }
+                }
+            }
+        }
+        let (new, _, [a0, a1, b0, b1]) = best?;
+        if new < 1.0 {
+            return None;
+        }
+        for row in covered.iter_mut().take(a1 + 1).skip(a0) {
+            for c in row.iter_mut().take(b1 + 1).skip(b0) {
+                *c = true;
+            }
+        }
+        let w = |a: f64, b: f64| [u[0] * a + v[0] * b, u[1] * a + v[1] * b];
+        let (x0, x1, y0, y1) = (xs[a0], xs[a1 + 1], ys[b0], ys[b1 + 1]);
+        rects.push(vec![w(x0, y0), w(x1, y0), w(x1, y1), w(x0, y1)]);
+    }
+    (rects.len() >= 2).then_some(rects)
+}
+
 /// Build walls and roof. Returns the roof shape actually used (falls back to flat
 /// when a sloped roof cannot be built on this footprint).
 pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofShape {
@@ -414,6 +526,28 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
     let mut used = s.roof;
     if !s.holes.is_empty() && used.is_sloped() {
         used = RoofShape::Flat;
+    }
+    if matches!(used, RoofShape::Gabled | RoofShape::Hipped)
+        && !is_quad(outer)
+        && s.holes.is_empty()
+    {
+        // right-angled L/T/U shapes: one roof per covering rectangle, meeting as a cross roof
+        if let Some(rects) = orthogonal_rects(outer) {
+            let tops = vec![s.wall_top; outer.len()];
+            walls(outer, s.min_z, &tops, wall);
+            let mut scratch = Mesh::default();
+            for r in &rects {
+                let part = BuildingShape {
+                    outer: r,
+                    holes: &[],
+                    min_z: s.wall_top,
+                    roof_h: default_roof_height(used, r).min(s.roof_h.max(1.0) * 1.5),
+                    ..*s
+                };
+                build_shape(&part, &mut scratch, roof);
+            }
+            return used;
+        }
     }
     if matches!(used, RoofShape::Gabled | RoofShape::Hipped) && !is_quad(outer) {
         // Non-quad footprints: a hipped roof is approximated by a pyramid only when
@@ -652,6 +786,32 @@ pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn l_shapes_get_a_cross_roof() {
+        let l = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 8.0],
+            [8.0, 8.0],
+            [8.0, 18.0],
+            [0.0, 18.0],
+        ];
+        let rects = orthogonal_rects(&l).unwrap();
+        assert_eq!(rects.len(), 2);
+        let area: f64 = rects.iter().map(|r| mesh::signed_area(r)).sum();
+        assert!(area > 20.0 * 8.0 + 8.0 * 10.0 - 1.0); // covers the L (overlap allowed)
+        let (used, wall, roof) = run(RoofShape::Hipped, &l);
+        assert_eq!(used, RoofShape::Hipped);
+        let rb = roof.bounds().unwrap();
+        assert!(rb.1[2] > 7.0); // ridge above the walls
+        assert!(wall.bounds().unwrap().1[2] <= 6.0 + 1e-3);
+        // not right-angled: no rectangles
+        assert!(
+            orthogonal_rects(&[[0.0, 0.0], [10.0, 0.0], [13.0, 9.0], [5.0, 4.0], [0.0, 8.0]])
+                .is_none()
+        );
+    }
+
     fn rect(w: f64, d: f64) -> Vec<P2> {
         vec![[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]]
     }
@@ -712,13 +872,13 @@ mod tests {
     }
 
     #[test]
-    fn l_shape_hipped_falls_back_flat() {
+    fn non_right_angled_concave_hipped_falls_back_flat() {
         let l = vec![
             [0.0, 0.0],
             [12.0, 0.0],
             [12.0, 8.0],
-            [6.0, 8.0],
-            [6.0, 14.0],
+            [6.0, 5.0],
+            [3.0, 14.0],
             [0.0, 14.0],
         ];
         assert_eq!(run(RoofShape::Hipped, &l).0, RoofShape::Flat);
