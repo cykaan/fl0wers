@@ -161,7 +161,8 @@ pub fn cut_doors(walls: &Mesh, z0: f64, doors: &[[f64; 6]]) -> Mesh {
 }
 
 /// A thin wall box from a to b with one doorway (0.9 m wide) at a random place.
-fn partition(m: &mut Mesh, a: P2, b: P2, z0: f64, z1: f64, rng: &mut Rng) {
+#[allow(clippy::too_many_arguments)]
+fn partition(m: &mut Mesh, a: P2, b: P2, z0: f64, z1: f64, rng: &mut Rng, doors: &mut Vec<P2>) {
     let l = dist(a, b);
     if l < 1.2 {
         return;
@@ -175,6 +176,9 @@ fn partition(m: &mut Mesh, a: P2, b: P2, z0: f64, z1: f64, rng: &mut Rng) {
     } else {
         vec![(0.15, l - 0.15, z0 + 2.1)]
     };
+    for &(s0, s1, _) in &door {
+        doors.push(lerp(a, b, (s0 + s1) / 2.0 / l));
+    }
     let off = |p: P2, d: f64| [p[0] + n[0] * d, p[1] + n[1] * d];
     wall_with_openings(m, off(a, t), off(b, t), z0, z1, n, &door);
     wall_with_openings(m, off(a, -t), off(b, -t), z0, z1, [-n[0], -n[1]], &door);
@@ -213,7 +217,16 @@ fn quad_area(q: &[P2; 4]) -> f64 {
         .abs()
 }
 
-fn split(q: [P2; 4], z0: f64, z1: f64, rng: &mut Rng, m: &mut Mesh, leaves: &mut Vec<[P2; 4]>) {
+#[allow(clippy::too_many_arguments)]
+fn split(
+    q: [P2; 4],
+    z0: f64,
+    z1: f64,
+    rng: &mut Rng,
+    m: &mut Mesh,
+    leaves: &mut Vec<[P2; 4]>,
+    doors: &mut Vec<P2>,
+) {
     let d01 = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2.0;
     let d12 = (dist(q[1], q[2]) + dist(q[0], q[3])) / 2.0;
     let big = d01.max(d12);
@@ -225,14 +238,14 @@ fn split(q: [P2; 4], z0: f64, z1: f64, rng: &mut Rng, m: &mut Mesh, leaves: &mut
     if d01 >= d12 {
         // cut across edge 0-1 (and its opposite 3-2)
         let (a, b) = (lerp(q[0], q[1], t), lerp(q[3], q[2], t));
-        partition(m, a, b, z0, z1, rng);
-        split([q[0], a, b, q[3]], z0, z1, rng, m, leaves);
-        split([a, q[1], q[2], b], z0, z1, rng, m, leaves);
+        partition(m, a, b, z0, z1, rng, doors);
+        split([q[0], a, b, q[3]], z0, z1, rng, m, leaves, doors);
+        split([a, q[1], q[2], b], z0, z1, rng, m, leaves, doors);
     } else {
         let (a, b) = (lerp(q[1], q[2], t), lerp(q[0], q[3], t));
-        partition(m, a, b, z0, z1, rng);
-        split([q[0], q[1], a, b], z0, z1, rng, m, leaves);
-        split([b, a, q[2], q[3]], z0, z1, rng, m, leaves);
+        partition(m, a, b, z0, z1, rng, doors);
+        split([q[0], q[1], a, b], z0, z1, rng, m, leaves, doors);
+        split([b, a, q[2], q[3]], z0, z1, rng, m, leaves, doors);
     }
 }
 
@@ -536,6 +549,209 @@ fn fit_shop(it: &mut Interior, r: [P2; 4], entry: P2, z: f64, kind: &str, rng: &
     let _ = rng;
 }
 
+/// A piece of furniture: width along the wall, depth into the room, height, and whether it
+/// stands against a wall (else in the middle of the room).
+struct Piece {
+    w: f64,
+    d: f64,
+    h: f64,
+    wall: bool,
+    glass: bool,
+}
+
+const fn p(w: f64, d: f64, h: f64, wall: bool) -> Piece {
+    Piece {
+        w,
+        d,
+        h,
+        wall,
+        glass: false,
+    }
+}
+
+fn pieces_for(kind: &str, area: f64) -> Vec<Piece> {
+    let many = |piece: fn() -> Piece, n: usize| (0..n).map(|_| piece()).collect::<Vec<_>>();
+    match kind {
+        "living room" => vec![
+            p(2.0, 0.9, 0.8, true),
+            p(1.6, 0.45, 0.6, true),
+            p(1.0, 0.4, 1.9, true),
+            p(0.9, 0.9, 0.8, true),
+            p(1.0, 0.6, 0.45, false),
+        ],
+        "kitchen" => vec![
+            p(2.4, 0.6, 0.9, true),
+            p(0.7, 0.7, 1.8, true),
+            p(0.6, 0.6, 0.9, true),
+            p(1.2, 0.8, 0.75, false),
+        ],
+        "bedroom" => vec![
+            p(1.6, 2.0, 0.5, true),
+            p(1.8, 0.6, 2.1, true),
+            p(0.45, 0.4, 0.5, true),
+            p(1.0, 0.5, 0.75, true),
+        ],
+        "bathroom" => vec![
+            p(1.7, 0.75, 0.55, true),
+            p(0.6, 0.45, 0.85, true),
+            p(0.4, 0.65, 0.4, true),
+        ],
+        "toilet" => vec![p(0.4, 0.65, 0.4, true), p(0.5, 0.4, 0.85, true)],
+        "storage" => vec![
+            p(2.0, 0.5, 2.0, true),
+            p(2.0, 0.5, 2.0, true),
+            p(1.2, 1.2, 1.0, false),
+        ],
+        "office" | "open office" => {
+            let n = ((area / 7.0) as usize).clamp(1, 12);
+            let mut v = many(|| p(1.4, 0.7, 0.75, false), n);
+            v.push(p(1.0, 0.45, 1.9, true));
+            v
+        }
+        "meeting room" => vec![p(2.4, 1.1, 0.75, false), p(1.2, 0.45, 0.9, true)],
+        "classroom" => {
+            let n = ((area / 3.5) as usize).clamp(2, 16);
+            let mut v = vec![p(1.4, 0.7, 0.75, true)];
+            v.extend(many(|| p(1.2, 0.5, 0.75, false), n));
+            v
+        }
+        "ward" => many(
+            || p(0.9, 2.0, 0.6, true),
+            ((area / 8.0) as usize).clamp(1, 6),
+        ),
+        "hall" => vec![p(1.0, 0.35, 0.9, true)],
+        "workshop" => {
+            let mut v = many(|| p(2.0, 0.8, 0.9, true), 3);
+            v.extend(many(
+                || p(1.2, 1.0, 1.4, false),
+                ((area / 30.0) as usize).clamp(1, 6),
+            ));
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Furnish a room: pieces against the walls first (longest wall first), then the rest in the
+/// middle, keeping 1 m clear of every doorway and not overlapping each other.
+fn fit_room(it: &mut Interior, r: &[P2], kind: &str, z: f64, doorways: &[P2], rng: &mut Rng) {
+    if r.len() != 4 {
+        return;
+    }
+    let area = 0.5
+        * (0..4)
+            .map(|i| r[i][0] * r[(i + 1) % 4][1] - r[(i + 1) % 4][0] * r[i][1])
+            .sum::<f64>()
+            .abs();
+    let pieces = pieces_for(kind, area);
+    if pieces.is_empty() {
+        return;
+    }
+    let mut taken: Vec<[P2; 4]> = Vec::new();
+    let clear = |c: &[P2; 4], taken: &[[P2; 4]]| -> bool {
+        let ctr = [(c[0][0] + c[2][0]) / 2.0, (c[0][1] + c[2][1]) / 2.0];
+        let rad = dist(c[0], c[2]) / 2.0;
+        doorways.iter().all(|d| dist(*d, ctr) > rad + 0.9)
+            && c.iter().all(|p| crate::roof::contains(r, *p))
+            && taken.iter().all(|o| {
+                let oc = [(o[0][0] + o[2][0]) / 2.0, (o[0][1] + o[2][1]) / 2.0];
+                // separating axes of the two boxes
+                let axes = [
+                    [c[1][0] - c[0][0], c[1][1] - c[0][1]],
+                    [c[3][0] - c[0][0], c[3][1] - c[0][1]],
+                    [o[1][0] - o[0][0], o[1][1] - o[0][1]],
+                    [o[3][0] - o[0][0], o[3][1] - o[0][1]],
+                ];
+                let _ = oc;
+                axes.iter().any(|ax| {
+                    let l = (ax[0] * ax[0] + ax[1] * ax[1]).sqrt().max(1e-9);
+                    let pr = |b: &[P2; 4]| {
+                        b.iter()
+                            .map(|p| (p[0] * ax[0] + p[1] * ax[1]) / l)
+                            .fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)))
+                    };
+                    let (a0, a1) = pr(c);
+                    let (b0, b1) = pr(o);
+                    a1 + 0.1 < b0 || b1 + 0.1 < a0
+                })
+            })
+    };
+    let mut walls: Vec<usize> = (0..4).collect();
+    walls.sort_by(|&a, &b| dist(r[b], r[(b + 1) % 4]).total_cmp(&dist(r[a], r[(a + 1) % 4])));
+    let mut middle = Vec::new();
+    let mut cursor = [0.25f64; 4];
+    for pc in pieces {
+        if !pc.wall {
+            middle.push(pc);
+            continue;
+        }
+        let mut placed = false;
+        for &wi in &walls {
+            let (a, b) = (r[wi], r[(wi + 1) % 4]);
+            let l = dist(a, b);
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let n = [-u[1], u[0]]; // into the room (CCW)
+            let mut s = cursor[wi];
+            while s + pc.w <= l - 0.25 {
+                let at = |s: f64, t: f64| [a[0] + u[0] * s + n[0] * t, a[1] + u[1] * s + n[1] * t];
+                let c = [
+                    at(s, 0.05),
+                    at(s + pc.w, 0.05),
+                    at(s + pc.w, 0.05 + pc.d),
+                    at(s, 0.05 + pc.d),
+                ];
+                if clear(&c, &taken) {
+                    let m = if pc.glass {
+                        &mut it.glass
+                    } else {
+                        &mut it.furniture
+                    };
+                    box_faces(m, c.map(|p| [p[0], p[1], z]), z, z + pc.h);
+                    taken.push(c);
+                    cursor[wi] = s + pc.w + 0.3;
+                    placed = true;
+                    break;
+                }
+                s += 0.4;
+            }
+            if placed {
+                break;
+            }
+        }
+    }
+    // the rest in rows across the middle of the room
+    if !middle.is_empty() {
+        let (a, b, d) = (r[walls[0]], r[(walls[0] + 1) % 4], r[(walls[0] + 3) % 4]);
+        let (l, depth) = (dist(a, b), dist(a, d));
+        let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let n = [-u[1], u[0]];
+        let at = |s: f64, t: f64| [a[0] + u[0] * s + n[0] * t, a[1] + u[1] * s + n[1] * t];
+        let mut t = 1.0 + rng.unit() * 0.2;
+        let mut queue = middle.into_iter().peekable();
+        while let Some(pc) = queue.peek() {
+            if t + pc.d > depth - 0.6 {
+                break;
+            }
+            let row_d = pc.d;
+            let mut s = 1.0;
+            while let Some(pc) = queue.peek() {
+                let (w, d, h) = (pc.w, pc.d, pc.h);
+                if s + w > l - 0.8 {
+                    break;
+                }
+                let c = [at(s, t), at(s + w, t), at(s + w, t + d), at(s, t + d)];
+                if clear(&c, &taken) {
+                    box_faces(&mut it.furniture, c.map(|p| [p[0], p[1], z]), z, z + h);
+                    taken.push(c);
+                    queue.next();
+                }
+                s += w + 0.9;
+            }
+            t += row_d + 1.0;
+        }
+    }
+}
+
 fn flat(m: &mut Mesh, q: [P2; 4], z: f64, dir: f64) {
     face(
         m,
@@ -620,6 +836,15 @@ pub fn floors(
     let single = matches!(style, "mosque" | "church" | "kulliye");
     for f in 0..n_floors {
         let zf = z0 + f as f64 * storey;
+        // doorways on this floor (to keep furniture out of them): the entrance and the stairs
+        let mut doorways: Vec<P2> = if f == 0 {
+            doors.iter().map(|d| [d[0], d[1]]).collect()
+        } else {
+            Vec::new()
+        };
+        if stairs {
+            doorways.push(at((c0 + c1) / 2.0, 0.5));
+        }
         let top_floor = f + 1 == n_floors;
         let zc = if top_floor {
             (zf + storey).min(wall_top) - 0.15
@@ -725,16 +950,33 @@ pub fn floors(
             );
         }
         // rooms
+        let first_room = it.rooms.len();
         let mut regions: Vec<([P2; 4], &str)> = Vec::new();
         if single && f == 0 {
             regions.push((quad(0.0, len_s, 0.0, len_t), "hall"));
         } else if stairs {
             if c0 >= 2.5 {
-                partition(&mut it.walls, at(c0, 0.0), at(c0, len_t), zf, zc, &mut rng);
+                partition(
+                    &mut it.walls,
+                    at(c0, 0.0),
+                    at(c0, len_t),
+                    zf,
+                    zc,
+                    &mut rng,
+                    &mut doorways,
+                );
                 regions.push((quad(0.0, c0, 0.0, len_t), "side"));
             }
             if len_s - c1 >= 2.5 {
-                partition(&mut it.walls, at(c1, len_t), at(c1, 0.0), zf, zc, &mut rng);
+                partition(
+                    &mut it.walls,
+                    at(c1, len_t),
+                    at(c1, 0.0),
+                    zf,
+                    zc,
+                    &mut rng,
+                    &mut doorways,
+                );
                 regions.push((quad(c1, len_s, 0.0, len_t), "side"));
             }
             let (a0, a1) = (
@@ -766,7 +1008,15 @@ pub fn floors(
                 continue;
             }
             let mut leaves = Vec::new();
-            split(r, zf, zc, &mut rng, &mut it.walls, &mut leaves);
+            split(
+                r,
+                zf,
+                zc,
+                &mut rng,
+                &mut it.walls,
+                &mut leaves,
+                &mut doorways,
+            );
             let mut order: Vec<usize> = (0..leaves.len()).collect();
             order.sort_by(|&a, &b| quad_area(&leaves[b]).total_cmp(&quad_area(&leaves[a])));
             let (first, middle, last) = room_names(floor_style);
@@ -798,6 +1048,27 @@ pub fn floors(
                     way,
                 });
             }
+        }
+        let shop_rooms: Vec<&str> = [
+            "grocery",
+            "bakery",
+            "cafe",
+            "restaurant",
+            "butcher",
+            "pharmacy",
+            "clothes",
+            "hardware",
+            "barber",
+            "electronics",
+        ]
+        .to_vec();
+        let new: Vec<(Vec<P2>, String)> = it.rooms[first_room..]
+            .iter()
+            .filter(|r| !shop_rooms.contains(&r.kind.as_str()))
+            .map(|r| (r.poly.clone(), r.kind.clone()))
+            .collect();
+        for (poly, kind) in new {
+            fit_room(&mut it, &poly, &kind, zf + 0.03, &doorways, &mut rng);
         }
     }
     it.floors = n_floors;
@@ -886,9 +1157,13 @@ mod tests {
         counts.sort();
         counts.dedup();
         assert_eq!(counts.len(), 11);
-        // a home gets no shop fittings
+        // a home is furnished too, inside its walls and clear of the entrance
         let it = floors(&outer, 0.0, 4.0, 4.0, &[door], "apartment", 3, 1, 8, None);
-        assert_eq!(it.furniture.tri_count(), 0);
+        assert!(it.furniture.tri_count() > 0);
+        for p in &it.furniture.positions {
+            assert!(p[0] > -0.01 && p[0] < 12.01 && p[1] > -0.01 && p[1] < 9.01, "{p:?}");
+            assert!(((p[0] - 6.0).powi(2) + p[1].powi(2)).sqrt() > 0.9, "{p:?}");
+        }
     }
 
     #[test]
