@@ -29,6 +29,8 @@ OPTIONS:
       --style-file <file>    styles per building from a JSON file of way id -> style id
                              (e.g. from street photos: tools/style-eval/photo_style.py)
       --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
+      --shop-file <file>     what shops sell where the map does not say: way id -> shop value
+                             (bakery, pharmacy, cafe...; e.g. tools/style-eval/photo_shops.py)
       --cutaway <m>          preview only: cut everything above this height away (to see rooms)
       --interiors            enterable ground floors: open doors, rooms with doorways (four-sided buildings)
       --gameplay-markers     also show those points as coloured posts in the level and preview
@@ -155,6 +157,20 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.gameplay = true;
             }
             "--interiors" => opts.interiors = true,
+            "--shop-file" => {
+                let path = need(&mut it, a)?;
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {path}: {e}"))?;
+                let v: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+                for (w, k) in v.as_object().ok_or(format!("{path}: want an object"))? {
+                    let w: i64 = w
+                        .parse()
+                        .map_err(|_| format!("{path}: '{w}' is not a way id"))?;
+                    opts.shop_for
+                        .insert(w, k.as_str().unwrap_or("").to_string());
+                }
+            }
             "--cutaway" => {
                 cutaway = Some(
                     need(&mut it, a)?
@@ -238,6 +254,29 @@ fn run(args: Vec<String>) -> Result<(), String> {
     if let Some(path) = out {
         std::fs::write(path, glb::write(&scene))
             .map_err(|e| format!("cannot write {path}: {e}"))?;
+    }
+    if opts.interiors && !json {
+        println!(
+            "interiors: {} enterable buildings, {} floors, {} rooms; shops: {} from the map, {} from photos, {} chosen{}",
+            st.interiors,
+            st.interior_floors,
+            st.rooms,
+            st.shops[0],
+            st.shops[1],
+            st.shops[2],
+            if st.shop_kinds.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " ({})",
+                    st.shop_kinds
+                        .iter()
+                        .map(|(k, n)| format!("{k} {n}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        );
     }
     if let (Some(path), Some(g)) = (gameplay_out, scene.gameplay.as_ref()) {
         let text = serde_json::to_string(&g.to_json(st.centre, st.terrain_base.is_some()))

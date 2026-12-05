@@ -145,6 +145,9 @@ pub struct BuildOptions {
     /// Enterable ground floors: door openings, rooms with partition walls (four-sided
     /// buildings with a door).
     pub interiors: bool,
+    /// What each shop sells, by OSM way id (e.g. read from street photos), used where the map
+    /// does not say; values like OSM `shop=*` (bakery, pharmacy, ...).
+    pub shop_for: BTreeMap<i64, String>,
     pub style_all: Option<String>,
     /// Building heights from another dataset, used where the map has none.
     pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
@@ -168,6 +171,7 @@ impl Default for BuildOptions {
             gameplay: false,
             gameplay_markers: false,
             interiors: false,
+            shop_for: BTreeMap::new(),
             style_all: None,
             terrain: None,
         }
@@ -203,6 +207,9 @@ pub struct Stats {
     /// Buildings with an enterable ground floor, and their rooms.
     pub interiors: usize,
     pub interior_floors: usize,
+    /// Shops fitted out, by where their trade came from: [map, photo, chosen].
+    pub shops: [usize; 3],
+    pub shop_kinds: BTreeMap<String, usize>,
     pub rooms: usize,
     /// Gameplay layer: spawns, cover points, loot points.
     pub gameplay: [usize; 3],
@@ -829,6 +836,18 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
     let mut g_rooms: Vec<crate::interior::Room> = Vec::new();
+    let mut furniture = Mesh::default();
+    // shops and cafes mapped as points inside buildings
+    let pois: Vec<(P2, &'static str)> = osm
+        .nodes
+        .values()
+        .filter_map(|n| {
+            ["shop", "amenity", "craft"]
+                .iter()
+                .find_map(|k| n.tags.get(*k).and_then(|v| crate::interior::shop_kind(v)))
+                .map(|kind| (proj.xy(n.lat, n.lon), kind))
+        })
+        .collect();
     let mut inside = Mesh::default();
     let (mut floors, mut ceilings) = (Mesh::default(), Mesh::default());
 
@@ -1299,6 +1318,33 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         if enter && !door_list.is_empty() {
             let z0 = min_z + lift as f64;
             wall_mesh = crate::interior::cut_doors(&wall_mesh, z0, &door_list);
+            let shop = matches!(room_style.as_str(), "shop_apartment" | "commercial").then(|| {
+                let tagged = ["shop", "amenity", "craft"]
+                    .iter()
+                    .find_map(|k| t.get(*k).and_then(|v| crate::interior::shop_kind(v)));
+                let poi = || {
+                    pois.iter()
+                        .find(|(p, _)| roof::contains(&c.outer, *p))
+                        .map(|x| x.1)
+                };
+                if let Some(k) = tagged.or_else(poi) {
+                    st.shops[0] += 1;
+                    k
+                } else if let Some(k) = opts
+                    .shop_for
+                    .get(&c.way)
+                    .and_then(|v| crate::interior::shop_kind(v))
+                {
+                    st.shops[1] += 1;
+                    k
+                } else {
+                    st.shops[2] += 1;
+                    crate::interior::any_shop(facade::seed_of(&c.outer) >> 7)
+                }
+            });
+            if let Some(k) = shop {
+                *st.shop_kinds.entry(k.to_string()).or_default() += 1;
+            }
             let it = crate::interior::floors(
                 &c.outer,
                 z0,
@@ -1309,7 +1355,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 facade::seed_of(&c.outer),
                 c.way,
                 8,
+                shop,
             );
+            furniture.append(&it.furniture);
+            facades.glass.append(&it.glass);
             st.interiors += 1;
             st.interior_floors += it.floors;
             st.rooms += it.rooms.len();
@@ -1405,6 +1454,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         "interior_walls",
         mat("interior_plaster", [0.86, 0.84, 0.79], 0.9),
         inside,
+    );
+    push(
+        "interior_furniture",
+        mat("furniture_wood", [0.62, 0.45, 0.3], 0.7),
+        furniture,
     );
     push(
         "interior_floors",

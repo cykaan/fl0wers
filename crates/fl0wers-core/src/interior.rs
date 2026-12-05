@@ -17,6 +17,10 @@ pub struct Room {
 #[derive(Default)]
 pub struct Interior {
     pub walls: Mesh,
+    /// Shop fittings: counters, shelves, tables, chairs, ovens...
+    pub furniture: Mesh,
+    /// Glass in the fittings (display tops, mirrors).
+    pub glass: Mesh,
     pub floor: Mesh,
     pub ceiling: Mesh,
     pub rooms: Vec<Room>,
@@ -268,6 +272,270 @@ fn box_faces(m: &mut Mesh, c: [V3; 4], z0: f64, z1: f64) {
     }
 }
 
+/// What kind of shop a map tag value describes (OSM `shop`, `amenity`, `craft` values),
+/// as one of the fitting layouts below. None when it is not a shop.
+pub fn shop_kind(v: &str) -> Option<&'static str> {
+    Some(match v {
+        "supermarket" | "convenience" | "greengrocer" | "general" | "kiosk" | "deli"
+        | "grocery" | "variety_store" | "beverages" | "alcohol" | "tobacco" | "spices" | "nuts"
+        | "tea" | "coffee" => "grocery",
+        "bakery" | "pastry" | "confectionery" | "chocolate" => "bakery",
+        "cafe" | "ice_cream" | "internet_cafe" => "cafe",
+        "restaurant" | "fast_food" | "food_court" | "pub" | "bar" | "kebab" | "biergarten" => {
+            "restaurant"
+        }
+        "butcher" | "seafood" | "cheese" | "dairy" => "butcher",
+        "pharmacy" | "chemist" | "medical_supply" | "optician" | "cosmetics" | "perfumery"
+        | "herbalist" => "pharmacy",
+        "clothes" | "shoes" | "boutique" | "fashion" | "tailor" | "bag" | "jewelry" | "fabric"
+        | "watches" | "leather" | "baby_goods" | "sports" | "toys" | "gift" | "books"
+        | "stationery" | "florist" => "clothes",
+        "hardware" | "doityourself" | "paint" | "trade" | "tools" | "car_parts"
+        | "building_materials" | "electrical" | "plumber" | "locksmith" | "car_repair"
+        | "bicycle" | "furniture" | "glaziery" => "hardware",
+        "hairdresser" | "beauty" | "barber" | "massage" | "tattoo" | "nail_salon" => "barber",
+        "electronics" | "mobile_phone" | "computer" | "hifi" | "appliance"
+        | "telecommunication" | "camera" => "electronics",
+        "bank" | "travel_agency" | "estate_agent" | "insurance" | "money_lender"
+        | "bureau_de_change" | "lottery" | "copyshop" | "post_office" | "dry_cleaning"
+        | "laundry" => "office",
+        _ => return None,
+    })
+}
+
+/// A shop kind chosen for a shop whose trade is not known (deterministic per building).
+pub fn any_shop(seed: u64) -> &'static str {
+    const POOL: [&str; 17] = [
+        "grocery",
+        "grocery",
+        "grocery",
+        "bakery",
+        "bakery",
+        "cafe",
+        "cafe",
+        "restaurant",
+        "restaurant",
+        "barber",
+        "barber",
+        "clothes",
+        "clothes",
+        "pharmacy",
+        "electronics",
+        "hardware",
+        "butcher",
+    ];
+    POOL[(seed % POOL.len() as u64) as usize]
+}
+
+/// Loot found in a shop of this kind.
+pub fn shop_loot(kind: &str) -> &'static str {
+    match kind {
+        "grocery" | "bakery" | "cafe" | "restaurant" | "butcher" => "food",
+        "pharmacy" => "medicine",
+        "clothes" => "clothing",
+        "hardware" => "tools",
+        "barber" => "toiletries",
+        "electronics" => "electronics",
+        _ => "valuables",
+    }
+}
+
+type Put<'a> = dyn FnMut(&mut Mesh, f64, f64, f64, f64, f64, f64) + 'a;
+
+/// Furnish a shop room. `r` is the room quad; `entry` the shop's door point (the edge of the
+/// room nearest to it is the front). Fittings are boxes laid out in the room's own frame:
+/// s across the front, t from the front to the back.
+fn fit_shop(it: &mut Interior, r: [P2; 4], entry: P2, z: f64, kind: &str, rng: &mut Rng) {
+    // the front edge: nearest to the entry
+    let k = (0..4)
+        .min_by(|&i, &j| {
+            let m = |e: usize| {
+                let c = lerp(r[e], r[(e + 1) % 4], 0.5);
+                dist(c, entry)
+            };
+            m(i).total_cmp(&m(j))
+        })
+        .unwrap_or(0);
+    let q = [r[k], r[(k + 1) % 4], r[(k + 2) % 4], r[(k + 3) % 4]];
+    let w = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2.0;
+    let d = (dist(q[1], q[2]) + dist(q[0], q[3])) / 2.0;
+    if w < 3.0 || d < 3.0 {
+        return;
+    }
+    let at = |s: f64, t: f64| -> V3 {
+        let (u, v) = ((s / w).clamp(0.0, 1.0), (t / d).clamp(0.0, 1.0));
+        let p = lerp(lerp(q[0], q[1], u), lerp(q[3], q[2], u), v);
+        [p[0], p[1], z]
+    };
+    let mut put = |m: &mut Mesh, s0: f64, s1: f64, t0: f64, t1: f64, h0: f64, h1: f64| {
+        let (s0, s1) = (s0.max(0.15), s1.min(w - 0.15));
+        let (t0, t1) = (t0.max(0.15), t1.min(d - 0.15));
+        if s1 - s0 < 0.05 || t1 - t0 < 0.05 {
+            return;
+        }
+        box_faces(
+            m,
+            [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)],
+            z + h0,
+            z + h1,
+        );
+    };
+    // keep the way in clear: the middle of the front, 1.4 m deep
+    let (gap0, gap1) = (w / 2.0 - 0.9, w / 2.0 + 0.9);
+    let wall_shelves = |m: &mut Mesh, put: &mut Put, h: f64| {
+        put(m, 0.0, w, d - 0.5, d, 0.0, h); // back wall
+        put(m, 0.0, 0.5, 1.6, d - 0.5, 0.0, h); // side walls
+        put(m, w - 0.5, w, 1.6, d - 0.5, 0.0, h);
+    };
+    let f = &mut it.furniture;
+    match kind {
+        "grocery" => {
+            wall_shelves(f, &mut put, 1.8);
+            let mut s = 1.3;
+            while s + 0.6 < w - 1.2 {
+                put(f, s, s + 0.6, 2.2, d - 1.4, 0.0, 1.5);
+                s += 2.1;
+            }
+            put(f, 0.3, (gap0 - 0.2).max(1.4), 0.6, 1.2, 0.0, 1.0); // till
+        }
+        "bakery" | "butcher" => {
+            let ct = (d * 0.4).clamp(1.8, 3.0);
+            put(f, 0.4, w - 1.3, ct, ct + 0.7, 0.0, 1.0); // counter, open at one end
+            put(&mut it.glass, 0.4, w - 1.3, ct, ct + 0.7, 1.0, 1.35); // display glass
+            if kind == "bakery" {
+                let mut s = 0.4;
+                while s + 1.4 < w - 0.3 {
+                    put(f, s, s + 1.4, d - 1.1, d - 0.1, 0.0, 1.8); // ovens
+                    s += 1.8;
+                }
+            } else {
+                put(f, w - 2.3, w - 0.2, d - 2.2, d - 0.1, 0.0, 2.3); // cold room
+                put(f, 0.2, w - 2.6, d - 0.6, d - 0.1, 0.0, 0.9); // cutting bench
+            }
+        }
+        "cafe" | "restaurant" => {
+            put(f, 0.6, w - 0.6, d - 1.5, d - 0.8, 0.0, 1.05); // counter / kitchen pass
+            put(f, 0.6, w - 0.6, d - 0.5, d - 0.1, 0.0, 1.9); // back shelves
+            let (tw, td, seats) = if kind == "cafe" {
+                (0.7, 0.7, 2)
+            } else {
+                (1.2, 0.8, 4)
+            };
+            let mut t = 1.8;
+            while t + td < d - 2.2 {
+                let mut s = 1.0;
+                while s + tw < w - 0.8 {
+                    put(f, s, s + tw, t, t + td, 0.0, 0.75); // table
+                    let (cs, ct) = (s + tw / 2.0, t + td / 2.0);
+                    put(f, cs - 0.22, cs + 0.22, t - 0.55, t - 0.1, 0.0, 0.45); // chairs
+                    put(
+                        f,
+                        cs - 0.22,
+                        cs + 0.22,
+                        t + td + 0.1,
+                        t + td + 0.55,
+                        0.0,
+                        0.45,
+                    );
+                    if seats == 4 {
+                        put(f, s - 0.55, s - 0.1, ct - 0.22, ct + 0.22, 0.0, 0.45);
+                        put(
+                            f,
+                            s + tw + 0.1,
+                            s + tw + 0.55,
+                            ct - 0.22,
+                            ct + 0.22,
+                            0.0,
+                            0.45,
+                        );
+                    }
+                    s += tw + 1.6;
+                }
+                t += td + 1.4;
+            }
+        }
+        "pharmacy" => {
+            wall_shelves(f, &mut put, 2.2);
+            let ct = (d * 0.55).clamp(2.0, d - 1.4);
+            put(f, 0.6, w - 0.6, ct, ct + 0.6, 0.0, 1.0);
+        }
+        "clothes" => {
+            wall_shelves(f, &mut put, 2.0);
+            let mut s = 1.4;
+            while s + 0.1 < w - 1.4 {
+                put(f, s, s + 0.08, 2.2, (d - 1.6).max(2.6), 1.3, 1.4); // rail
+                put(f, s - 0.02, s + 0.1, 2.2, 2.3, 0.0, 1.4); // its posts
+                put(
+                    f,
+                    s - 0.02,
+                    s + 0.1,
+                    (d - 1.7).max(2.5),
+                    (d - 1.6).max(2.6),
+                    0.0,
+                    1.4,
+                );
+                s += 1.6;
+            }
+            put(f, w - 1.6, w - 0.3, d - 1.6, d - 0.3, 0.0, 2.1); // fitting room
+            put(f, 0.3, (gap0 - 0.2).max(1.4), 0.6, 1.2, 0.0, 1.0); // till
+        }
+        "hardware" => {
+            wall_shelves(f, &mut put, 2.4);
+            let mut s = 1.4;
+            while s + 0.8 < w - 1.2 {
+                put(f, s, s + 0.8, 2.4, d - 1.4, 0.0, 2.2);
+                s += 2.4;
+            }
+            put(f, gap1 + 0.2, (w - 0.3).max(gap1 + 1.0), 0.6, 1.3, 0.0, 1.0);
+        }
+        "barber" => {
+            put(&mut it.glass, 0.15, 0.22, 1.8, d - 0.8, 1.0, 2.0); // mirror wall
+            let mut t = 2.0;
+            while t + 0.7 < d - 1.0 {
+                put(f, 0.2, 0.6, t, t + 0.7, 0.0, 0.85); // basin shelf
+                put(f, 0.9, 1.5, t + 0.05, t + 0.65, 0.0, 1.0); // chair
+                t += 1.6;
+            }
+            put(f, w - 0.7, w - 0.2, 1.8, (d - 1.0).max(2.4), 0.0, 0.45); // waiting bench
+            put(f, gap1 + 0.2, (w - 0.3).max(gap1 + 1.0), 0.6, 1.2, 0.0, 1.0); // desk
+        }
+        "electronics" => {
+            wall_shelves(f, &mut put, 2.0);
+            let mut t = 2.2;
+            while t + 0.8 < d - 1.2 {
+                put(f, w / 2.0 - 0.9, w / 2.0 + 0.9, t, t + 0.8, 0.0, 0.9);
+                put(
+                    &mut it.glass,
+                    w / 2.0 - 0.9,
+                    w / 2.0 + 0.9,
+                    t,
+                    t + 0.8,
+                    0.9,
+                    0.95,
+                );
+                t += 2.0;
+            }
+            put(f, 0.4, w - 0.4, d - 1.6, d - 1.0, 0.0, 1.0);
+        }
+        "office" => {
+            let ct = (d * 0.45).clamp(2.0, d - 2.0);
+            put(f, 0.5, w - 0.5, ct, ct + 0.7, 0.0, 1.1); // service counter
+            put(&mut it.glass, 0.5, w - 0.5, ct, ct + 0.1, 1.1, 1.9);
+            let mut s = 0.8;
+            while s + 1.4 < w - 0.5 {
+                put(f, s, s + 1.4, ct + 1.4, ct + 2.1, 0.0, 0.75); // desks behind
+                s += 2.2;
+            }
+            put(f, 0.3, 0.8, 1.6, ct - 0.4, 0.0, 0.45); // waiting bench
+        }
+        _ => {
+            wall_shelves(f, &mut put, 1.8);
+            put(f, 0.3, (gap0 - 0.2).max(1.4), 0.6, 1.2, 0.0, 1.0);
+        }
+    }
+    let _ = rng;
+}
+
 fn flat(m: &mut Mesh, q: [P2; 4], z: f64, dir: f64) {
     face(
         m,
@@ -297,6 +565,7 @@ pub fn floors(
     seed: u64,
     way: i64,
     max_floors: usize,
+    shop: Option<&str>,
 ) -> Interior {
     let mut it = Interior::default();
     if outer.len() != 4 || doors.is_empty() {
@@ -502,6 +771,19 @@ pub fn floors(
             order.sort_by(|&a, &b| quad_area(&leaves[b]).total_cmp(&quad_area(&leaves[a])));
             let (first, middle, last) = room_names(floor_style);
             for (rank, &k) in order.iter().enumerate() {
+                let shop_here = (rank == 0 && first == "shop floor" && f == 0)
+                    .then_some(shop)
+                    .flatten();
+                if let Some(sk) = shop_here {
+                    fit_shop(&mut it, leaves[k], [d0[0], d0[1]], zf + 0.03, sk, &mut rng);
+                    it.rooms.push(Room {
+                        poly: leaves[k].to_vec(),
+                        kind: sk.into(),
+                        floor_z: zf,
+                        way,
+                    });
+                    continue;
+                }
                 let kind = if rank == 0 {
                     first
                 } else if rank == order.len() - 1 && order.len() > 2 {
@@ -551,10 +833,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shops_are_fitted_by_trade() {
+        assert_eq!(shop_kind("convenience"), Some("grocery"));
+        assert_eq!(shop_kind("hairdresser"), Some("barber"));
+        assert_eq!(shop_kind("place_of_worship"), None);
+        let outer = vec![[0.0, 0.0], [12.0, 0.0], [12.0, 9.0], [0.0, 9.0]];
+        let door = [6.0, 0.0, 0.0, -1.0, 1.0, 2.5];
+        let mut counts = Vec::new();
+        for k in [
+            "grocery",
+            "bakery",
+            "cafe",
+            "restaurant",
+            "butcher",
+            "pharmacy",
+            "clothes",
+            "hardware",
+            "barber",
+            "electronics",
+            "office",
+        ] {
+            let it = floors(
+                &outer,
+                0.0,
+                4.0,
+                4.0,
+                &[door],
+                "shop_apartment",
+                3,
+                1,
+                8,
+                Some(k),
+            );
+            assert!(it.rooms.iter().any(|r| r.kind == k), "{k}");
+            assert!(it.furniture.tri_count() > 0, "{k}");
+            // nothing stands outside the building
+            for p in &it.furniture.positions {
+                assert!(
+                    p[0] > -0.01 && p[0] < 12.01 && p[1] > -0.01 && p[1] < 9.01,
+                    "{k} {p:?}"
+                );
+            }
+            let sig: f32 = it
+                .furniture
+                .positions
+                .iter()
+                .map(|p| p[0] * 3.0 + p[1] * 7.0 + p[2] * 11.0)
+                .sum();
+            counts.push((it.furniture.tri_count(), (sig * 10.0).round() as i64));
+        }
+        // the layouts differ
+        counts.sort();
+        counts.dedup();
+        assert_eq!(counts.len(), 11);
+        // a home gets no shop fittings
+        let it = floors(&outer, 0.0, 4.0, 4.0, &[door], "apartment", 3, 1, 8, None);
+        assert_eq!(it.furniture.tri_count(), 0);
+    }
+
+    #[test]
     fn a_house_gets_rooms_and_a_door_hole() {
         let outer = vec![[0.0, 0.0], [14.0, 0.0], [14.0, 10.0], [0.0, 10.0]];
         let door = [7.0, 0.0, 0.0, -1.0, 0.55, 2.1];
-        let it = floors(&outer, 0.0, 3.0, 3.0, &[door], "apartment", 42, 1, 8);
+        let it = floors(&outer, 0.0, 3.0, 3.0, &[door], "apartment", 42, 1, 8, None);
         assert!(it.rooms.len() >= 2, "{}", it.rooms.len());
         assert_eq!(
             it.rooms.iter().filter(|r| r.kind == "living room").count(),
@@ -582,7 +923,7 @@ mod tests {
         // a deeper five-storey block gets a stair hall and every floor
         let deep = vec![[0.0, 0.0], [16.0, 0.0], [16.0, 12.0], [0.0, 12.0]];
         let d = [8.0, 0.0, 0.0, -1.0, 0.55, 2.1];
-        let it = floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 8);
+        let it = floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 8, None);
         assert_eq!(it.floors, 5);
         for f in 0..5 {
             let z = f as f64 * 3.0;
@@ -608,7 +949,7 @@ mod tests {
         assert!(top >= 12.0, "{top}");
         // capped
         assert_eq!(
-            floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 2).floors,
+            floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 2, None).floors,
             2
         );
     }

@@ -205,6 +205,16 @@ impl Server {
         if a["interiors"].as_bool() == Some(true) {
             o.interiors = true;
         }
+        if let Some(p) = a["shop_file_path"].as_str() {
+            let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
+            let v: Value = serde_json::from_str(&text).map_err(|e| format!("{p}: {e}"))?;
+            for (w, k) in v.as_object().ok_or(format!("{p}: want an object"))? {
+                let w: i64 = w
+                    .parse()
+                    .map_err(|_| format!("{p}: '{w}' is not a way id"))?;
+                o.shop_for.insert(w, k.as_str().unwrap_or("").to_string());
+            }
+        }
         if a["gameplay"].as_bool() == Some(true) {
             o.gameplay = true;
             o.gameplay_markers = a["gameplay_markers"].as_bool().unwrap_or(true);
@@ -275,8 +285,12 @@ impl Server {
         let mut gp_text = String::new();
         if o.interiors {
             gp_text.push_str(&format!(
-                "\nInteriors: {} enterable buildings, {} floors fitted out (stairs where there are several), {} rooms.",
-                stats.interiors, stats.interior_floors, stats.rooms
+                "\nInteriors: {} enterable buildings, {} floors fitted out (stairs where there are several), {} rooms. Shops fitted out: {} (trade from the map {}, from photos {}, chosen by Fl0wers {}){}.",
+                stats.interiors, stats.interior_floors, stats.rooms,
+                stats.shops.iter().sum::<usize>(), stats.shops[0], stats.shops[1], stats.shops[2],
+                if stats.shop_kinds.is_empty() { String::new() } else {
+                    format!(": {}", stats.shop_kinds.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", "))
+                }
             ));
         }
         if let Some(g) = scene.gameplay.as_ref() {
@@ -630,6 +644,7 @@ fn tools() -> Value {
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
                     "interiors": {"type": "boolean", "description": "Make ground floors enterable: doors stand open, and four-sided buildings get rooms (partition walls with doorways, floor, ceiling) named by building kind (living room, kitchen, shop floor, workshop, office...). With gameplay on, rooms and in-room loot points go into the gameplay file."},
+                    "shop_file_path": {"type": "string", "description": "JSON {\"<way id>\": \"<shop>\"} saying what shops sell where the map does not (bakery, pharmacy, cafe, barber...), e.g. read from street photos. Shops still unknown get a trade chosen by Fl0wers."},
                     "gameplay_markers": {"type": "boolean", "description": "Show the gameplay points as coloured posts in the level (default true when gameplay is on)."},
                     "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},
                     "style_file_path": {"type": "string", "description": "JSON file {\"<way id>\": \"<style id>\"}, e.g. styles read from street photos (tools/style-eval/photo_style.py)."},
