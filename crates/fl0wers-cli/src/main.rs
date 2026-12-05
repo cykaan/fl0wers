@@ -29,6 +29,7 @@ OPTIONS:
       --style-file <file>    styles per building from a JSON file of way id -> style id
                              (e.g. from street photos: tools/style-eval/photo_style.py)
       --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
+      --interiors-near <lat,lon,r>  fit out only buildings within r metres of a point
       --shop-file <file>     what shops sell where the map does not say: way id -> shop value
                              (bakery, pharmacy, cafe...; e.g. tools/style-eval/photo_shops.py)
       --cutaway <m>          preview only: cut everything above this height away (to see rooms)
@@ -157,6 +158,18 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.gameplay = true;
             }
             "--interiors" => opts.interiors = true,
+            "--interiors-near" => {
+                let v: Vec<f64> = need(&mut it, a)?
+                    .split(',')
+                    .map(|x| x.trim().parse::<f64>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| "--interiors-near wants lat,lon,metres".to_string())?;
+                if v.len() != 3 {
+                    return Err("--interiors-near wants lat,lon,metres".into());
+                }
+                opts.interiors = true;
+                opts.interiors_near = Some(([v[0], v[1]], v[2]));
+            }
             "--shop-file" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)

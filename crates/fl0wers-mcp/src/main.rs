@@ -205,6 +205,17 @@ impl Server {
         if a["interiors"].as_bool() == Some(true) {
             o.interiors = true;
         }
+        if let Some(n) = a.get("interiors_near").filter(|v| v.is_object()) {
+            let (lat, lon) = (
+                n["lat"].as_f64().ok_or("interiors_near needs lat")?,
+                n["lon"].as_f64().ok_or("interiors_near needs lon")?,
+            );
+            o.interiors = true;
+            o.interiors_near = Some((
+                [lat, lon],
+                n["radius_m"].as_f64().unwrap_or(100.0).clamp(5.0, 5000.0),
+            ));
+        }
         if let Some(p) = a["shop_file_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             let v: Value = serde_json::from_str(&text).map_err(|e| format!("{p}: {e}"))?;
@@ -644,6 +655,7 @@ fn tools() -> Value {
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
                     "interiors": {"type": "boolean", "description": "Make ground floors enterable: doors stand open, and four-sided buildings get rooms (partition walls with doorways, floor, ceiling) named by building kind (living room, kitchen, shop floor, workshop, office...). With gameplay on, rooms and in-room loot points go into the gameplay file."},
+                    "interiors_near": {"type": "object", "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}, "radius_m": {"type": "number", "description": "Default 100."}}, "required": ["lat", "lon"], "description": "Fit out only the buildings within radius_m of this point (e.g. around the player's start), to keep big levels light; turns interiors on. Each fitted building's insides are separate nodes in the .glb (interior_<way id>_walls/_furniture/_floors/_ceilings), so a game can stream them in and out."},
                     "shop_file_path": {"type": "string", "description": "JSON {\"<way id>\": \"<shop>\"} saying what shops sell where the map does not (bakery, pharmacy, cafe, barber...), e.g. read from street photos. Shops still unknown get a trade chosen by Fl0wers."},
                     "gameplay_markers": {"type": "boolean", "description": "Show the gameplay points as coloured posts in the level (default true when gameplay is on)."},
                     "style": {"type": "string", "description": "Draw every building (except places of worship) in this style id (see list_styles / define_style)."},

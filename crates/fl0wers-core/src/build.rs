@@ -148,6 +148,9 @@ pub struct BuildOptions {
     /// What each shop sells, by OSM way id (e.g. read from street photos), used where the map
     /// does not say; values like OSM `shop=*` (bakery, pharmacy, ...).
     pub shop_for: BTreeMap<i64, String>,
+    /// Fit out only buildings within this many metres of a point (lat, lon), e.g. around the
+    /// player's start; the rest stay closed. None: all of them.
+    pub interiors_near: Option<([f64; 2], f64)>,
     pub style_all: Option<String>,
     /// Building heights from another dataset, used where the map has none.
     pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
@@ -172,6 +175,7 @@ impl Default for BuildOptions {
             gameplay_markers: false,
             interiors: false,
             shop_for: BTreeMap::new(),
+            interiors_near: None,
             style_all: None,
             terrain: None,
         }
@@ -903,7 +907,6 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
     let mut g_rooms: Vec<crate::interior::Room> = Vec::new();
-    let mut furniture = Mesh::default();
     // ministries, schools, hotels... mapped as points inside buildings
     let prog_pois: Vec<(P2, &'static str)> = osm
         .nodes
@@ -921,8 +924,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 .map(|kind| (proj.xy(n.lat, n.lon), kind))
         })
         .collect();
-    let mut inside = Mesh::default();
-    let (mut floors, mut ceilings) = (Mesh::default(), Mesh::default());
+    // each enterable building's insides, kept apart so a game can load them one by one
+    let mut insides: Vec<(i64, [Mesh; 4])> = Vec::new();
 
     // 3. Build each candidate.
     let mut bins = Bins::default();
@@ -1307,7 +1310,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             && c.holes.is_empty()
             && (roof::is_quad(&c.outer) || crate::interior::l_cells(&c.outer).is_some())
             && (30.0..3000.0).contains(&area)
-            && min_z < 0.5;
+            && min_z < 0.5
+            && opts.interiors_near.is_none_or(|(ll, r)| {
+                let p = proj.xy(ll[0], ll[1]);
+                let q = roof::centroid(&c.outer);
+                (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) <= r * r
+            });
         let mut door_list: Vec<[f64; 6]> = Vec::new();
         let mut room_style = String::new();
 
@@ -1472,14 +1480,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     shop,
                 ),
             };
-            furniture.append(&it.furniture);
             facades.glass.append(&it.glass);
             st.interiors += 1;
             st.interior_floors += it.floors;
             st.rooms += it.rooms.len();
-            inside.append(&it.walls);
-            floors.append(&it.floor);
-            ceilings.append(&it.ceiling);
+            insides.push((c.way, [it.walls, it.furniture, it.floor, it.ceiling]));
             g_rooms.extend(it.rooms);
         }
         bins.get(wall_m.clone()).append(&wall_mesh);
@@ -1565,26 +1570,21 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     );
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
-    push(
-        "interior_walls",
-        mat("interior_plaster", [0.86, 0.84, 0.79], 0.9),
-        inside,
-    );
-    push(
-        "interior_furniture",
-        mat("furniture_wood", [0.62, 0.45, 0.3], 0.7),
-        furniture,
-    );
-    push(
-        "interior_floors",
-        mat("interior_floor", [0.55, 0.45, 0.35], 0.8),
-        floors,
-    );
-    push(
-        "interior_ceilings",
-        mat("interior_ceiling", [0.92, 0.92, 0.9], 0.9),
-        ceilings,
-    );
+    // one group of nodes per building: interior_<way>_walls / _furniture / _floors / _ceilings
+    for (way, meshes) in insides {
+        for (kind, (m, mesh)) in ["walls", "furniture", "floors", "ceilings"].iter().zip(
+            [
+                mat("interior_plaster", [0.86, 0.84, 0.79], 0.9),
+                mat("furniture_wood", [0.62, 0.45, 0.3], 0.7),
+                mat("interior_floor", [0.55, 0.45, 0.35], 0.8),
+                mat("interior_ceiling", [0.92, 0.92, 0.9], 0.9),
+            ]
+            .into_iter()
+            .zip(meshes),
+        ) {
+            push(&format!("interior_{way}_{kind}"), m, mesh);
+        }
+    }
     push("tree_trunks", mat("trunk", C_TRUNK, 0.9), trunks);
     push("tree_canopies", mat("leaves", C_LEAVES, 0.9), canopies);
 
