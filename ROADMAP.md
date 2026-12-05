@@ -127,7 +127,10 @@ is sure it overrules the map rules, places of worship stay with the map. On the 
 buildings: 62% → 79% correct (74% on the first, untouched run), harmful choices 1 → 0. Gate
 (10 points above rules on buildings with photos) met. The model runs as a separate tool
 (`tools/style-eval/photo_style.py`, Python, ~350 MB of weights) and hands Fl0wers a file
-(`--style-file`); Fl0wers itself stays small. Still to come: more labelled buildings, offices
+(`--style-file`); Fl0wers itself stays small. In the modern test areas the photos (mostly
+night dashcam frames) are poor and the model alone is wrong two times in three, so it may now
+overrule only map choices that are themselves unsure: 81% → 84% there, 79% unchanged in the
+historic areas. Still to come: more labelled buildings, offices
 in shopping streets, regional priors from photos.
 
 ## Measures

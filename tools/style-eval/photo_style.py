@@ -42,7 +42,8 @@ PROMPTS = {
 RULES_OK = {'ottoman_house': {'ottoman_house'}, 'kulliye': {'kulliye'}, 'mosque': {'mosque'},
             'modern': {'apartment', 'shop_apartment', 'generic', 'house', 'modern_tr', 'commercial',
                        'office', 'toki_block'}}
-SURE = 0.6  # photo probability needed to overrule the map rules
+SURE = 0.6
+MAP_UNSURE = 0.6  # the photo may overrule only map choices this unsure or less  # photo probability needed to overrule the map rules
 TO_STYLE = {'ottoman_house': 'ottoman_house', 'modern': 'generic', 'mosque': 'mosque', 'kulliye': 'kulliye'}
 WORSHIP = {'mosque', 'church'}
 
@@ -64,13 +65,15 @@ def main():
         owner = [c for c in classes for _ in PROMPTS[c]]
         T = torch.stack([t[[i for i, o in enumerate(owner) if o == c]].mean(0) for c in classes])
         T = T / T.norm(dim=-1, keepdim=True)
-    n = r_ok = p_ok = c_ok = s_ok = 0
+    n = r_ok = p_ok = c_ok = s_ok = g_ok = 0
     conf = collections.Counter()
     rows = []
     for arg in args[2:]:
         written = {}
         area, dirs = arg.split('=')
-        rules = {str(x['way']): x['style'] for x in json.load(open(os.path.join(rep_dir, area + '.json')))['buildings']}
+        _rep = {str(x['way']): x for x in json.load(open(os.path.join(rep_dir, area + '.json')))['buildings']}
+        rules = {w: x['style'] for w, x in _rep.items()}
+        rconf = {w: x['confidence'] for w, x in _rep.items()}
         for way, truth in lab[area].items():
             if way == '530248239':
                 continue  # conflicting labels, left out as in score.py
@@ -90,8 +93,10 @@ def main():
             comb_right = (photo == truth) if pp >= SURE else rule_right
             # as written to Fl0wers: places of worship stay with the map
             use = pp >= SURE and rule not in WORSHIP
+            gated = use and rconf.get(way, 0) <= MAP_UNSURE
+            g_ok += (photo == truth) if gated else rule_right
             safe_right = (photo == truth) if use else rule_right
-            if use:
+            if gated:
                 written[way] = TO_STYLE[photo]
             n += 1; r_ok += rule_right; p_ok += photo == truth; c_ok += comb_right; s_ok += safe_right
             conf[(truth, photo)] += 1
@@ -106,6 +111,7 @@ def main():
     print(f'photo alone     {p_ok}/{n} = {100 * p_ok / n:.0f}%')
     print(f'photo if sure (p >= {SURE}), else rules  {c_ok}/{n} = {100 * c_ok / n:.0f}%')
     print(f'same, places of worship left to the map  {s_ok}/{n} = {100 * s_ok / n:.0f}%')
+    print(f'same, and only where the map is unsure (<= {MAP_UNSURE})  {g_ok}/{n} = {100 * g_ok / n:.0f}%  (written)')
     print('truth -> photo:', dict(conf))
 
 

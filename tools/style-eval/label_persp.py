@@ -1,6 +1,6 @@
 """Labelling sheets from ordinary (perspective) street photos.
 
-usage: label_persp.py <area.osm> <meta.json> <img_dir> <out_dir>
+usage: label_persp.py <area.osm> <meta.json> <img_dir> <out_dir> [--loose]
 For every building, picks the photo that shows it whole, near and unhidden, downloads it
 if needed, crops it around the building with its map outline drawn (red = ground line,
 yellow = assumed roof line), and writes numbered contact sheets + index.json."""
@@ -9,7 +9,8 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageDraw
 
-osm, meta_p, img_dir, out = sys.argv[1:5]
+LOOSE = '--loose' in sys.argv  # also tall buildings seen only in part, up to 60 m away
+osm, meta_p, img_dir, out = [a for a in sys.argv[1:] if a != '--loose'][:4]
 os.makedirs(out, exist_ok=True); os.makedirs(img_dir, exist_ok=True)
 root = ET.parse(osm).getroot()
 nodes = {n.get('id'): (float(n.get('lat')), float(n.get('lon'))) for n in root.iter('node')}
@@ -70,7 +71,7 @@ for k, b in enumerate(B):
     dist = np.linalg.norm(CP - ctr, axis=1)
     best = None
     for ci in np.argsort(dist):
-        if dist[ci] > 40: break
+        if dist[ci] > (60 if LOOSE else 40): break
         if dist[ci] < 6: continue
         c = cams[ci]
         P = [(p[0], p[1], z) for p in r for z in (0.3, b['h'])]
@@ -78,7 +79,11 @@ for k, b in enumerate(B):
         if np.any(z < 1.0): continue
         W, H = 1024 * c['W'] / max(c['W'], c['H']), 1024 * c['H'] / max(c['W'], c['H'])
         inside = ((uv[:, 0] > -0.05 * W) & (uv[:, 0] < 1.05 * W) & (uv[:, 1] > -0.1 * H) & (uv[:, 1] < 1.1 * H)).mean()
-        if inside < 0.85: continue
+        if LOOSE:
+            g = uv[0::2]  # ground-level points
+            inside = ((g[:, 0] > -0.05 * W) & (g[:, 0] < 1.05 * W) & (g[:, 1] > -0.1 * H) & (g[:, 1] < 1.1 * H)).mean()
+            if inside < 0.6: continue
+        elif inside < 0.85: continue
         wpx = uv[:, 0].max() - uv[:, 0].min()
         if wpx < 90: continue
         # sight lines to the centre of the nearest wall and to the footprint centre

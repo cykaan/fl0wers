@@ -81,3 +81,26 @@ buildings by the photo), so 74% is the honest first-run number; both clear the p
 (10 points above the rules). 39 buildings is a small set: one building is 2.6 points.
 The photo mostly fixes Sultanahmet's modern buildings (7 of 15 now right) and still takes some
 4–6 storey modern buildings for Ottoman houses.
+
+### Photos in modern areas (`photo_holdout.py`)
+
+The same model on the five modern test areas, where buildings typed in the map are the answer
+key (67 typed buildings with a usable photo; `label_persp.py --loose` also takes tall buildings
+seen only in part). These photos are mostly dashcam frames, many at night, and the model does
+badly on its own: OSTİM workshops with shop signs look like stores to it.
+
+| On 67 typed buildings with a photo | Correct |
+| --- | --- |
+| Map rules, type erased | 54 = 81% |
+| Photo alone | 23 = 34% |
+| Photo if sure, else map | 24 = 36% |
+| Photo only where it is sure **and the map is unsure** (confidence ≤ 0.6), else map | 56 = 84% |
+
+So the photo is now used only where the map's own choice is unsure (the historic-quarter
+guesses, plain buildings); a land-use or type-based choice stays. On the 39 historic-area
+buildings this changes nothing (still 79%). Both rules (worship stays with the map, unsure map
+only) were added after seeing results; the first-run numbers are kept above.
+
+Labelling more buildings by eye in the modern areas was tried and dropped: of ~190 photo crops,
+most are night or blurred dashcam frames, or the camera position is too far off for the map
+outline to land on the right building.
