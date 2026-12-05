@@ -31,3 +31,32 @@ side, and the map tells them apart in no way (both `building=yes`, similar size,
 count). 13 of the 15 modern buildings are drawn as Ottoman houses. Telling them apart needs a
 signal the map does not carry: storey counts, building heights from another dataset, or the
 street photos themselves.
+
+## Phase 3: hold-out test on modern Turkey (`holdout.py`)
+
+Street photos are too few for modern areas (7 usable buildings in Kayaşehir, night shots in
+OSTİM), so phase 3 is measured differently: buildings whose type the map already gives
+(`building=industrial`, `apartments`, `office`, `school`, ...) are the answer key. `holdout.py`
+erases those types (and names, shop/office/amenity tags) from a copy of the map, builds it, and
+compares the style Fl0wers picks with the erased type. Land-use areas, storey counts and shapes
+stay — what Fl0wers would have for an untyped building.
+
+```sh
+for f in data/{gecekondu_altindag,toki_kayasehir,cumhuriyet_bakanliklar,sanayi_ostim,plaza_levent}.osm.gz; do gunzip -k $f; done
+python holdout.py fl0wers data/gecekondu_altindag.osm data/toki_kayasehir.osm \
+  data/cumhuriyet_bakanliklar.osm data/sanayi_ostim.osm data/plaza_levent.osm
+```
+
+| Area (1 km²) | 0.7 | Phase 3 first step |
+| --- | --- | --- |
+| Altındağ, Ankara | 0/17 = 0% | 14/17 = 82% |
+| Kayaşehir, İstanbul (TOKİ) | 65/83 = 78% | 75/83 = 90% |
+| Bakanlıklar, Ankara | 53/133 = 40% | 60/133 = 45% |
+| OSTİM, Ankara | 0/751 = 0% | 739/751 = 98% |
+| Levent, İstanbul | 6/69 = 9% | 26/69 = 38% |
+| All | 124/1053 = 12% (harmful 9) | 914/1053 = 87% (harmful 9) |
+
+By kind: industrial 100%, house 83%, public 77%, apartment 75%, commercial 27%, office 14%.
+Offices in Kızılay and Levent look like their neighbours in every way the map shows (same
+size, same shopping-street land use, similar storeys), so most are drawn as shops with flats
+above.

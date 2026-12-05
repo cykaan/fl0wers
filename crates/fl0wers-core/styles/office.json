@@ -1,0 +1,14 @@
+{
+  "id": "office",
+  "name": "Office building",
+  "aliases": ["office_tower", "plaza", "business_centre", "iş merkezi"],
+  "about": "Ribbon windows: on every storey glass fills most of each bay from just above the floor slab to just under the next; an entrance on the street side, a flat roof. No balconies.",
+  "storey_height": 3.6,
+  "default_storeys": 5,
+  "bays": {"min": 1.6, "max": 2.2, "margin": 0.4},
+  "windows": {"shape": "rect", "width": 0.92, "min_width": 1.2, "max_width": 2.1, "sill": 0.5, "head": 3.2, "sills": false},
+  "ground": "entrance",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "flat"},
+  "palette": ["#cfd6dc", "#b9c3cc", "#d9d9d6", "#a9b4bd"]
+}

@@ -74,6 +74,20 @@ Five 1 km² test areas (OSM, Dec 2026), each built in under 0.25 s, so the speed
 | OSTİM, Ankara (industrial) | 793 | 704 `industrial`, 1 with storeys | 622 generic, 108 shop + homes |
 | Levent, İstanbul (towers, malls) | 841 | 766 `yes`, 19 with storeys | 778 plain |
 
+## Phase 3, first step
+
+New styles: industrial hall (one 6 m storey, high strip windows, roller doors), store / mall,
+office (ribbon windows), public building (tall windows, portal, hipped roof). Styles may now set
+their own storey height and assumed storeys. New context: the land-use area a building stands in
+(industrial estate, shopping street, residential area, school or hospital site).
+
+Measured on the five areas with the hold-out test (`tools/style-eval/README.md`): 12% → 87%
+correct overall; per area 82%, 90%, 45%, 98%, 38%. The gate (80% in every area) is met in three
+of five; offices in shopping streets (Kızılay, Levent) are the gap. Gecekondu, TOKİ blocks as a
+style of their own, sawtooth and mansard roofs are still to come.
+
+![OSTİM](docs/phase3_ostim.png)
+
 ## Measures
 
 - Hand-labelled test set: at least 30 buildings per style.

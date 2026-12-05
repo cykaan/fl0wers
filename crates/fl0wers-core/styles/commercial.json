@@ -1,0 +1,14 @@
+{
+  "id": "commercial",
+  "name": "Store / shopping centre",
+  "aliases": ["mall", "store", "retail", "avm", "supermarket"],
+  "about": "Tall storeys: shop windows across the ground floor, a few windows above, a flat roof. No balconies.",
+  "storey_height": 4.5,
+  "default_storeys": 2,
+  "bays": {"min": 4.0, "max": 6.0, "margin": 1.0},
+  "windows": {"shape": "rect", "width": 0.5, "min_width": 1.2, "max_width": 2.4, "sill": 1.2, "head": 3.3, "sills": false},
+  "ground": "shopfront",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "flat"},
+  "palette": ["#e6e2da", "#d5d8dc", "#c8cdd2", "#efe9dd"]
+}

@@ -33,6 +33,8 @@ pub enum Ground {
     Portal,
     /// Windows like the floors above.
     Windows,
+    /// Big roller doors in every other bay of the main wall (workshops, warehouses).
+    Loading,
 }
 
 /// A row of windows at fixed heights above the wall's foot (halls without storeys).
@@ -89,6 +91,10 @@ pub struct Style {
     pub courtyard_arcade: bool,
     /// Where the style belongs: ISO country codes, empty = anywhere.
     pub regions: Vec<String>,
+    /// Storey height (floor to floor) when it differs from the build's default.
+    pub storey: Option<f64>,
+    /// Storeys to assume when the map gives no height.
+    pub default_storeys: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,9 +148,10 @@ impl Style {
             "shopfront" => Ground::Shopfront,
             "portal" => Ground::Portal,
             "windows" => Ground::Windows,
+            "loading" => Ground::Loading,
             s => {
                 return Err(e(&format!(
-                    "ground '{s}' (entrance, shopfront, portal, windows)"
+                    "ground '{s}' (entrance, shopfront, portal, windows, loading)"
                 )))
             }
         };
@@ -212,6 +219,14 @@ impl Style {
                     num(d, "radius", 2.0).max(0.5),
                 )
             }),
+            storey: v
+                .get("storey_height")
+                .and_then(|x| x.as_f64())
+                .map(|x| x.clamp(2.4, 12.0)),
+            default_storeys: v
+                .get("default_storeys")
+                .and_then(|x| x.as_f64())
+                .map(|x| x.clamp(1.0, 60.0)),
             courtyard_arcade: v.get("courtyard").and_then(|x| x.as_str()) == Some("arcade"),
             regions: v
                 .get("regions")
@@ -272,7 +287,11 @@ pub struct StyleSet {
     pub styles: BTreeMap<String, Style>,
 }
 
-const BUILTIN: [&str; 8] = [
+const BUILTIN: [&str; 12] = [
+    include_str!("../styles/industrial.json"),
+    include_str!("../styles/commercial.json"),
+    include_str!("../styles/office.json"),
+    include_str!("../styles/public.json"),
     include_str!("../styles/ottoman_house.json"),
     include_str!("../styles/kulliye.json"),
     include_str!("../styles/apartment.json"),
@@ -336,6 +355,9 @@ pub struct Facts<'a> {
     /// Storeys, and whether they come from the map or photos (not the default).
     pub levels: f64,
     pub levels_known: bool,
+    /// The land-use area the building stands in: "industrial", "commercial", "retail",
+    /// "residential", or "grounds" (a school, hospital or university site).
+    pub zone: Option<&'a str>,
     /// The level lies in Turkey.
     pub turkey: bool,
     /// Landmarks of a historic quarter within 200 m (see [`is_landmark`]).
@@ -475,6 +497,22 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         };
         return choice("kulliye", 0.8, why);
     }
+    // 3a. building types that have their own style now
+    let big_low = f.area >= 1500.0 && (!f.levels_known || f.levels <= 3.0);
+    match b {
+        "industrial" | "warehouse" | "manufacture" | "factory" => {
+            return choice("industrial", 0.85, format!("building={b}"))
+        }
+        "office" => return choice("office", 0.85, "building=office".to_string()),
+        "school" | "hospital" | "university" | "college" | "kindergarten" | "government"
+        | "public" | "civic" | "courthouse" | "townhall" => {
+            return choice("public", 0.8, format!("building={b}"))
+        }
+        "retail" | "commercial" | "supermarket" if big_low || f.levels_known && f.levels <= 2.0 => {
+            return choice("commercial", 0.8, format!("building={b}, a store or mall"))
+        }
+        _ => {}
+    }
     // 3b. shops
     let shop = t.contains_key("shop")
         || matches!(b, "retail" | "commercial" | "supermarket")
@@ -523,6 +561,45 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             None => "historic or heritage building: drawn plain until its style is known".into(),
         };
         return choice("plain", 0.6, why);
+    }
+    // 4a. the kind of place it stands in, for buildings whose type the map does not give
+    let typeless = b == "yes" && !f.is_part;
+    match f.zone {
+        Some("grounds") if typeless => {
+            return choice(
+                "public",
+                0.7,
+                "inside a school, hospital or university site",
+            )
+        }
+        Some("industrial") if typeless && f.area >= 60.0 => {
+            return choice("industrial", 0.75, "inside an industrial area")
+        }
+        Some("commercial" | "retail") if typeless => {
+            let z = f.zone.unwrap_or("");
+            if f.levels_known && f.levels >= 8.0 {
+                return choice("office", 0.6, format!("{z} area, {:.0} storeys", f.levels));
+            }
+            if big_low {
+                return choice("commercial", 0.6, format!("{z} area, large low building"));
+            }
+            if f.levels_known && f.levels >= 3.0 {
+                return choice(
+                    "shop_apartment",
+                    0.6,
+                    format!(
+                        "{z} area, {:.0} storeys: shops below, floors above",
+                        f.levels
+                    ),
+                );
+            }
+        }
+        Some("residential")
+            if typeless && f.area < 150.0 && (!f.levels_known || f.levels <= 2.0) =>
+        {
+            return choice("house", 0.6, "small building in a residential area")
+        }
+        _ => {}
     }
     // 4b. a historic quarter in Turkey: small houses of unknown style are most likely old houses
     if ottoman
@@ -587,9 +664,58 @@ mod tests {
     }
 
     #[test]
+    fn land_use_and_types_pick_modern_styles() {
+        let s = StyleSet::default();
+        let d = |kv: &[(&str, &str)], zone: Option<&'static str>, area: f64| {
+            let t = tags(kv);
+            detect(
+                &s,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: 3.0,
+                    levels_known: false,
+                    zone,
+                    turkey: true,
+                    landmarks: 0,
+                    area,
+                    is_part: false,
+                },
+            )
+            .style
+        };
+        assert_eq!(
+            d(&[("building", "yes")], Some("industrial"), 400.0),
+            "industrial"
+        );
+        assert_eq!(d(&[("building", "yes")], Some("grounds"), 900.0), "public");
+        assert_eq!(
+            d(&[("building", "yes")], Some("retail"), 3000.0),
+            "commercial"
+        );
+        assert_eq!(
+            d(&[("building", "yes")], Some("residential"), 70.0),
+            "house"
+        );
+        assert_eq!(d(&[("building", "warehouse")], None, 400.0), "industrial");
+        assert_eq!(d(&[("building", "office")], None, 400.0), "office");
+        assert_eq!(d(&[("building", "school")], None, 400.0), "public");
+        // a typed building keeps its type whatever area it stands in
+        assert_eq!(
+            d(&[("building", "house")], Some("industrial"), 90.0),
+            "house"
+        );
+        let st = s.get("industrial");
+        assert_eq!(
+            (st.storey, st.default_storeys, st.ground),
+            (Some(6.0), Some(1.0), Ground::Loading)
+        );
+    }
+
+    #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 8);
+        assert_eq!(s.styles.len(), 12);
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
         assert_eq!(s.get("mosque").rows.len(), 2);
@@ -607,6 +733,7 @@ mod tests {
                     worship,
                     levels,
                     levels_known: known,
+                    zone: None,
                     turkey: true,
                     landmarks: 0,
                     area: 150.0,

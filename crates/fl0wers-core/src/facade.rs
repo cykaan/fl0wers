@@ -725,6 +725,28 @@ pub fn build_facade(
                         st.doors += 1;
                         taken = door_bay;
                     }
+                    Ground::Loading => {
+                        // roller doors in every other bay
+                        let dhw = (bw * 0.4).min(2.0);
+                        let dz1 = (inp.min_z + 4.2).min(inp.wall_top - 0.8);
+                        if dz1 - inp.min_z > 2.4 {
+                            for k in (0..bays).step_by(2) {
+                                window(
+                                    &mut out.door,
+                                    base,
+                                    u,
+                                    n,
+                                    door_s(margin, bw, k),
+                                    dhw,
+                                    inp.min_z,
+                                    dz1,
+                                    Shape::Rect,
+                                    0.08,
+                                );
+                                st.doors += 1;
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }

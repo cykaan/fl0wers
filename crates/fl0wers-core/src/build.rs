@@ -360,6 +360,21 @@ struct Candidate {
     bbox: [f64; 4],
 }
 
+/// What kind of place a land-use or site area is, for choosing building styles.
+fn zone_of(t: &Tags) -> Option<&'static str> {
+    match t.get("landuse").map(|s| s.as_str()) {
+        Some("industrial") => return Some("industrial"),
+        Some("commercial") => return Some("commercial"),
+        Some("retail") => return Some("retail"),
+        Some("residential") => return Some("residential"),
+        _ => {}
+    }
+    match t.get("amenity").map(|s| s.as_str()) {
+        Some("school" | "hospital" | "university" | "college" | "kindergarten") => Some("grounds"),
+        _ => None,
+    }
+}
+
 /// Storeys in a building of total height `h` (roof included): a pitched roof or a parapet
 /// takes about 1.5 m, each storey `lh`.
 fn storeys_of(h: f64, lh: f64) -> f64 {
@@ -679,6 +694,39 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
     }
 
+    // Land-use areas (industrial estate, shopping street, a school's grounds, ...): the
+    // smallest one holding a building's centre says what kind of place it stands in.
+    let mut zones: Vec<(&'static str, Vec<P2>, f64)> = Vec::new();
+    for w in &osm.ways {
+        if let Some(z) = zone_of(&w.tags) {
+            if w.refs.len() >= 4 && w.refs.first() == w.refs.last() {
+                if let Some(r) = clean_ring(&w.refs, true) {
+                    let a = mesh::signed_area(&r).abs();
+                    zones.push((z, r, a));
+                }
+            }
+        }
+    }
+    for r in &osm.relations {
+        let Some(z) = zone_of(&r.tags) else { continue };
+        if r.tags.get("type").map(|s| s.as_str()) != Some("multipolygon") {
+            continue;
+        }
+        let outer: Vec<Vec<i64>> = r
+            .members
+            .iter()
+            .filter(|m| m.kind == "way" && (m.role == "outer" || m.role.is_empty()))
+            .filter_map(|m| ways_by_id.get(&m.id).map(|w| w.refs.clone()))
+            .collect();
+        for ring in assemble_rings(outer)
+            .iter()
+            .filter_map(|x| clean_ring(x, true))
+        {
+            let a = mesh::signed_area(&ring).abs();
+            zones.push((z, ring, a));
+        }
+    }
+
     // 3. Build each candidate.
     let mut bins = Bins::default();
     for (i, c) in cands.iter().enumerate() {
@@ -734,6 +782,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     worship,
                     levels: lv_map,
                     levels_known: known,
+                    zone: zones
+                        .iter()
+                        .filter(|(_, r, _)| roof::contains(r, ctr))
+                        .min_by(|a, b| a.2.total_cmp(&b.2))
+                        .map(|z| z.0),
                     turkey,
                     landmarks: near,
                     area,
@@ -760,14 +813,19 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 st.heights_dataset_rejected += 1;
             }
         }
+        let sty = choice.as_ref().map(|ch| opts.styles.get(&ch.style));
+        // storey height and assumed storeys of the chosen style (a factory floor is ~6 m)
+        let lh = sty.and_then(|s| s.storey).unwrap_or(lh);
+        let def_lv = sty
+            .and_then(|s| s.default_storeys)
+            .unwrap_or(opts.default_levels as f64);
         let lv_est = levels
             .or_else(|| {
                 parse_num(t, "height")
                     .or(ds_height)
                     .map(|h| storeys_of(h, lh))
             })
-            .unwrap_or(opts.default_levels as f64);
-        let sty = choice.as_ref().map(|ch| opts.styles.get(&ch.style));
+            .unwrap_or(def_lv);
         // projecting upper storeys must stay under the roof
         let jetty_d = sty
             .and_then(|s| s.jetty.as_ref())
@@ -782,7 +840,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 st.roofs_simplified += 1;
             }
         } else if opts.guess_roofs && c.holes.is_empty() {
-            let lv = levels.unwrap_or(opts.default_levels as f64);
+            let lv = levels.unwrap_or(def_lv);
             let house_like = matches!(
                 t.get("building")
                     .or(t.get("building:part"))
@@ -860,7 +918,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             if c.is_part && min_z > 0.0 {
                 min_z + 0.5
             } else {
-                (opts.default_levels as f64 * lh).max(min_z + 0.5)
+                (def_lv * lh).max(min_z + 0.5)
             }
         };
         if wall_top <= min_z {

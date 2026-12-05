@@ -1,0 +1,17 @@
+{
+  "id": "industrial",
+  "name": "Workshop / factory hall",
+  "aliases": ["factory", "warehouse", "sanayi", "workshop"],
+  "about": "One tall hall storey of sheet metal or plain block: a band of high strip windows, big roller doors on the street side, a flat roof. No balconies.",
+  "storey_height": 6.0,
+  "default_storeys": 1,
+  "bays": {"min": 5.0, "max": 7.0, "margin": 1.0},
+  "windows": {"shape": "rect", "sills": false},
+  "rows": [
+    {"z0": 4.4, "z1": 5.3, "width": 0.7, "min_width": 2.0, "max_width": 5.0, "min_wall": 5.5}
+  ],
+  "ground": "loading",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "flat"},
+  "palette": ["#b8bcc0", "#9fa8b0", "#c9c4b8", "#8e9aa6", "#d0cdc4", "#7f8c99"]
+}

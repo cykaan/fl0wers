@@ -1,0 +1,14 @@
+{
+  "id": "public",
+  "name": "Public building (school, hospital, ministry)",
+  "aliases": ["school", "hospital", "government", "civic", "kamu", "early_republic"],
+  "about": "Tall, evenly spaced windows on every storey, a stone-framed portal in the middle of the main wall, a hipped roof with a small overhang. No balconies.",
+  "storey_height": 3.8,
+  "default_storeys": 3,
+  "bays": {"min": 3.0, "max": 3.8, "margin": 1.2},
+  "windows": {"shape": "rect", "width": 0.45, "min_width": 1.0, "max_width": 1.6, "sill": 0.9, "head": 2.9, "sills": true},
+  "ground": "portal",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "hipped", "eaves": 0.5},
+  "palette": ["#e8dcc0", "#e2cfa8", "#efe6d2", "#d9c7a3", "#ece3cf"]
+}

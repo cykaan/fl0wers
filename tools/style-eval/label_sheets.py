@@ -4,7 +4,7 @@ usage: label_sheets.py <area.osm> <meta.json> <img_dir> <out_dir>
 For every building, the panorama that sees it best (near, frontal, not hidden behind
 another building) is cropped around the building, with its map outline drawn on it.
 Writes sheet_XX.jpg (numbered crops) and index.json (number -> way id, pano)."""
-import sys, json, math, os
+import sys, json, math, os, subprocess
 import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageDraw
@@ -45,7 +45,7 @@ cams = []
 for m in json.load(open(meta_p)):
     lo, la = m['computed_geometry']['coordinates']
     p = xy(la, lo)
-    cams.append({'id': m['id'], 'C': np.array([p[0], p[1], 2.3]), 'R': rod(m['computed_rotation']), 'who': m.get('creator', {}).get('username', '')})
+    cams.append({'id': m['id'], 'C': np.array([p[0], p[1], 2.3]), 'R': rod(m['computed_rotation']), 'who': m.get('creator', {}).get('username', ''), 'url': m.get('thumb_2048_url')})
 
 EDGES = [(b['id'], b['ring'][i], b['ring'][(i + 1) % len(b['ring'])]) for b in B for i in range(len(b['ring']))]
 def hidden(c, p, own):
@@ -82,7 +82,12 @@ for b in B:
         if best is None or score > best[0]: best = (score, c, d)
     if best is None: continue
     c = best[1]
-    img = Image.open(f"{img_dir}/{c['id']}.jpg").convert('RGB'); W, H = img.size
+    f = f"{img_dir}/{c['id']}.jpg"
+    if not os.path.exists(f) and c.get('url'):  # fetch on demand
+        os.makedirs(img_dir, exist_ok=True)
+        subprocess.run(['curl', '-s', '-m', '60', '-o', f, c['url']])
+    if not os.path.exists(f): continue
+    img = Image.open(f).convert('RGB'); W, H = img.size
     P = [(p[0], p[1], z) for p in r for z in (0.0, b['h'])]
     uv = proj(c, P, W, H)
     u = uv[:, 0]

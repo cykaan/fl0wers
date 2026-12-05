@@ -1,7 +1,7 @@
 {
   "id": "generic",
   "name": "Generic building",
-  "aliases": ["public", "office", "school", "hospital"],
+  "aliases": [],
   "about": "A known building type without its own style yet: a window per bay on every storey and an entrance, no balconies.",
   "bays": {"min": 2.6, "max": 3.5, "margin": 0.9},
   "windows": {"shape": "rect", "width": 0.6, "min_width": 0.8, "max_width": 1.4, "sill": 0.9, "head": 2.3, "sills": true},
