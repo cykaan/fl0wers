@@ -514,6 +514,132 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
     used
 }
 
+fn face(m: &mut Mesh, q: &[[f64; 3]], want: [f64; 3]) {
+    let v = |p: [f64; 3]| [p[0] as f32, p[1] as f32, p[2] as f32];
+    let nn = crate::mesh::normal(v(q[0]), v(q[1]), v(q[2]));
+    let ok = (nn[0] as f64) * want[0] + (nn[1] as f64) * want[1] + (nn[2] as f64) * want[2] >= 0.0;
+    match (q.len(), ok) {
+        (3, true) => m.tri(v(q[0]), v(q[1]), v(q[2])),
+        (3, false) => m.tri(v(q[2]), v(q[1]), v(q[0])),
+        (_, true) => m.quad(v(q[0]), v(q[1]), v(q[2]), v(q[3])),
+        (_, false) => m.quad(v(q[3]), v(q[2]), v(q[1]), v(q[0])),
+    }
+}
+
+/// Where a line `s = const` (in the frame origin + s*u + t*v) crosses the ring: the longest
+/// inside interval of t.
+fn cross_section(ring: &[P2], o: P2, u: P2, v: P2, s: f64) -> Option<(f64, f64)> {
+    let st = |p: P2| {
+        let d = sub(p, o);
+        (d[0] * u[0] + d[1] * u[1], d[0] * v[0] + d[1] * v[1])
+    };
+    let mut ts = Vec::new();
+    for i in 0..ring.len() {
+        let (a, b) = (st(ring[i]), st(ring[(i + 1) % ring.len()]));
+        if (a.0 > s) != (b.0 > s) {
+            ts.push(a.1 + (s - a.0) / (b.0 - a.0) * (b.1 - a.1));
+        }
+    }
+    ts.sort_by(|a, b| a.total_cmp(b));
+    ts.chunks_exact(2)
+        .map(|c| (c[0], c[1]))
+        .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+}
+
+/// Sawtooth (north-light) roof on a flat roof at height `z`: rows of teeth across the
+/// building, each a slope rising over `spacing` metres to a vertical glazed face `height`
+/// tall. Teeth run along the longest wall's direction and are cut to fit inside the outline.
+/// Returns the number of teeth.
+pub fn sawtooth_on_top(
+    outer: &[P2],
+    holes: &[Vec<P2>],
+    z: f64,
+    spacing: f64,
+    height: f64,
+    roof: &mut Mesh,
+    glass: &mut Mesh,
+) -> usize {
+    let n = outer.len();
+    if n < 3 {
+        return 0;
+    }
+    let i = (0..n)
+        .max_by(|&a, &b| {
+            len(sub(outer[(a + 1) % n], outer[a]))
+                .total_cmp(&len(sub(outer[(b + 1) % n], outer[b])))
+        })
+        .unwrap_or(0);
+    let e = sub(outer[(i + 1) % n], outer[i]);
+    let l = len(e).max(1e-9);
+    // teeth step across the long wall (s along v), each tooth runs the length of it (t along u)
+    let u = [e[0] / l, e[1] / l];
+    let v = [-u[1], u[0]];
+    let o = outer[0];
+    let proj = |p: P2| {
+        let d = sub(p, o);
+        d[0] * v[0] + d[1] * v[1]
+    };
+    let (smin, smax) = outer
+        .iter()
+        .map(|p| proj(*p))
+        .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+    let count = ((smax - smin - 1.0) / spacing).floor();
+    if count < 2.0 {
+        return 0;
+    }
+    let s0 = smin + (smax - smin - count * spacing) / 2.0;
+    let p = |s: f64, t: f64, zz: f64| [o[0] + v[0] * s + u[0] * t, o[1] + v[1] * s + u[1] * t, zz];
+    let mut teeth = 0;
+    for k in 0..count as usize {
+        let (sa, sb) = (s0 + k as f64 * spacing, s0 + (k + 1) as f64 * spacing);
+        let mut iv = (f64::MIN, f64::MAX);
+        for s in [sa + 0.2, (sa + sb) / 2.0, sb - 0.2] {
+            match cross_section(outer, o, v, u, s) {
+                Some(c) => iv = (iv.0.max(c.0), iv.1.min(c.1)),
+                None => iv = (1.0, 0.0),
+            }
+        }
+        let (t0, t1) = (iv.0 + 0.6, iv.1 - 0.6);
+        if t1 - t0 < 4.0 {
+            continue;
+        }
+        let corners = [p(sa, t0, z), p(sb, t0, z), p(sb, t1, z), p(sa, t1, z)];
+        if holes.iter().any(|h| {
+            h.iter().any(|q| {
+                let d = sub(*q, o);
+                let (s, t) = (d[0] * v[0] + d[1] * v[1], d[0] * u[0] + d[1] * u[1]);
+                s > sa - 0.5 && s < sb + 0.5 && t > t0 - 0.5 && t < t1 + 0.5
+            })
+        }) {
+            continue;
+        }
+        let zt = z + height;
+        let up_s = [-v[0] * height, -v[1] * height, spacing]; // slope normal points up and back
+        face(
+            roof,
+            &[corners[0], corners[3], p(sb, t1, zt), p(sb, t0, zt)],
+            up_s,
+        );
+        face(
+            glass,
+            &[corners[1], corners[2], p(sb, t1, zt), p(sb, t0, zt)],
+            [v[0], v[1], 0.0],
+        );
+        face(
+            roof,
+            &[corners[0], corners[1], p(sb, t0, zt)],
+            [-u[0], -u[1], 0.0],
+        );
+        face(
+            roof,
+            &[corners[3], corners[2], p(sb, t1, zt)],
+            [u[0], u[1], 0.0],
+        );
+        teeth += 1;
+    }
+    teeth
+}
+
 /// A dome standing on a flat roof (used for mosques whose OSM data has no parts).
 pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
     let ring = circle(centre, r, 20);
@@ -610,6 +736,26 @@ mod tests {
     fn simplify_removes_collinear_points() {
         let r = vec![[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]];
         assert_eq!(simplify(&r).len(), 4);
+    }
+
+    #[test]
+    fn sawtooth_fits_a_shed() {
+        let (mut r, mut g) = (Mesh::default(), Mesh::default());
+        let teeth = sawtooth_on_top(&rect(40.0, 24.0), &[], 6.0, 6.0, 1.8, &mut r, &mut g);
+        assert_eq!(teeth, 3); // across the 24 m side: 3 teeth of 6 m
+        let rb = r.bounds().unwrap();
+        assert!((rb.1[2] - 7.8).abs() < 1e-3 && rb.0[2] >= 6.0 - 1e-3);
+        assert!(
+            rb.0[0] >= -1e-3
+                && rb.1[0] <= 40.0 + 1e-3
+                && rb.0[1] >= -1e-3
+                && rb.1[1] <= 24.0 + 1e-3
+        );
+        assert_eq!(g.tri_count(), 6);
+        assert_eq!(
+            sawtooth_on_top(&rect(8.0, 6.0), &[], 6.0, 6.0, 1.8, &mut r, &mut g),
+            0
+        );
     }
 
     #[test]

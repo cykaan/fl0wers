@@ -13,5 +13,6 @@
   "ground": "loading",
   "balconies": {"chance": 0},
   "roof": {"shape": "flat"},
+  "sawtooth": {"spacing": 6.0, "height": 1.8, "min_area": 300},
   "palette": ["#b8bcc0", "#9fa8b0", "#c9c4b8", "#8e9aa6", "#d0cdc4", "#7f8c99"]
 }

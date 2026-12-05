@@ -1,0 +1,15 @@
+{
+  "id": "toki_block",
+  "name": "Mass-housing tower block (TOKİ)",
+  "aliases": ["toki", "mass_housing", "toplu konut"],
+  "about": "A tall, compact apartment block on a regular grid: a window per bay on every storey, few small balconies, two-tone render in beige and ochre, a flat roof.",
+  "storey_height": 2.9,
+  "default_storeys": 12,
+  "bays": {"min": 2.8, "max": 3.3, "margin": 0.8},
+  "windows": {"shape": "rect", "width": 0.45, "min_width": 0.9, "max_width": 1.3, "sill": 0.9, "head": 2.2, "sills": false},
+  "ground": "entrance",
+  "balconies": {"chance": 0.25, "min_storeys": 3, "depth": 0.9},
+  "roof": {"shape": "flat"},
+  "palette": ["#e3cfa8", "#d9b98c", "#e8dcc4", "#cfa77f", "#ddd3c2"],
+  "regions": ["TR"]
+}

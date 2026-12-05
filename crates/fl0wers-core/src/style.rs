@@ -89,6 +89,9 @@ pub struct Style {
     pub roof_domes: Option<(f64, f64)>,
     /// Arched openings on courtyard walls (an arcade).
     pub courtyard_arcade: bool,
+    /// Sawtooth (north-light) roof on large flat roofs: tooth spacing, tooth height, and the
+    /// smallest footprint (m²) that gets one.
+    pub sawtooth: Option<(f64, f64, f64)>,
     /// Where the style belongs: ISO country codes, empty = anywhere.
     pub regions: Vec<String>,
     /// Storey height (floor to floor) when it differs from the build's default.
@@ -227,6 +230,13 @@ impl Style {
                 .get("default_storeys")
                 .and_then(|x| x.as_f64())
                 .map(|x| x.clamp(1.0, 60.0)),
+            sawtooth: v.get("sawtooth").map(|x| {
+                (
+                    num(x, "spacing", 6.0).clamp(3.0, 15.0),
+                    num(x, "height", 1.8).clamp(0.5, 4.0),
+                    num(x, "min_area", 1000.0).max(50.0),
+                )
+            }),
             courtyard_arcade: v.get("courtyard").and_then(|x| x.as_str()) == Some("arcade"),
             regions: v
                 .get("regions")
@@ -287,7 +297,9 @@ pub struct StyleSet {
     pub styles: BTreeMap<String, Style>,
 }
 
-const BUILTIN: [&str; 12] = [
+const BUILTIN: [&str; 14] = [
+    include_str!("../styles/gecekondu.json"),
+    include_str!("../styles/toki_block.json"),
     include_str!("../styles/industrial.json"),
     include_str!("../styles/commercial.json"),
     include_str!("../styles/office.json"),
@@ -358,6 +370,9 @@ pub struct Facts<'a> {
     /// The land-use area the building stands in: "industrial", "commercial", "retail",
     /// "residential", or "grounds" (a school, hospital or university site).
     pub zone: Option<&'a str>,
+    /// Buildings within 60 m and the median of their footprint areas (m²).
+    pub neighbours: usize,
+    pub neighbour_area: f64,
     /// The level lies in Turkey.
     pub turkey: bool,
     /// Landmarks of a historic quarter within 200 m (see [`is_landmark`]).
@@ -496,6 +511,46 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             _ => "tomb or bath house".to_string(),
         };
         return choice("kulliye", 0.8, why);
+    }
+    // 3a'. Turkey's own modern housing: a dense patch of very small houses (gecekondu), and
+    // tall compact apartment blocks (TOKİ mass housing)
+    let low2 = !f.levels_known || f.levels <= 2.0;
+    let homes_zone = matches!(f.zone, None | Some("residential"));
+    if f.turkey
+        && homes_zone
+        && !f.is_part
+        && matches!(b, "yes" | "house" | "detached" | "residential")
+        && f.area < 110.0
+        && low2
+        && f.neighbours >= 6
+        && f.neighbour_area < 130.0
+        && f.landmarks < HISTORIC_QUARTER
+        && set.styles.contains_key("gecekondu")
+    {
+        return choice(
+            "gecekondu",
+            0.65,
+            format!(
+                "small house among {} small neighbours (median {:.0} m²)",
+                f.neighbours, f.neighbour_area
+            ),
+        );
+    }
+    if f.turkey
+        && homes_zone
+        && !f.is_part
+        && matches!(b, "yes" | "apartments" | "residential")
+        && f.levels_known
+        && f.levels >= 8.0
+        && f.area <= 900.0
+        && !t.contains_key("shop")
+        && set.styles.contains_key("toki_block")
+    {
+        return choice(
+            "toki_block",
+            0.7,
+            format!("compact block of {:.0} storeys in Turkey", f.levels),
+        );
     }
     // 3a. building types that have their own style now
     let big_low = f.area >= 1500.0 && (!f.levels_known || f.levels <= 3.0);
@@ -676,6 +731,8 @@ mod tests {
                     levels: 3.0,
                     levels_known: false,
                     zone,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
                     turkey: true,
                     landmarks: 0,
                     area,
@@ -715,7 +772,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 12);
+        assert_eq!(s.styles.len(), 14);
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
         assert_eq!(s.get("mosque").rows.len(), 2);
@@ -734,6 +791,8 @@ mod tests {
                     levels,
                     levels_known: known,
                     zone: None,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
                     turkey: true,
                     landmarks: 0,
                     area: 150.0,

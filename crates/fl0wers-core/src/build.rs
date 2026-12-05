@@ -142,6 +142,8 @@ pub struct Stats {
     pub styles: BTreeMap<String, usize>,
     /// Small domes placed on flat roofs by a style (medreses, hans).
     pub roof_domes: usize,
+    /// Workshop halls given a sawtooth roof.
+    pub sawtooth_roofs: usize,
     /// Buildings drawn plain because the map said too little.
     pub styles_unsure: usize,
     /// Per building (OSM way id): the style, how sure, and why.
@@ -727,6 +729,38 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
     }
 
+    // Neighbourhood grain: how many buildings stand within 60 m and how big they are.
+    let cinfo: Vec<(P2, f64)> = cands
+        .iter()
+        .map(|c| (roof::centroid(&c.outer), mesh::signed_area(&c.outer).abs()))
+        .collect();
+    let mut ngrid: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+    for (i, (p, _)) in cinfo.iter().enumerate() {
+        if !cands[i].is_part {
+            ngrid
+                .entry(((p[0] / 60.0).floor() as i64, (p[1] / 60.0).floor() as i64))
+                .or_default()
+                .push(i);
+        }
+    }
+    let neighbours = |i: usize| -> (usize, f64) {
+        let p = cinfo[i].0;
+        let (gx, gy) = ((p[0] / 60.0).floor() as i64, (p[1] / 60.0).floor() as i64);
+        let mut a: Vec<f64> = Vec::new();
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &j in ngrid.get(&(gx + dx, gy + dy)).into_iter().flatten() {
+                    let q = cinfo[j].0;
+                    if j != i && (q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) < 3600.0 {
+                        a.push(cinfo[j].1);
+                    }
+                }
+            }
+        }
+        a.sort_by(|x, y| x.total_cmp(y));
+        (a.len(), a.get(a.len() / 2).copied().unwrap_or(0.0))
+    };
+
     // 3. Build each candidate.
     let mut bins = Bins::default();
     for (i, c) in cands.iter().enumerate() {
@@ -774,6 +808,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             .or_else(|| parse_num(t, "height").map(|h| storeys_of(h, lh)))
             .unwrap_or(opts.default_levels as f64);
         let known = levels.is_some() || parse_num(t, "height").is_some();
+        let (nb_n, nb_a) = neighbours(i);
         let choice = (opts.facades && gets_facade(t)).then(|| {
             let mut ch = style::detect(
                 &opts.styles,
@@ -787,6 +822,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                         .filter(|(_, r, _)| roof::contains(r, ctr))
                         .min_by(|a, b| a.2.total_cmp(&b.2))
                         .map(|z| z.0),
+                    neighbours: nb_n,
+                    neighbour_area: nb_a,
                     turkey,
                     landmarks: near,
                     area,
@@ -1047,6 +1084,23 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             }
             domes.lift(lift);
             bins.get(lead).append(&domes);
+        }
+        // sawtooth roofs on large workshop halls
+        if let (Some((sp, h, min_a)), RoofShape::Flat, false) =
+            (sty.and_then(|s| s.sawtooth), used, c.is_part)
+        {
+            if area >= min_a && !t.contains_key("roof:shape") {
+                let (mut r, mut g) = (Mesh::default(), Mesh::default());
+                let teeth =
+                    roof::sawtooth_on_top(&c.outer, &c.holes, wall_top, sp, h, &mut r, &mut g);
+                if teeth > 0 {
+                    r.lift(lift);
+                    g.lift(lift);
+                    bins.get(roof_m.clone()).append(&r);
+                    facades.glass.append(&g);
+                    st.sawtooth_roofs += 1;
+                }
+            }
         }
         *st.roofs.entry(used.name().into()).or_default() += 1;
         // facade relief seen in photos (bay windows, projecting entrance blocks)

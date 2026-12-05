@@ -1,0 +1,15 @@
+{
+  "id": "gecekondu",
+  "name": "Gecekondu / small self-built house",
+  "aliases": ["self_built", "shanty", "squatter_house"],
+  "about": "One or two low storeys of plastered or bare block, a few small windows, a door on the street side, a low hipped tile roof with a short overhang. No balconies.",
+  "storey_height": 2.7,
+  "default_storeys": 1,
+  "bays": {"min": 2.6, "max": 3.8, "margin": 0.7},
+  "windows": {"shape": "rect", "width": 0.4, "min_width": 0.7, "max_width": 1.1, "sill": 1.0, "head": 2.1, "sills": false},
+  "ground": "entrance",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "hipped", "eaves": 0.3},
+  "palette": ["#c9b8a6", "#e0d6c2", "#b7a593", "#d8e0d0", "#e8d8c8", "#c4ccd4", "#a89a8c"],
+  "regions": ["TR"]
+}

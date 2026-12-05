@@ -83,8 +83,16 @@ their own storey height and assumed storeys. New context: the land-use area a bu
 
 Measured on the five areas with the hold-out test (`tools/style-eval/README.md`): 12% → 87%
 correct overall; per area 82%, 90%, 45%, 98%, 38%. The gate (80% in every area) is met in three
-of five; offices in shopping streets (Kızılay, Levent) are the gap. Gecekondu, TOKİ blocks as a
-style of their own, sawtooth and mansard roofs are still to come.
+of five; offices in shopping streets (Kızılay, Levent) are the gap.
+
+Second step: gecekondu (a dense patch of very small houses: one or two low storeys, small
+windows, low tile roof), TOKİ tower block (8+ storeys, compact, two-tone render, few balconies)
+and sawtooth roofs on workshop halls. New context: the neighbourhood's grain (how many buildings
+stand within 60 m, and their median size). Scores unchanged (87%; phase 2 still 62%); every
+area still builds in under 0.1 s. Mansard roofs and offices in shopping streets are still open.
+
+![Gecekondu](docs/phase3_gecekondu.png)
+![TOKİ](docs/phase3_toki.png)
 
 ![OSTİM](docs/phase3_ostim.png)
 
