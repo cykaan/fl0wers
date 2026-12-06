@@ -715,6 +715,12 @@ fn report(st: &Stats) -> String {
             "\nTerrain: {b:.0} m above sea level at the centre, {:.1} m relief.",
             st.terrain_relief
         ));
+        if let Some(c) = st.ground_cleaned.filter(|c| c.masked > 0.0) {
+            s.push_str(&format!(
+                " Roofs/tree tops removed from the height data: ground lowered {:.1} m on average ({:.1} m max).",
+                c.mean_drop, c.max_drop
+            ));
+        }
     }
     s
 }

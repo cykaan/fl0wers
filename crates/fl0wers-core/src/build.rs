@@ -250,6 +250,9 @@ pub struct BuildOptions {
     pub heights: Option<std::sync::Arc<crate::evidence::Heights>>,
     /// Real ground heights. Without it the ground is flat at z = 0.
     pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
+    /// Satellite height grids measure roofs and tree tops: lower the ground under
+    /// buildings and woods to the surrounding terrain (on by default).
+    pub clean_ground: bool,
 }
 
 impl Default for BuildOptions {
@@ -278,6 +281,7 @@ impl Default for BuildOptions {
             interiors_near: None,
             style_all: None,
             terrain: None,
+            clean_ground: true,
         }
     }
 }
@@ -355,6 +359,8 @@ pub struct Stats {
     /// Ground height (m above sea level) at the scene centre, and the relief across the level.
     pub terrain_base: Option<f64>,
     pub terrain_relief: f64,
+    /// Ground cleaning under buildings and woods (share masked, mean and largest drop).
+    pub ground_cleaned: Option<crate::terrain::CleanStats>,
     /// Buildings standing on a slope: the downhill side gets a plinth (exposed basement wall).
     pub buildings_on_slope: usize,
     /// Sampled points beyond the height grid (held at the grid's edge height).
@@ -849,6 +855,53 @@ impl Bins {
 /// A street segment: ends and half width.
 type StreetSeg = (P2, P2, f64);
 
+/// Outlines whose ground the satellite heights get wrong: buildings above ground (with a
+/// 12 m buffer, a 30 m pixel smears a roof out) and woods (no buffer).
+fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
+    use crate::terrain::MaskRing;
+    let ring_of = |refs: &[i64]| -> Option<Vec<[f64; 2]>> {
+        if refs.len() < 4 || refs.first() != refs.last() {
+            return None;
+        }
+        refs[..refs.len() - 1]
+            .iter()
+            .map(|r| osm.nodes.get(r).map(|n| [n.lat, n.lon]))
+            .collect()
+    };
+    let buffer_for = |t: &Tags| -> Option<f64> {
+        let g = |k: &str| t.get(k).map(|s| s.as_str());
+        if t.contains_key("building") && g("building") != Some("no") && !underground(t) {
+            return Some(12.0);
+        }
+        if g("landuse") == Some("forest") || g("natural") == Some("wood") {
+            return Some(0.0);
+        }
+        None
+    };
+    let mut out = Vec::new();
+    for w in &osm.ways {
+        if let (Some(b), Some(ring)) = (buffer_for(&w.tags), ring_of(&w.refs)) {
+            out.push(MaskRing { ring, buffer_m: b });
+        }
+    }
+    let ways: std::collections::HashMap<i64, &crate::osm::Way> =
+        osm.ways.iter().map(|w| (w.id, w)).collect();
+    for r in &osm.relations {
+        if r.tags.get("type").map(|s| s.as_str()) != Some("multipolygon") {
+            continue;
+        }
+        let Some(b) = buffer_for(&r.tags) else { continue };
+        for m in &r.members {
+            if m.kind == "way" && m.role == "outer" {
+                if let Some(ring) = ways.get(&m.id).and_then(|w| ring_of(&w.refs)) {
+                    out.push(MaskRing { ring, buffer_m: b });
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Build a scene from parsed OSM data.
 pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut st = Stats::default();
@@ -866,8 +919,29 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     };
     let proj = Projection::new(st.centre[0], st.centre[1]);
 
+    // Satellite heights include roofs and tree crowns: clean them off first.
+    let terrain: Option<std::sync::Arc<crate::terrain::Terrain>> = match opts.terrain.as_ref() {
+        Some(t) if opts.clean_ground => {
+            let masks = ground_masks(osm);
+            if masks.is_empty() {
+                Some(t.clone())
+            } else {
+                let mut w = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+                for nd in osm.nodes.values() {
+                    w[0] = w[0].min(nd.lat);
+                    w[1] = w[1].min(nd.lon);
+                    w[2] = w[2].max(nd.lat);
+                    w[3] = w[3].max(nd.lon);
+                }
+                let mut c = (**t).clone();
+                st.ground_cleaned = Some(c.clean_surface(&masks, w));
+                Some(std::sync::Arc::new(c))
+            }
+        }
+        other => other.cloned(),
+    };
     // Ground height relative to the scene centre (0 everywhere without terrain data).
-    let base = opts.terrain.as_ref().and_then(|t| {
+    let base = terrain.as_ref().and_then(|t| {
         opts.origin
             .and_then(|o| o.1)
             .or_else(|| t.height(st.centre[0], st.centre[1]))
@@ -875,7 +949,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     st.terrain_base = base;
     let outside = std::cell::Cell::new(0usize);
     let gz = |x: f64, y: f64| -> f64 {
-        match (opts.terrain.as_ref(), base) {
+        match (terrain.as_ref(), base) {
             (Some(t), Some(b)) => {
                 let [la, lo] = proj.latlon(x, y);
                 match t.height_clamped(la, lo) {
@@ -2145,7 +2219,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
     }
     scene.attribution = "Map data (c) OpenStreetMap contributors, ODbL".to_string();
-    if let (Some(t), Some(_)) = (opts.terrain.as_ref(), base) {
+    if let (Some(t), Some(_)) = (terrain.as_ref(), base) {
         scene.attribution.push_str(&format!(
             "; elevation: {}",
             if t.source.is_empty() {

@@ -67,6 +67,8 @@ OPTIONS:
                              (see tools/heights/README.md)
       --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
                              <file>.source.txt next to it, if present, is the data credit
+      --keep-surface         keep the raw height data (by default the roofs and tree tops
+                             that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
   -h, --help                  show this help
   -V, --version               show version
@@ -362,6 +364,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     return Err("--radius must be between 30 and 1000 m".into());
                 }
             }
+            "--keep-surface" => opts.clean_ground = false,
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
                 it.next();
                 terrain_auto = true;
@@ -654,6 +657,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "terrain: ground at the centre {:.0} m above sea level, {:.1} m relief across the level, {} buildings on a slope",
                 b, st.terrain_relief, st.buildings_on_slope
             );
+            if let Some(c) = st.ground_cleaned {
+                if c.masked > 0.0 {
+                    println!(
+                        "terrain: roofs and tree tops removed from the height data - {:.0}% of the grid under buildings/woods, ground lowered {:.1} m on average, {:.1} m at most",
+                        c.masked * 100.0, c.mean_drop, c.max_drop
+                    );
+                }
+            }
             if st.terrain_points_outside > 0 {
                 println!("terrain: note - part of the level lies outside the height grid ({} sampled points held at the edge height); cut a larger grid", st.terrain_points_outside);
             }
