@@ -140,6 +140,12 @@ docs/trees_species_summer.png, docs/trees_autumn.png, docs/trees_winter.png.
 With real terrain, the climate cools 0.65 °C per 100 m: low coasts keep olives, cypresses and
 palms; mountain slopes turn to conifer forest, and near the tree line to spruce, fir and birch.
 
+`--canopy` (MCP `canopy`) adds the trees OpenStreetMap lacks, from Meta and WRI's 1 m
+canopy height map (CC BY 4.0): crowns are found from the distance to the canopy's edge (no AI
+model), off buildings, never on top of a map tree, and every tree gets its measured height.
+Only the rows needed are read from the 78 km source tiles (cached). Kızılay, 400 m radius:
+782 trees added to the 226 on the map, 36 map trees got their real height; about 10 s.
+
 ## Aged, abandoned, post-apocalyptic
 
 `--ruin aged|abandoned|apocalyptic` (agents: `"ruin"`; the Unreal menu: "Şehrin hâli") turns
