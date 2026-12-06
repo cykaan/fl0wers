@@ -188,6 +188,8 @@ impl Default for BuildOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
+    /// Other things drawn from the map, by kind (bridges, kiosks, benches, parks...).
+    pub features: BTreeMap<String, usize>,
     pub buildings: usize,
     pub building_parts: usize,
     pub outlines_hidden_by_parts: usize,
@@ -370,6 +372,11 @@ fn is_minaret(t: &Tags) -> bool {
     t.get("building").map(|v| v == "minaret").unwrap_or(false)
         || t.get("man_made").map(|v| v == "minaret").unwrap_or(false)
         || t.get("tower:type").map(|v| v == "minaret").unwrap_or(false)
+}
+
+/// Join way pieces (node-id lists) into closed rings (for other modules).
+pub fn assemble_rings_pub(pieces: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
+    assemble_rings(pieces)
 }
 
 /// Join way pieces (node-id lists) into closed rings.
@@ -1587,10 +1594,48 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
     }
 
-    // 4. Roads and trees.
+    // 4. Everything else on the map (bridges, rails, walls, kiosks, parks...), then roads
+    // (except those drawn as bridges or hidden in tunnels) and trees.
+    // Without a requested area, keep parks, woods and walls to the built-up part (land-use
+    // polygons can be kilometres wide).
+    let feat_clip = clip_sq.or_else(|| {
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for c in &cands {
+            b = [
+                b[0].min(c.bbox[0]),
+                b[1].min(c.bbox[1]),
+                b[2].max(c.bbox[2]),
+                b[3].max(c.bbox[3]),
+            ];
+        }
+        for w in osm.ways.iter().filter(|w| w.tags.contains_key("highway")) {
+            for p in w.refs.iter().filter_map(|r| osm.nodes.get(r)) {
+                let [x, y] = proj.xy(p.lat, p.lon);
+                b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+            }
+        }
+        (b[0] < b[2]).then_some([b[0] - 30.0, b[1] - 30.0, b[2] + 30.0, b[3] + 30.0])
+    });
+    // On real terrain the ground grid is coarse, so lay covers a little higher (roads: 0.25).
+    let fz = |x: f64, y: f64| gz(x, y) + if base.is_some() { 0.15 } else { 0.0 };
+    let feats = crate::features::build(osm, &proj, &fz, feat_clip, &is_bld);
+    for (k, n) in &feats.counts {
+        st.features.insert(k.to_string(), *n);
+    }
+    // Roads rise to bridge decks over this distance per metre of height.
+    let ramp = |x: f64, y: f64| -> f64 {
+        feats
+            .ramps
+            .iter()
+            .map(|(p, h)| {
+                let d = ((x - p[0]).powi(2) + (y - p[1]).powi(2)).sqrt();
+                (h - d * 0.09).max(0.0)
+            })
+            .fold(0.0, f64::max)
+    };
     let mut roads = Mesh::default();
     for w in &osm.ways {
-        if is_bld(&w.tags) || w.tags.contains_key("area") {
+        if is_bld(&w.tags) || w.tags.contains_key("area") || feats.skip_ways.contains(&w.id) {
             continue;
         }
         if let Some(width) = road_width(&w.tags) {
@@ -1612,7 +1657,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     g_roads.push((line.clone(), width));
                 }
                 let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
-                r.drape(gz);
+                r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
             }
         }
@@ -1635,6 +1680,16 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             canopies.append(&c);
             st.trees += 1;
         }
+    }
+
+    for p in &feats.trees {
+        let (mut t, mut c) = mesh::tree(p[0], p[1], opts.tree_height);
+        let z = gz(p[0], p[1]) as f32;
+        t.lift(z);
+        c.lift(z);
+        trunks.append(&t);
+        canopies.append(&c);
+        st.trees += 1;
     }
 
     // 5. Assemble the scene in a fixed order.
@@ -1670,6 +1725,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     );
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    for l in feats.layers {
+        push(l.name, mat(l.material, l.color, l.roughness), l.mesh);
+    }
     // one group of nodes per building: interior_<way>_walls / _furniture / _floors / _ceilings
     let insides_ways: Vec<i64> = insides.iter().map(|x| x.0).collect();
     for (way, meshes) in insides {

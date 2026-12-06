@@ -31,7 +31,12 @@ pub fn overpass_query(b: [f64; 4]) -> String {
         "[out:xml][timeout:90];(way[\"building\"]({bb});way[\"building:part\"]({bb});relation[\"building\"]({bb});\
          relation[\"type\"=\"multipolygon\"][\"building\"]({bb});way[\"highway\"]({bb});node[\"natural\"=\"tree\"]({bb});\
          nwr[\"historic\"]({bb});nwr[\"heritage\"]({bb});nwr[\"tourism\"~\"^(museum|attraction)$\"]({bb});\
-         nwr[\"amenity\"=\"place_of_worship\"]({bb}););(._;>;);out body;"
+         nwr[\"amenity\"]({bb});nwr[\"shop\"=\"kiosk\"]({bb});node[\"highway\"]({bb});way[\"railway\"]({bb});\
+         way[\"barrier\"]({bb});node[\"barrier\"=\"bollard\"]({bb});way[\"waterway\"]({bb});\
+         nwr[\"leisure\"]({bb});nwr[\"landuse\"]({bb});nwr[\"natural\"]({bb});nwr[\"water\"]({bb});\
+         nwr[\"man_made\"]({bb});nwr[\"power\"~\"^(pole|tower|transformer)$\"]({bb});nwr[\"advertising\"]({bb});\
+         node[\"emergency\"=\"fire_hydrant\"]({bb});nwr[\"place\"=\"square\"]({bb});nwr[\"public_transport\"]({bb});\
+         nwr[\"traffic_sign\"]({bb});way[\"area:highway\"]({bb});nwr[\"playground\"]({bb}););(._;>;);out body;"
     )
 }
 

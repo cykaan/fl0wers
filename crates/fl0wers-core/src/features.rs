@@ -1,0 +1,1444 @@
+//! Everything on the map that is not a building, road or single tree: bridges and footbridges
+//! (decks, railings, pillars, stairs, ramps), railways, walls and fences, kiosks, bus shelters,
+//! benches, street lamps, signals, fountains, monuments, poles and masts, and ground covers
+//! (parks, grass, water, squares, parking, pitches, woods) plus rivers and tree rows.
+//!
+//! Each kind lands in its own scene node (`street_furniture`, `bridges`, `ground_green`...),
+//! so an engine can swap them for its own assets.
+
+use crate::build::Projection;
+use crate::mesh::{self, Mesh};
+use crate::osm::{OsmData, Tags};
+use crate::roof::P2;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// One output node: name, material name, colour (sRGB), roughness, mesh.
+pub struct Layer {
+    pub name: &'static str,
+    pub material: &'static str,
+    pub color: [f32; 3],
+    pub roughness: f32,
+    pub mesh: Mesh,
+}
+
+#[derive(Default)]
+pub struct Features {
+    pub layers: Vec<Layer>,
+    /// What was drawn, by kind.
+    pub counts: BTreeMap<&'static str, usize>,
+    /// Road ways drawn here (bridges) or not at all (tunnels): the road pass skips them.
+    pub skip_ways: HashSet<i64>,
+    /// Road end points that meet a raised deck: (x, y, height above ground). Roads rise to them.
+    pub ramps: Vec<(P2, f64)>,
+    /// Extra trees (tree rows, woods): x, y.
+    pub trees: Vec<P2>,
+}
+
+const DECK: f64 = 0.8;
+
+fn num(t: &Tags, k: &str) -> Option<f64> {
+    t.get(k)?
+        .trim()
+        .trim_end_matches('m')
+        .trim()
+        .replace(',', ".")
+        .parse()
+        .ok()
+}
+
+fn is(t: &Tags, k: &str, v: &[&str]) -> bool {
+    t.get(k).is_some_and(|x| v.contains(&x.as_str()))
+}
+
+fn len(line: &[P2]) -> f64 {
+    line.windows(2)
+        .map(|s| ((s[1][0] - s[0][0]).powi(2) + (s[1][1] - s[0][1]).powi(2)).sqrt())
+        .sum()
+}
+
+/// Counter-clockwise rectangle centred on (cx, cy), sides sx (along yaw) and sy.
+fn rect(cx: f64, cy: f64, sx: f64, sy: f64, yaw: f64) -> Vec<P2> {
+    let (c, s) = (yaw.cos(), yaw.sin());
+    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .iter()
+        .map(|(a, b)| {
+            let (dx, dy) = (a * sx / 2.0, b * sy / 2.0);
+            [cx + dx * c - dy * s, cy + dx * s + dy * c]
+        })
+        .collect()
+}
+
+fn ngon(cx: f64, cy: f64, r: f64, n: usize) -> Vec<P2> {
+    (0..n)
+        .map(|i| {
+            let a = i as f64 / n as f64 * std::f64::consts::TAU;
+            [cx + r * a.cos(), cy + r * a.sin()]
+        })
+        .collect()
+}
+
+fn solid(m: &mut Mesh, ring: &[P2], z0: f64, z1: f64) {
+    if let Some(x) = mesh::extrude(ring, z0, z1) {
+        m.append(&x);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cube(m: &mut Mesh, cx: f64, cy: f64, z0: f64, sx: f64, sy: f64, h: f64, yaw: f64) {
+    solid(m, &rect(cx, cy, sx, sy, yaw), z0, z0 + h);
+}
+
+/// Shift a polyline sideways by `d` (left positive), mitred at the corners.
+fn offset(line: &[P2], d: f64) -> Vec<P2> {
+    let n = line.len();
+    (0..n)
+        .map(|i| {
+            let a = line[i.saturating_sub(1)];
+            let b = line[(i + 1).min(n - 1)];
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = (dx * dx + dy * dy).sqrt().max(1e-9);
+            [line[i][0] - dy / l * d, line[i][1] + dx / l * d]
+        })
+        .collect()
+}
+
+/// A band of width `w` along a polyline, solid between a bottom and a top height per vertex.
+fn strip(line: &[P2], w: f64, zb: &dyn Fn(usize) -> f64, zt: &dyn Fn(usize) -> f64) -> Mesh {
+    let mut m = Mesh::default();
+    if line.len() < 2 {
+        return m;
+    }
+    let l = offset(line, w / 2.0);
+    let r = offset(line, -w / 2.0);
+    let f = |p: P2, z: f64| [p[0] as f32, p[1] as f32, z as f32];
+    for i in 0..line.len() - 1 {
+        let j = i + 1;
+        m.quad(
+            f(l[i], zt(i)),
+            f(r[i], zt(i)),
+            f(r[j], zt(j)),
+            f(l[j], zt(j)),
+        );
+        m.quad(
+            f(r[i], zb(i)),
+            f(l[i], zb(i)),
+            f(l[j], zb(j)),
+            f(r[j], zb(j)),
+        );
+        m.quad(
+            f(l[j], zb(j)),
+            f(l[i], zb(i)),
+            f(l[i], zt(i)),
+            f(l[j], zt(j)),
+        );
+        m.quad(
+            f(r[i], zb(i)),
+            f(r[j], zb(j)),
+            f(r[j], zt(j)),
+            f(r[i], zt(i)),
+        );
+    }
+    let e = line.len() - 1;
+    m.quad(
+        f(l[0], zb(0)),
+        f(r[0], zb(0)),
+        f(r[0], zt(0)),
+        f(l[0], zt(0)),
+    );
+    m.quad(
+        f(r[e], zb(e)),
+        f(l[e], zb(e)),
+        f(l[e], zt(e)),
+        f(r[e], zt(e)),
+    );
+    m
+}
+
+/// A wall, fence or hedge standing on the ground along a line.
+fn wall(line: &[P2], thick: f64, h: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
+    let d = mesh::densify(line, 4.0);
+    let g: Vec<f64> = d.iter().map(|p| gz(p[0], p[1])).collect();
+    strip(&d, thick, &|i| g[i] - 0.2, &|i| g[i] + h)
+}
+
+/// Steps going down along `line` (first point at the top, `top` metres above ground there).
+fn stairs(line: &[P2], w: f64, top: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
+    let mut m = Mesh::default();
+    let total = len(line);
+    if total < 0.5 || top <= 0.0 {
+        return m;
+    }
+    let rise = 0.18;
+    let n = (top / rise).ceil() as usize;
+    let tread = (total / n as f64).clamp(0.22, 0.4);
+    let mut s = 0.0;
+    let mut k = 0;
+    let g0 = gz(line[0][0], line[0][1]);
+    while k < n {
+        let (p, dir) = point_at(line, s + tread / 2.0);
+        let ztop = g0 + top - (k as f64) * rise;
+        let gb = gz(p[0], p[1]);
+        if ztop <= gb + 0.05 {
+            break;
+        }
+        cube(&mut m, p[0], p[1], gb - 0.1, tread, w, ztop - gb + 0.1, dir);
+        s += tread;
+        k += 1;
+    }
+    m
+}
+
+/// Point and heading (radians) at distance `s` along a polyline (clamped, extended past the end).
+fn point_at(line: &[P2], s: f64) -> (P2, f64) {
+    let mut left = s;
+    for w in line.windows(2) {
+        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+        let l = (dx * dx + dy * dy).sqrt();
+        if l < 1e-9 {
+            continue;
+        }
+        if left <= l {
+            return (
+                [w[0][0] + dx * left / l, w[0][1] + dy * left / l],
+                dy.atan2(dx),
+            );
+        }
+        left -= l;
+    }
+    let n = line.len();
+    let (a, b) = (line[n - 2], line[n - 1]);
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l = (dx * dx + dy * dy).sqrt().max(1e-9);
+    ([b[0] + dx / l * left, b[1] + dy / l * left], dy.atan2(dx))
+}
+
+/// Clip a polygon to an axis-aligned square (Sutherland-Hodgman).
+fn clip_poly(ring: &[P2], q: [f64; 4]) -> Vec<P2> {
+    let mut out = ring.to_vec();
+    for (axis, lim, keep_above) in [
+        (0, q[0], true),
+        (0, q[2], false),
+        (1, q[1], true),
+        (1, q[3], false),
+    ] {
+        let inp = std::mem::take(&mut out);
+        let n = inp.len();
+        if n == 0 {
+            break;
+        }
+        let inside = |p: &P2| {
+            if keep_above {
+                p[axis] >= lim
+            } else {
+                p[axis] <= lim
+            }
+        };
+        for i in 0..n {
+            let (a, b) = (inp[i], inp[(i + 1) % n]);
+            let (ia, ib) = (inside(&a), inside(&b));
+            if ia {
+                out.push(a);
+            }
+            if ia != ib {
+                let t = (lim - a[axis]) / (b[axis] - a[axis]);
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+    }
+    out
+}
+
+/// A flat cover (park, water, square) lying on the ground, triangulated and draped.
+fn cover(ring: &[P2], lift: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
+    let mut m = Mesh::default();
+    let mut r = ring.to_vec();
+    if mesh::signed_area(&r) < 0.0 {
+        r.reverse();
+    }
+    if r.len() < 3 || mesh::signed_area(&r) < 2.0 {
+        return m;
+    }
+    // Add points inside on a grid so big areas follow sloping ground.
+    let flat: Vec<f64> = r.iter().flat_map(|p| [p[0], p[1]]).collect();
+    let Ok(tris) = earcutr::earcut(&flat, &[], 2) else {
+        return m;
+    };
+    for t in tris.chunks(3) {
+        let p: Vec<[f32; 3]> = t
+            .iter()
+            .map(|&i| {
+                let q = r[i];
+                [q[0] as f32, q[1] as f32, (gz(q[0], q[1]) + lift) as f32]
+            })
+            .collect();
+        subdivide(&mut m, p[0], p[1], p[2], 0, lift, gz);
+    }
+    m
+}
+
+fn subdivide(
+    m: &mut Mesh,
+    a: [f32; 3],
+    b: [f32; 3],
+    c: [f32; 3],
+    depth: u32,
+    lift: f64,
+    gz: &dyn Fn(f64, f64) -> f64,
+) {
+    let d2 = |p: [f32; 3], q: [f32; 3]| (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+    let longest = d2(a, b).max(d2(b, c)).max(d2(c, a));
+    if depth >= 7 || longest < 12.0 * 12.0 {
+        m.tri(a, b, c);
+        return;
+    }
+    let mid = |p: [f32; 3], q: [f32; 3]| {
+        let x = (p[0] + q[0]) / 2.0;
+        let y = (p[1] + q[1]) / 2.0;
+        [x, y, (gz(x as f64, y as f64) + lift) as f32]
+    };
+    let (ab, bc, ca) = (mid(a, b), mid(b, c), mid(c, a));
+    for (p, q, r) in [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)] {
+        subdivide(m, p, q, r, depth + 1, lift, gz);
+    }
+}
+
+fn inside(ring: &[P2], p: P2) -> bool {
+    let mut c = false;
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            c = !c;
+        }
+    }
+    c
+}
+
+/// A ground cover: outline, node, material, colour, lift above ground.
+type Cover = (Vec<P2>, &'static str, &'static str, [f32; 3], f64);
+
+struct Bins {
+    m: HashMap<&'static str, (&'static str, [f32; 3], f32, Mesh)>,
+    order: Vec<&'static str>,
+}
+
+impl Bins {
+    fn get(
+        &mut self,
+        name: &'static str,
+        mat: &'static str,
+        color: [f32; 3],
+        rough: f32,
+    ) -> &mut Mesh {
+        if !self.m.contains_key(name) {
+            self.order.push(name);
+        }
+        &mut self
+            .m
+            .entry(name)
+            .or_insert((mat, color, rough, Mesh::default()))
+            .3
+    }
+}
+
+// Colours (sRGB)
+const C_CONCRETE: [f32; 3] = [0.66, 0.65, 0.62];
+const C_METAL: [f32; 3] = [0.35, 0.37, 0.4];
+const C_KIOSK: [f32; 3] = [0.83, 0.33, 0.22];
+const C_GLASS: [f32; 3] = [0.55, 0.68, 0.75];
+const C_WOOD: [f32; 3] = [0.55, 0.38, 0.24];
+const C_STONE: [f32; 3] = [0.72, 0.68, 0.6];
+const C_BRONZE: [f32; 3] = [0.42, 0.33, 0.22];
+const C_HEDGE: [f32; 3] = [0.24, 0.42, 0.2];
+const C_GRASS: [f32; 3] = [0.45, 0.6, 0.32];
+const C_WOOD_GROUND: [f32; 3] = [0.3, 0.45, 0.25];
+const C_WATER: [f32; 3] = [0.3, 0.5, 0.68];
+const C_PAVING: [f32; 3] = [0.78, 0.75, 0.7];
+const C_PARKING: [f32; 3] = [0.42, 0.42, 0.43];
+const C_SAND: [f32; 3] = [0.86, 0.78, 0.6];
+const C_RAIL: [f32; 3] = [0.3, 0.29, 0.28];
+const C_BALLAST: [f32; 3] = [0.5, 0.47, 0.44];
+const C_RED: [f32; 3] = [0.75, 0.15, 0.12];
+const C_YELLOW: [f32; 3] = [0.9, 0.75, 0.2];
+
+/// Width of a road for decks and ramps (the same rule the road pass uses).
+fn width_of(t: &Tags) -> f64 {
+    if let Some(w) = num(t, "width").filter(|w| *w > 0.0) {
+        return w;
+    }
+    if t.contains_key("railway") {
+        return 4.5;
+    }
+    match t.get("highway").map(|s| s.as_str()).unwrap_or("") {
+        "motorway" | "trunk" => 14.0,
+        "primary" => 11.0,
+        "secondary" => 9.0,
+        "tertiary" => 7.5,
+        "residential" | "unclassified" | "living_street" => 6.0,
+        "service" => 4.0,
+        "pedestrian" => 5.0,
+        "footway" | "path" | "cycleway" | "steps" | "bridleway" => 2.5,
+        _ => 5.0,
+    }
+}
+
+fn is_foot(t: &Tags) -> bool {
+    is(
+        t,
+        "highway",
+        &[
+            "footway",
+            "path",
+            "cycleway",
+            "steps",
+            "pedestrian",
+            "bridleway",
+        ],
+    )
+}
+
+fn is_tunnel(t: &Tags) -> bool {
+    is(t, "tunnel", &["yes", "culvert", "flooded"])
+        || is(t, "location", &["underground"])
+        || is(t, "indoor", &["yes", "corridor"])
+            && t.get("level").is_some_and(|l| l.starts_with('-'))
+        || is(t, "railway", &["subway"]) && !t.contains_key("bridge")
+}
+
+fn is_bridge(t: &Tags) -> bool {
+    t.get("bridge").is_some_and(|v| v != "no")
+        || is(t, "man_made", &["bridge"]) && !t.contains_key("area")
+}
+
+pub fn build(
+    osm: &OsmData,
+    proj: &Projection,
+    gz: &dyn Fn(f64, f64) -> f64,
+    clip: Option<[f64; 4]>,
+    is_building: &dyn Fn(&Tags) -> bool,
+) -> Features {
+    let mut f = Features::default();
+    let mut bins = Bins {
+        m: HashMap::new(),
+        order: Vec::new(),
+    };
+    let xy = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
+    let line_of = |refs: &[i64]| -> Option<Vec<P2>> { refs.iter().map(xy).collect() };
+    let in_clip =
+        |p: P2| clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3]);
+    let cut = |l: Vec<P2>| -> Vec<Vec<P2>> {
+        match clip {
+            Some(q) => crate::build::clip_line(&l, q),
+            None => vec![l],
+        }
+    };
+
+    // Which ways touch each node (for bridge ends, steps, signal offsets).
+    let mut at_node: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (i, w) in osm.ways.iter().enumerate() {
+        if w.tags.contains_key("highway") || w.tags.contains_key("railway") {
+            for r in &w.refs {
+                at_node.entry(*r).or_default().push(i);
+            }
+        }
+    }
+
+    // ---- bridges, tunnels, railways ------------------------------------------------------
+    // node -> (deck height above ground, footbridge?, the bridge way)
+    let mut deck_end: HashMap<i64, (f64, bool, usize)> = HashMap::new();
+    let mut steps_drawn: HashSet<i64> = HashSet::new();
+    for (wi, w) in osm.ways.iter().enumerate() {
+        let t = &w.tags;
+        let road = t.contains_key("highway") && !t.contains_key("area");
+        let rail = is(
+            t,
+            "railway",
+            &[
+                "rail",
+                "tram",
+                "light_rail",
+                "narrow_gauge",
+                "monorail",
+                "subway",
+                "funicular",
+            ],
+        );
+        if !road && !rail {
+            continue;
+        }
+        if is_tunnel(t) {
+            f.skip_ways.insert(w.id);
+            *f.counts.entry("tunnels (hidden)").or_default() += 1;
+            continue;
+        }
+        if !is_bridge(t) {
+            continue;
+        }
+        let Some(line) = line_of(&w.refs) else {
+            continue;
+        };
+        if line.len() < 2 || !line.iter().any(|p| in_clip(*p)) {
+            continue;
+        }
+        f.skip_ways.insert(w.id);
+        let foot = is_foot(t);
+        let layer = num(t, "layer").unwrap_or(1.0).max(1.0);
+        let h = if foot {
+            5.0 + (layer - 1.0) * 5.5
+        } else {
+            6.5 * layer
+        };
+        let width = width_of(t) + if foot { 0.6 } else { 1.0 };
+        for piece in cut(line.clone()) {
+            let d = mesh::densify(&piece, 4.0);
+            let total = len(&d).max(1e-6);
+            let (ga, gb) = (
+                gz(d[0][0], d[0][1]),
+                gz(d[d.len() - 1][0], d[d.len() - 1][1]),
+            );
+            let mut acc = vec![0.0];
+            for s in d.windows(2) {
+                acc.push(
+                    acc.last().unwrap()
+                        + ((s[1][0] - s[0][0]).powi(2) + (s[1][1] - s[0][1]).powi(2)).sqrt(),
+                );
+            }
+            let zd: Vec<f64> = acc.iter().map(|s| ga + (gb - ga) * s / total + h).collect();
+            let deck = strip(&d, width, &|i| zd[i] - DECK, &|i| zd[i]);
+            bins.get("bridges", "bridge_concrete", C_CONCRETE, 0.85)
+                .append(&deck);
+            // surface on top: asphalt or paving
+            let top = strip(&d, width - 0.6, &|i| zd[i], &|i| zd[i] + 0.04);
+            if foot {
+                bins.get("bridge_walkways", "paving", C_PAVING, 0.9)
+                    .append(&top);
+            } else if rail {
+                bins.get("bridge_walkways", "paving", C_PAVING, 0.9)
+                    .append(&top);
+                for side in [-0.72, 0.72] {
+                    let r = offset(&d, side);
+                    let m = strip(&r, 0.08, &|i| zd[i] + 0.04, &|i| zd[i] + 0.2);
+                    bins.get("railways", "rail_steel", C_RAIL, 0.4).append(&m);
+                }
+            } else {
+                bins.get("bridge_roads", "asphalt_bridge", [0.24, 0.24, 0.25], 0.95)
+                    .append(&top);
+            }
+            // railings
+            for side in [width / 2.0 - 0.08, -width / 2.0 + 0.08] {
+                let r = offset(&d, side);
+                let m = strip(&r, 0.1, &|i| zd[i], &|i| zd[i] + 1.1);
+                bins.get("bridge_railings", "railing_metal", C_METAL, 0.5)
+                    .append(&m);
+            }
+            // pillars
+            let gap = if foot { 12.0 } else { 18.0 };
+            let n = (total / gap).floor() as usize;
+            for k in 1..n.max(1) {
+                let s = total * k as f64 / n.max(1) as f64;
+                if n <= 1 {
+                    break;
+                }
+                let (p, dir) = point_at(&d, s);
+                let g = gz(p[0], p[1]);
+                let z = ga + (gb - ga) * s / total + h - DECK;
+                if z - g > 1.0 {
+                    let (sx, sy) = if foot { (0.5, 0.5) } else { (1.2, width * 0.6) };
+                    cube(
+                        bins.get("bridges", "bridge_concrete", C_CONCRETE, 0.85),
+                        p[0],
+                        p[1],
+                        g - 0.3,
+                        sx,
+                        sy,
+                        z - g + 0.3,
+                        dir,
+                    );
+                }
+            }
+        }
+        for (node, p) in [
+            (w.refs[0], line[0]),
+            (*w.refs.last().unwrap(), line[line.len() - 1]),
+        ] {
+            if in_clip(p) {
+                deck_end.insert(node, (h, foot, wi));
+            }
+        }
+        *f.counts
+            .entry(if foot {
+                "footbridges"
+            } else if rail {
+                "rail bridges"
+            } else {
+                "road bridges"
+            })
+            .or_default() += 1;
+    }
+
+    // What meets each deck end: steps go down as stairs, roads and paths rise as ramps,
+    // and a footbridge end with nothing attached gets its own stair.
+    // What meets each deck end: steps attached go down as stairs; a footbridge end with no
+    // steps gets a straight stair continuing outward; roads rise to a road bridge as ramps.
+    let mut ends: Vec<(&i64, &(f64, bool, usize))> = deck_end.iter().collect();
+    ends.sort_by_key(|e| *e.0);
+    for (node, &(h, foot, bw)) in ends {
+        let Some(p) = xy(node) else { continue };
+        let mut has_steps = false;
+        let mut met = false;
+        for &wi in at_node.get(node).map(|v| v.as_slice()).unwrap_or(&[]) {
+            let w = &osm.ways[wi];
+            if f.skip_ways.contains(&w.id) {
+                continue;
+            }
+            met = true;
+            if is(&w.tags, "highway", &["steps"]) {
+                let Some(mut l) = line_of(&w.refs) else {
+                    continue;
+                };
+                if w.refs.last() == Some(node) {
+                    l.reverse();
+                }
+                let m = stairs(&l, width_of(&w.tags).max(1.6), h, gz);
+                bins.get("stairs", "stairs_concrete", C_CONCRETE, 0.85)
+                    .append(&m);
+                steps_drawn.insert(w.id);
+                has_steps = true;
+                *f.counts.entry("bridge stairs").or_default() += 1;
+            }
+        }
+        if foot && !has_steps {
+            let w = &osm.ways[bw];
+            if let Some(l) = line_of(&w.refs) {
+                let (a, b) = if w.refs[0] == *node {
+                    (l[1], l[0])
+                } else {
+                    (l[l.len() - 2], l[l.len() - 1])
+                };
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let k = (dx * dx + dy * dy).sqrt().max(1e-9);
+                let run = h / 0.6;
+                let sl = vec![p, [p[0] + dx / k * run, p[1] + dy / k * run]];
+                let m = stairs(&sl, width_of(&w.tags).max(1.6), h, gz);
+                bins.get("stairs", "stairs_concrete", C_CONCRETE, 0.85)
+                    .append(&m);
+                *f.counts.entry("bridge stairs").or_default() += 1;
+            }
+        } else if !foot && met {
+            f.ramps.push((p, h));
+        }
+    }
+    f.skip_ways.extend(steps_drawn.iter().copied());
+
+    // Railways on the ground: ballast bed and two rails (trams: rails only).
+    for w in &osm.ways {
+        let t = &w.tags;
+        if !is(
+            t,
+            "railway",
+            &[
+                "rail",
+                "tram",
+                "light_rail",
+                "narrow_gauge",
+                "monorail",
+                "funicular",
+            ],
+        ) || f.skip_ways.contains(&w.id)
+        {
+            continue;
+        }
+        let Some(line) = line_of(&w.refs) else {
+            continue;
+        };
+        for piece in cut(line) {
+            let d = mesh::densify(&piece, 3.0);
+            let g: Vec<f64> = d.iter().map(|p| gz(p[0], p[1])).collect();
+            let tram = is(t, "railway", &["tram"]);
+            if !tram {
+                let m = strip(&d, 3.2, &|i| g[i] - 0.1, &|i| g[i] + 0.12);
+                bins.get("railway_beds", "ballast", C_BALLAST, 1.0)
+                    .append(&m);
+            }
+            let base = if tram { 0.04 } else { 0.12 };
+            for side in [-0.72, 0.72] {
+                let r = offset(&d, side);
+                let m = strip(&r, 0.08, &|i| g[i] + base, &|i| g[i] + base + 0.15);
+                bins.get("railways", "rail_steel", C_RAIL, 0.4).append(&m);
+            }
+            *f.counts
+                .entry(if tram { "tram lines" } else { "railways" })
+                .or_default() += 1;
+        }
+    }
+
+    // ---- barriers and waterways (lines) ---------------------------------------------------
+    for w in &osm.ways {
+        let t = &w.tags;
+        if is_building(t) {
+            continue;
+        }
+        let Some(line) = line_of(&w.refs) else {
+            continue;
+        };
+        if let Some(kind) = t.get("barrier") {
+            let (bin, matn, col, th, hh, label): (&str, &str, [f32; 3], f64, f64, &str) = match kind
+                .as_str()
+            {
+                "wall" | "retaining_wall" => ("walls", "stone_wall", C_STONE, 0.3, 2.0, "walls"),
+                "city_wall" => ("walls", "stone_wall", C_STONE, 1.5, 6.0, "walls"),
+                "fence" | "handrail" => ("fences", "fence_metal", C_METAL, 0.06, 1.6, "fences"),
+                "guard_rail" => ("fences", "fence_metal", C_METAL, 0.12, 0.8, "fences"),
+                "hedge" => ("hedges", "hedge", C_HEDGE, 0.8, 1.3, "hedges"),
+                "jersey_barrier" => ("walls", "stone_wall", C_CONCRETE, 0.5, 0.8, "walls"),
+                _ => continue,
+            };
+            let h = num(t, "height")
+                .filter(|h| *h > 0.2 && *h < 20.0)
+                .unwrap_or(hh);
+            for piece in cut(line.clone()) {
+                let m = wall(&piece, th, h, gz);
+                let bin: &'static str = match bin {
+                    "walls" => "walls",
+                    "fences" => "fences",
+                    _ => "hedges",
+                };
+                let matn: &'static str = match matn {
+                    "stone_wall" => "stone_wall",
+                    "fence_metal" => "fence_metal",
+                    _ => "hedge",
+                };
+                bins.get(bin, matn, col, 0.9).append(&m);
+            }
+            *f.counts
+                .entry(match label {
+                    "walls" => "walls",
+                    "fences" => "fences",
+                    _ => "hedges",
+                })
+                .or_default() += 1;
+            continue;
+        }
+        if let Some(kind) = t.get("waterway") {
+            if is_tunnel(t) {
+                continue;
+            }
+            let wd = num(t, "width").unwrap_or(match kind.as_str() {
+                "river" => 12.0,
+                "canal" => 6.0,
+                "stream" => 2.0,
+                "ditch" | "drain" => 1.0,
+                _ => continue,
+            });
+            for piece in cut(line.clone()) {
+                let mut m = mesh::ribbon(&mesh::densify(&piece, 3.0), wd, 0.06);
+                m.drape(gz);
+                bins.get("ground_water", "water", C_WATER, 0.1).append(&m);
+            }
+            *f.counts.entry("waterways").or_default() += 1;
+            continue;
+        }
+        if is(t, "natural", &["tree_row"]) {
+            for piece in cut(line.clone()) {
+                let total = len(&piece);
+                let n = (total / 7.0).floor() as usize;
+                for k in 0..=n {
+                    f.trees.push(point_at(&piece, k as f64 * 7.0).0);
+                }
+            }
+            *f.counts.entry("tree rows").or_default() += 1;
+        }
+    }
+
+    // ---- ground covers (closed ways and multipolygons) ------------------------------------
+    let cover_kind =
+        |t: &Tags| -> Option<(&'static str, &'static str, [f32; 3], f64, &'static str)> {
+            if is_building(t) {
+                return None;
+            }
+            if is(t, "amenity", &["parking"])
+                && !is(t, "parking", &["underground", "multi-storey", "rooftop"])
+            {
+                return Some((
+                    "ground_parking",
+                    "parking_asphalt",
+                    C_PARKING,
+                    0.03,
+                    "parking areas",
+                ));
+            }
+            if is(t, "natural", &["water"])
+                || t.contains_key("water")
+                || is(t, "landuse", &["reservoir", "basin"])
+                || is(t, "leisure", &["swimming_pool"])
+                || is(t, "amenity", &["fountain"])
+            {
+                return Some(("ground_water", "water", C_WATER, 0.05, "water areas"));
+            }
+            if is(t, "landuse", &["forest"]) || is(t, "natural", &["wood"]) {
+                return Some(("ground_woods", "woodland", C_WOOD_GROUND, 0.02, "woods"));
+            }
+            if is(t, "leisure", &["park", "garden", "dog_park"])
+                || is(
+                    t,
+                    "landuse",
+                    &[
+                        "grass",
+                        "meadow",
+                        "village_green",
+                        "recreation_ground",
+                        "flowerbed",
+                        "allotments",
+                        "orchard",
+                        "vineyard",
+                    ],
+                )
+                || is(t, "natural", &["grassland", "scrub", "heath"])
+                || is(t, "landuse", &["cemetery"])
+                || is(t, "amenity", &["grave_yard"])
+            {
+                return Some(("ground_green", "grass", C_GRASS, 0.02, "parks and grass"));
+            }
+            if is(
+                t,
+                "leisure",
+                &["pitch", "track", "playground", "sports_centre", "stadium"],
+            ) && !t.contains_key("building")
+            {
+                return Some((
+                    "ground_sport",
+                    "sport_surface",
+                    [0.36, 0.56, 0.36],
+                    0.035,
+                    "pitches and playgrounds",
+                ));
+            }
+            if is(t, "place", &["square"])
+                || (is(t, "highway", &["pedestrian", "footway"]) && is(t, "area", &["yes"]))
+                || is(t, "amenity", &["marketplace"])
+                || t.contains_key("area:highway")
+            {
+                return Some(("ground_paving", "paving", C_PAVING, 0.04, "squares"));
+            }
+            if is(t, "natural", &["beach", "sand"]) {
+                return Some(("ground_sand", "sand", C_SAND, 0.02, "sand"));
+            }
+            None
+        };
+    let mut covers: Vec<Cover> = Vec::new();
+    for w in &osm.ways {
+        if w.refs.len() < 4 || w.refs.first() != w.refs.last() {
+            continue;
+        }
+        let Some((bin, mat, col, lift, label)) = cover_kind(&w.tags) else {
+            continue;
+        };
+        let Some(mut ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        if let Some(q) = clip {
+            ring = clip_poly(&ring, q);
+        }
+        if ring.len() >= 3 {
+            covers.push((ring, bin, mat, col, lift));
+            *f.counts.entry(label).or_default() += 1;
+        }
+    }
+    for r in &osm.relations {
+        if !is(&r.tags, "type", &["multipolygon"]) {
+            continue;
+        }
+        let Some((bin, mat, col, lift, label)) = cover_kind(&r.tags) else {
+            continue;
+        };
+        let pieces: Vec<Vec<i64>> = r
+            .members
+            .iter()
+            .filter(|m| m.kind == "way" && m.role != "inner")
+            .filter_map(|m| {
+                osm.ways
+                    .iter()
+                    .find(|w| w.id == m.id)
+                    .map(|w| w.refs.clone())
+            })
+            .collect();
+        let mut any = false;
+        for ring_ids in crate::build::assemble_rings_pub(pieces) {
+            let Some(mut ring) = line_of(&ring_ids[..ring_ids.len().saturating_sub(1)]) else {
+                continue;
+            };
+            if let Some(q) = clip {
+                ring = clip_poly(&ring, q);
+            }
+            if ring.len() >= 3 {
+                covers.push((ring, bin, mat, col, lift));
+                any = true;
+            }
+        }
+        if any {
+            *f.counts.entry(label).or_default() += 1;
+        }
+    }
+    for (ring, bin, mat, col, lift) in &covers {
+        let m = cover(ring, *lift, gz);
+        bins.get(bin, mat, *col, 0.9).append(&m);
+        if *bin == "ground_woods" {
+            // scatter trees on a jittered grid
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in ring {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            let step = 9.0;
+            let mut k = 0u64;
+            let mut y = lo[1] + step / 2.0;
+            while y < hi[1] && k < 600 {
+                let mut x = lo[0] + step / 2.0;
+                while x < hi[0] && k < 600 {
+                    let j = ((x * 12.9898 + y * 78.233).sin() * 43758.5453).fract();
+                    let p = [
+                        x + (j - 0.5) * step * 0.6,
+                        y + ((j * 7.0).fract() - 0.5) * step * 0.6,
+                    ];
+                    if inside(ring, p) {
+                        f.trees.push(p);
+                        k += 1;
+                    }
+                    x += step;
+                }
+                y += step;
+            }
+        }
+    }
+
+    // ---- point features ------------------------------------------------------------------
+    // Points from nodes, and small areas by their middle.
+    let mut points: Vec<(P2, &Tags, Option<f64>)> = Vec::new(); // (where, tags, footprint size)
+    for n in osm.nodes.values() {
+        if n.tags.is_empty() {
+            continue;
+        }
+        points.push((proj.xy(n.lat, n.lon), &n.tags, None));
+    }
+    for w in &osm.ways {
+        if w.refs.len() < 4 || w.refs.first() != w.refs.last() || is_building(&w.tags) {
+            continue;
+        }
+        let t = &w.tags;
+        let interesting = is(t, "shop", &["kiosk"])
+            || is(t, "historic", &["memorial", "monument"])
+            || is(t, "tourism", &["artwork"])
+            || is(t, "amenity", &["fountain", "shelter"]);
+        if !interesting {
+            continue;
+        }
+        if let Some(r) = line_of(&w.refs[..w.refs.len() - 1]) {
+            let c = [
+                r.iter().map(|p| p[0]).sum::<f64>() / r.len() as f64,
+                r.iter().map(|p| p[1]).sum::<f64>() / r.len() as f64,
+            ];
+            let size = (mesh::signed_area(&r).abs()).sqrt();
+            points.push((c, t, Some(size)));
+        }
+    }
+
+    for (p, t, size) in points {
+        if !in_clip(p) {
+            continue;
+        }
+        let g = gz(p[0], p[1]);
+        let yaw = num(t, "direction")
+            .map(|d| (90.0 - d).to_radians())
+            .unwrap_or(0.0);
+        macro_rules! put {
+            ($bin:expr, $mat:expr, $col:expr) => {
+                bins.get($bin, $mat, $col, 0.7)
+            };
+        }
+        let mut hit: Option<&'static str> = None;
+        if is(t, "shop", &["kiosk"]) || is(t, "amenity", &["kiosk"]) {
+            let s = size.map(|s| s.clamp(2.0, 5.0)).unwrap_or(2.6);
+            cube(
+                put!("kiosks", "kiosk_paint", C_KIOSK),
+                p[0],
+                p[1],
+                g - 0.1,
+                s,
+                s * 0.8,
+                2.6,
+                yaw,
+            );
+            cube(
+                put!("kiosks_glass", "kiosk_glass", C_GLASS),
+                p[0],
+                p[1],
+                g + 1.0,
+                s + 0.04,
+                s * 0.8 + 0.04,
+                1.0,
+                yaw,
+            );
+            cube(
+                put!("kiosks", "kiosk_paint", C_KIOSK),
+                p[0],
+                p[1],
+                g + 2.5,
+                s + 0.8,
+                s * 0.8 + 0.8,
+                0.15,
+                yaw,
+            );
+            hit = Some("kiosks");
+        } else if is(t, "highway", &["bus_stop"])
+            || is(t, "public_transport", &["platform"]) && t.contains_key("bus")
+            || is(t, "amenity", &["shelter"])
+        {
+            if t.get("shelter").is_some_and(|v| v == "yes") || is(t, "amenity", &["shelter"]) {
+                let (q, yy) = (p, yaw);
+                let m = put!("bus_shelters", "shelter_metal", C_METAL);
+                for dx in [-1.4, 1.4] {
+                    let (c, s) = (yy.cos(), yy.sin());
+                    cube(m, q[0] + dx * c, q[1] + dx * s, g, 0.1, 0.1, 2.5, yy);
+                }
+                cube(m, q[0], q[1], g + 2.5, 3.4, 1.6, 0.1, yy);
+                let (c, s) = (yy.cos(), yy.sin());
+                cube(
+                    put!("bus_shelters_glass", "shelter_glass", C_GLASS),
+                    q[0] - 0.7 * s,
+                    q[1] + 0.7 * c,
+                    g + 0.2,
+                    3.0,
+                    0.04,
+                    2.2,
+                    yy,
+                );
+                cube(
+                    put!("street_furniture", "street_metal", C_METAL),
+                    q[0] - 0.4 * s,
+                    q[1] + 0.4 * c,
+                    g + 0.45,
+                    2.0,
+                    0.4,
+                    0.06,
+                    yy,
+                );
+                hit = Some("bus shelters");
+            } else {
+                let m = put!("street_furniture", "street_metal", C_METAL);
+                cube(m, p[0], p[1], g, 0.08, 0.08, 2.6, 0.0);
+                cube(
+                    put!("signs", "sign_paint", C_YELLOW),
+                    p[0],
+                    p[1],
+                    g + 2.1,
+                    0.5,
+                    0.04,
+                    0.5,
+                    yaw,
+                );
+                hit = Some("bus stops");
+            }
+        } else if is(t, "amenity", &["bench"]) {
+            let m = put!("benches", "bench_wood", C_WOOD);
+            cube(m, p[0], p[1], g + 0.42, 1.8, 0.45, 0.06, yaw);
+            let (c, s) = (yaw.cos(), yaw.sin());
+            cube(
+                m,
+                p[0] - 0.22 * s,
+                p[1] + 0.22 * c,
+                g + 0.5,
+                1.8,
+                0.05,
+                0.45,
+                yaw,
+            );
+            for dx in [-0.75, 0.75] {
+                cube(
+                    put!("street_furniture", "street_metal", C_METAL),
+                    p[0] + dx * c,
+                    p[1] + dx * s,
+                    g,
+                    0.06,
+                    0.45,
+                    0.42,
+                    yaw,
+                );
+            }
+            hit = Some("benches");
+        } else if is(t, "highway", &["street_lamp"]) || is(t, "man_made", &["street_lamp"]) {
+            let m = put!("street_furniture", "street_metal", C_METAL);
+            cube(m, p[0], p[1], g, 0.14, 0.14, 6.5, 0.0);
+            cube(m, p[0] + 0.5, p[1], g + 6.3, 1.1, 0.25, 0.15, 0.0);
+            hit = Some("street lamps");
+        } else if is(t, "highway", &["traffic_signals"]) || is(t, "crossing", &["traffic_signals"])
+        {
+            let m = put!("street_furniture", "street_metal", C_METAL);
+            cube(m, p[0], p[1], g, 0.12, 0.12, 3.2, 0.0);
+            cube(
+                put!("signs", "sign_paint", [0.12, 0.12, 0.12]),
+                p[0],
+                p[1],
+                g + 2.6,
+                0.3,
+                0.25,
+                0.9,
+                0.0,
+            );
+            hit = Some("traffic lights");
+        } else if is(t, "highway", &["stop", "give_way"])
+            || t.contains_key("traffic_sign") && !t.contains_key("highway")
+        {
+            cube(
+                put!("street_furniture", "street_metal", C_METAL),
+                p[0],
+                p[1],
+                g,
+                0.07,
+                0.07,
+                2.3,
+                0.0,
+            );
+            cube(
+                put!("signs", "sign_paint", C_RED),
+                p[0],
+                p[1],
+                g + 2.0,
+                0.6,
+                0.04,
+                0.6,
+                yaw,
+            );
+            hit = Some("signs");
+        } else if is(t, "amenity", &["fountain"]) {
+            let r = size.map(|s| s * 0.5).unwrap_or(2.5).clamp(1.0, 12.0);
+            solid(
+                put!("fountains", "fountain_stone", C_STONE),
+                &ngon(p[0], p[1], r, 12),
+                g - 0.1,
+                g + 0.6,
+            );
+            solid(
+                put!("ground_water", "water", C_WATER),
+                &ngon(p[0], p[1], r - 0.3, 12),
+                g + 0.6,
+                g + 0.62,
+            );
+            solid(
+                put!("fountains", "fountain_stone", C_STONE),
+                &ngon(p[0], p[1], 0.4, 8),
+                g + 0.6,
+                g + 1.6,
+            );
+            hit = Some("fountains");
+        } else if is(t, "amenity", &["drinking_water"]) {
+            cube(
+                put!("fountains", "fountain_stone", C_STONE),
+                p[0],
+                p[1],
+                g,
+                0.5,
+                0.5,
+                1.0,
+                yaw,
+            );
+            hit = Some("fountains");
+        } else if is(t, "historic", &["memorial", "monument"]) || is(t, "tourism", &["artwork"]) {
+            let s = size.map(|s| s * 0.6).unwrap_or(2.0).clamp(1.2, 8.0);
+            let hgt = num(t, "height").unwrap_or(if is(t, "historic", &["monument"]) {
+                6.0
+            } else {
+                3.5
+            });
+            cube(
+                put!("monuments", "monument_stone", C_STONE),
+                p[0],
+                p[1],
+                g - 0.1,
+                s,
+                s,
+                hgt * 0.4 + 0.1,
+                yaw,
+            );
+            cube(
+                put!("monuments_bronze", "bronze", C_BRONZE),
+                p[0],
+                p[1],
+                g + hgt * 0.4,
+                s * 0.4,
+                s * 0.4,
+                hgt * 0.6,
+                yaw,
+            );
+            hit = Some("monuments");
+        } else if is(t, "amenity", &["waste_basket", "recycling"]) {
+            let (sx, h) = if is(t, "amenity", &["recycling"]) {
+                (1.6, 1.5)
+            } else {
+                (0.45, 0.9)
+            };
+            cube(
+                put!("street_furniture", "street_metal", C_METAL),
+                p[0],
+                p[1],
+                g,
+                sx,
+                sx * 0.7,
+                h,
+                yaw,
+            );
+            hit = Some("bins");
+        } else if is(t, "amenity", &["post_box"]) {
+            cube(
+                put!("signs", "sign_paint", C_YELLOW),
+                p[0],
+                p[1],
+                g,
+                0.5,
+                0.5,
+                1.3,
+                yaw,
+            );
+            hit = Some("post boxes");
+        } else if is(
+            t,
+            "amenity",
+            &["telephone", "vending_machine", "atm", "parcel_locker"],
+        ) && !t.contains_key("building")
+        {
+            cube(
+                put!("street_furniture", "street_metal", C_METAL),
+                p[0],
+                p[1],
+                g,
+                0.9,
+                0.7,
+                1.9,
+                yaw,
+            );
+            hit = Some("booths and machines");
+        } else if is(t, "amenity", &["clock"]) {
+            let m = put!("street_furniture", "street_metal", C_METAL);
+            cube(m, p[0], p[1], g, 0.15, 0.15, 3.5, 0.0);
+            cube(m, p[0], p[1], g + 3.3, 0.7, 0.3, 0.7, yaw);
+            hit = Some("clocks");
+        } else if is(t, "advertising", &["column"]) {
+            solid(
+                put!("signs", "sign_paint", [0.85, 0.8, 0.7]),
+                &ngon(p[0], p[1], 0.6, 10),
+                g,
+                g + 3.0,
+            );
+            hit = Some("advertising");
+        } else if is(t, "advertising", &["board", "billboard", "poster_box"]) {
+            let m = put!("street_furniture", "street_metal", C_METAL);
+            let big = is(t, "advertising", &["billboard"]);
+            let (w, hh, z) = if big {
+                (6.0, 3.0, 3.0)
+            } else {
+                (1.3, 1.9, 0.3)
+            };
+            cube(m, p[0], p[1], g, 0.2, 0.2, z, yaw);
+            cube(
+                put!("signs", "sign_paint", [0.85, 0.8, 0.7]),
+                p[0],
+                p[1],
+                g + z,
+                w,
+                0.25,
+                hh,
+                yaw,
+            );
+            hit = Some("advertising");
+        } else if is(t, "emergency", &["fire_hydrant"]) {
+            cube(
+                put!("signs", "sign_paint", C_RED),
+                p[0],
+                p[1],
+                g,
+                0.3,
+                0.3,
+                0.7,
+                0.0,
+            );
+            hit = Some("hydrants");
+        } else if is(t, "barrier", &["bollard"]) {
+            cube(
+                put!("street_furniture", "street_metal", C_METAL),
+                p[0],
+                p[1],
+                g,
+                0.2,
+                0.2,
+                0.9,
+                0.0,
+            );
+            hit = Some("bollards");
+        } else if is(t, "man_made", &["flagpole"]) {
+            let h = num(t, "height").unwrap_or(10.0);
+            cube(
+                put!("street_furniture", "street_metal", C_METAL),
+                p[0],
+                p[1],
+                g,
+                0.15,
+                0.15,
+                h,
+                0.0,
+            );
+            cube(
+                put!("signs", "sign_paint", C_RED),
+                p[0] + 0.8,
+                p[1],
+                g + h - 1.1,
+                1.5,
+                0.03,
+                1.0,
+                0.0,
+            );
+            hit = Some("flagpoles");
+        } else if is(t, "man_made", &["mast", "tower", "communications_tower"])
+            && !t.contains_key("building")
+            || is(t, "power", &["tower"])
+        {
+            let h = num(t, "height")
+                .unwrap_or(if is(t, "power", &["tower"]) {
+                    30.0
+                } else {
+                    25.0
+                })
+                .min(150.0);
+            let m = put!("masts", "mast_steel", C_METAL);
+            solid(m, &ngon(p[0], p[1], 1.2, 4), g, g + h * 0.5);
+            solid(m, &ngon(p[0], p[1], 0.6, 4), g + h * 0.5, g + h);
+            hit = Some("masts and towers");
+        } else if is(t, "man_made", &["water_tower"]) && !t.contains_key("building") {
+            let h = num(t, "height").unwrap_or(20.0);
+            let m = put!("masts", "mast_steel", C_CONCRETE);
+            solid(m, &ngon(p[0], p[1], 1.5, 10), g, g + h * 0.7);
+            solid(m, &ngon(p[0], p[1], 4.0, 12), g + h * 0.7, g + h);
+            hit = Some("masts and towers");
+        } else if is(t, "power", &["pole"]) || is(t, "man_made", &["utility_pole"]) {
+            cube(
+                put!("poles", "pole_wood", C_WOOD),
+                p[0],
+                p[1],
+                g,
+                0.25,
+                0.25,
+                9.0,
+                0.0,
+            );
+            hit = Some("poles");
+        } else if is(t, "man_made", &["street_cabinet"])
+            || is(t, "power", &["transformer"]) && !t.contains_key("building")
+        {
+            cube(
+                put!("street_furniture", "street_metal", [0.6, 0.62, 0.6]),
+                p[0],
+                p[1],
+                g,
+                1.0,
+                0.5,
+                1.3,
+                yaw,
+            );
+            hit = Some("cabinets");
+        } else if is(t, "leisure", &["playground"]) && size.is_none()
+            || is(t, "playground", &["slide", "swing", "climbingframe"])
+        {
+            let m = put!("playgrounds", "play_paint", [0.25, 0.5, 0.8]);
+            cube(m, p[0], p[1], g, 2.0, 1.0, 1.5, yaw);
+            cube(
+                put!("signs", "sign_paint", C_YELLOW),
+                p[0] + 2.0,
+                p[1],
+                g,
+                2.5,
+                0.6,
+                0.3,
+                yaw,
+            );
+            hit = Some("playgrounds");
+        }
+        if let Some(k) = hit {
+            *f.counts.entry(k).or_default() += 1;
+        }
+    }
+
+    for name in bins.order.clone() {
+        if let Some((mat, col, rough, mesh)) = bins.m.remove(name) {
+            if !mesh.indices.is_empty() {
+                f.layers.push(Layer {
+                    name,
+                    material: mat,
+                    color: col,
+                    roughness: rough,
+                    mesh,
+                });
+            }
+        }
+    }
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_polygon_to_square() {
+        let r = vec![[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]];
+        let c = clip_poly(&r, [0.0, 0.0, 20.0, 20.0]);
+        assert!((mesh::signed_area(&c) - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn footbridge_kiosk_and_park() {
+        let xml = r#"<osm>
+<node id="1" lat="39.9200" lon="32.8500"/><node id="2" lat="39.9200" lon="32.8510"/>
+<node id="3" lat="39.9205" lon="32.8505"/><node id="4" lat="39.9195" lon="32.8505"/>
+<node id="5" lat="39.9202" lon="32.8502"><tag k="shop" v="kiosk"/></node>
+<node id="6" lat="39.9201" lon="32.8506"/><node id="7" lat="39.9201" lon="32.8509"/>
+<node id="8" lat="39.9204" lon="32.8509"/><node id="9" lat="39.9204" lon="32.8506"/>
+<node id="10" lat="39.9190" lon="32.8500"/><node id="11" lat="39.9190" lon="32.8503"/>
+<node id="12" lat="39.9192" lon="32.8503"/><node id="13" lat="39.9192" lon="32.8500"/>
+<way id="100"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+<way id="101"><nd ref="3"/><nd ref="4"/><tag k="highway" v="footway"/><tag k="bridge" v="yes"/><tag k="layer" v="1"/></way>
+<way id="102"><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="9"/><nd ref="6"/><tag k="leisure" v="park"/></way>
+<way id="103"><nd ref="10"/><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="10"/><tag k="building" v="yes"/></way>
+</osm>"#;
+        let (scene, st) = crate::build_from_osm(xml, &Default::default()).unwrap();
+        for k in ["footbridges", "bridge stairs", "kiosks", "parks and grass"] {
+            assert!(st.features.contains_key(k), "{k}: {:?}", st.features);
+        }
+        let names: Vec<&str> = scene.parts.iter().map(|p| p.name.as_str()).collect();
+        for n in [
+            "bridges",
+            "bridge_railings",
+            "stairs",
+            "kiosks",
+            "ground_green",
+        ] {
+            assert!(names.contains(&n), "{n}: {names:?}");
+        }
+        // the deck stands about five metres up
+        let b = scene
+            .parts
+            .iter()
+            .find(|p| p.name == "bridges")
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
+        assert!(b.1[2] > 4.5, "{b:?}");
+    }
+
+    #[test]
+    fn stairs_go_down() {
+        let m = stairs(&[[0.0, 0.0], [10.0, 0.0]], 2.0, 5.0, &|_, _| 0.0);
+        let (lo, hi) = m.bounds().unwrap();
+        assert!(hi[2] > 4.8 && lo[2] < 0.0, "{lo:?} {hi:?}");
+    }
+}

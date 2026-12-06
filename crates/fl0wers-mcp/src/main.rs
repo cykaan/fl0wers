@@ -632,6 +632,16 @@ fn report(st: &Stats) -> String {
         st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_from_dataset, st.heights_default,
         st.roofs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
     );
+    if !st.features.is_empty() {
+        s.push_str(&format!(
+            "\nAlso on the map: {}.",
+            st.features
+                .iter()
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     if !st.styles.is_empty() {
         s.push_str(&format!(
             "\nStyles: {}; {} drawn plain because the map says too little.",

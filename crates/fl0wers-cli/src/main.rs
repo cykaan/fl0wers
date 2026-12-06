@@ -479,6 +479,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
                 st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls
             );
+            if !st.features.is_empty() {
+                println!(
+                    "also on the map: {}",
+                    st.features
+                        .iter()
+                        .map(|(k, v)| format!("{k} {v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
         }
         if let Some(b) = st.terrain_base {
             println!(

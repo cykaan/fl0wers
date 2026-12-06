@@ -10,6 +10,7 @@ pub mod build;
 pub mod engine;
 pub mod evidence;
 pub mod facade;
+pub mod features;
 pub mod gameplay;
 pub mod glb;
 pub mod interior;

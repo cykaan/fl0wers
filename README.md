@@ -112,6 +112,18 @@ Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 `.osm.pbf` input and an Unreal level manifest.
 
+## Everything else on the map
+
+Besides buildings, roads and trees, Fl0wers draws what the map shows around them: bridges and
+viaducts (deck, railings, pillars; roads ramp up to them), footbridges with stairs, tunnels left
+out, railways and tram lines, walls, fences and hedges, kiosks (büfe), bus shelters and stops,
+benches, street lamps, traffic lights and signs, fountains, monuments, bins, post boxes, booths,
+advertising columns and billboards, hydrants, bollards, flagpoles, masts, poles, street cabinets,
+playgrounds, and ground covers: parks and grass, woods (with trees), water and rivers, squares
+and pavements, parking areas, pitches, sand; tree rows. Each kind is its own node in the GLB
+(`bridges`, `stairs`, `kiosks`, `street_furniture`, `ground_green`...), so a game can swap in
+its own models. Underground buildings (metro halls) are not drawn on the surface.
+
 ## Game engines (Unreal first)
 
 `--unreal <dir>` (agents: `"engine": "unreal"`) writes a folder you can hand to Unreal Engine 5:
