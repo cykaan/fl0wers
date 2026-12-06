@@ -16,10 +16,14 @@ class _Props:
     def get_editor_property(self, k): return self.__dict__.get("_p_" + k)
 class CollisionTraceFlag: CTF_USE_COMPLEX_AS_SIMPLE = "complex_as_simple"
 class BodySetup(_Props): pass
+class NaniteSettings(_Props):
+    def __init__(self):
+        self.set_editor_property("enabled", True)
 class StaticMesh(_Props):
     def __init__(self, name, pts):
         self.name, self.pts = name, pts
         self.set_editor_property("body_setup", BodySetup())
+        self.set_editor_property("nanite_settings", NaniteSettings())
     def get_name(self): return self.name
 class AssetImportTask(_Props): pass
 ASSETS = {}

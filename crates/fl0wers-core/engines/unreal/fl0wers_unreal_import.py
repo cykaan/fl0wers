@@ -98,6 +98,20 @@ def _import_glb(glb, dest):
     return meshes
 
 
+def _no_nanite(mesh):
+    """Fl0wers meshes are many small flat pieces (window panes, ivy, kerbs); Nanite's
+    simplification turns them into stray triangles at a distance, so it is switched off."""
+    try:
+        ns = mesh.get_editor_property("nanite_settings")
+        if ns is not None and ns.get_editor_property("enabled"):
+            ns.set_editor_property("enabled", False)
+            mesh.set_editor_property("nanite_settings", ns)
+            return True
+    except Exception as e:
+        _warn("could not change Nanite on %s: %s" % (mesh.get_name(), e))
+    return False
+
+
 def _walkable(mesh):
     body = mesh.get_editor_property("body_setup")
     if body is None:
@@ -180,15 +194,20 @@ def main():
             _warn("no static meshes came out of %s; is the glTF importer enabled?" % glb)
             return
         by_name = {}
+        nanite_off = 0
         for m in meshes:
+            if _no_nanite(m):
+                nanite_off += 1
             if WALKABLE_COLLISION:
                 _walkable(m)
+            elif nanite_off:
+                unreal.EditorAssetLibrary.save_loaded_asset(m)
             a = actors.spawn_actor_from_object(m, unreal.Vector(0, 0, 0), _rot(0))
             part = m.get_name()
             folder = "Interiors" if "interior_" in part else "Level"
             _tag(a, folder, part, ["part_" + part])
             by_name[part] = a
-        _say("placed %d level parts from %s" % (len(meshes), dest))
+        _say("placed %d level parts from %s (Nanite switched off on %d)" % (len(meshes), dest, nanite_off))
 
         flip = _check_landing(by_name, man)
 
