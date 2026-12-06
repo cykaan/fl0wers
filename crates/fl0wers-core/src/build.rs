@@ -2025,7 +2025,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut trunks: BTreeMap<&'static str, Mesh> = BTreeMap::new();
     let mut crowns: BTreeMap<(crate::trees::Species, usize), Mesh> = BTreeMap::new();
     let mut add_tree = |x: f64, y: f64, t: &Tags, tagged_h: Option<f64>, st: &mut Stats| {
-        let sp = crate::trees::species_for(t, x, y, st.centre[0], st.centre[1]);
+        let alt = base.map(|b| b + gz(x, y));
+        let sp = crate::trees::species_for(t, x, y, st.centre[0], st.centre[1], alt);
         let pick = crate::seed::unit(crate::seed::key_xy(x, y), "tree.dead");
         let dead = pick < dead_share;
         let winter_bare = opts.season == crate::trees::Season::Winter

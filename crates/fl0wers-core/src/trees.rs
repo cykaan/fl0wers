@@ -140,7 +140,9 @@ fn hash(x: f64, y: f64, seed: u64) -> f64 {
 
 /// Which species a tree is: from its tags (species, genus, taxon, leaf type), else a mix for
 /// the climate at `lat`, chosen per position so it is stable from build to build.
-pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64) -> Species {
+/// `alt`: ground height above sea level when known; it cools the climate by 0.65 degC per
+/// 100 m, so slopes change from Mediterranean or lowland mixes to mountain conifers.
+pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64, alt: Option<f64>) -> Species {
     let txt = [
         "species",
         "genus",
@@ -245,8 +247,32 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64) -> Species {
     // no word on it: a mix for the climate
     // Mediterranean climate: the south coast and further south, and the Aegean coast; inland
     // Anatolia (Ankara, Malatya, Konya) is continental. Rough, by position only.
-    let warm = lat < 37.3 || (lat < 39.5 && (-10.0..28.5).contains(&lon)) || lat < 36.0;
-    let table: &[(f64, Species)] = if warm {
+    let coast = lat < 37.3 || (lat < 39.5 && (-10.0..28.5).contains(&lon)) || lat < 36.0;
+    // rough mean yearly temperature: by latitude at sea level, minus the lapse rate
+    let temp = mean_temperature(lat, alt.unwrap_or(0.0));
+    let warm = coast && temp >= 15.0;
+    let table: &[(f64, Species)] = if temp < 4.0 {
+        // near the tree line: spruce, fir, birch
+        &[(0.8, Species::Conifer), (1.0, Species::Birch)]
+    } else if temp < 8.5 {
+        // mountain forest
+        &[
+            (0.55, Species::Conifer),
+            (0.80, Species::Broadleaf),
+            (0.93, Species::Birch),
+            (1.00, Species::Willow),
+        ]
+    } else if warm && temp < 17.5 {
+        // Mediterranean but too cool for palms
+        &[
+            (0.32, Species::Broadleaf),
+            (0.47, Species::Olive),
+            (0.60, Species::Cypress),
+            (0.80, Species::StonePine),
+            (0.90, Species::Conifer),
+            (1.00, Species::Poplar),
+        ]
+    } else if warm {
         &[
             (0.30, Species::Broadleaf),
             (0.45, Species::Olive),
@@ -273,6 +299,12 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64) -> Species {
         .find(|(p, _)| r <= *p)
         .map(|x| x.1)
         .unwrap_or(Species::Broadleaf)
+}
+
+/// Mean yearly temperature (degC), roughly: about 27 at 20 deg latitude falling 0.42 per
+/// degree towards the poles, and 0.65 per 100 m of height.
+pub fn mean_temperature(lat: f64, alt: f64) -> f64 {
+    27.0 - 0.42 * (lat.abs() - 20.0).max(0.0) - 0.0065 * alt.max(0.0)
 }
 
 /// Height for a tree of this species here: the tag if any, else typical, varied by position.
@@ -664,25 +696,32 @@ mod tests {
         let t =
             |k: &str, v: &str| -> Tags { [(k.to_string(), v.to_string())].into_iter().collect() };
         assert_eq!(
-            species_for(&t("genus", "Platanus"), 0.0, 0.0, 40.0, 32.0),
+            species_for(&t("genus", "Platanus"), 0.0, 0.0, 40.0, 32.0, None),
             Species::Broadleaf
         );
         assert_eq!(
-            species_for(&t("species", "Pinus pinea"), 0.0, 0.0, 40.0, 32.0),
+            species_for(&t("species", "Pinus pinea"), 0.0, 0.0, 40.0, 32.0, None),
             Species::StonePine
         );
         assert_eq!(
-            species_for(&t("species:tr", "Servi"), 0.0, 0.0, 40.0, 32.0),
+            species_for(&t("species:tr", "Servi"), 0.0, 0.0, 40.0, 32.0, None),
             Species::Cypress
         );
         assert_eq!(
-            species_for(&t("leaf_type", "needleleaved"), 1.0, 2.0, 45.0, 32.0),
+            species_for(&t("leaf_type", "needleleaved"), 1.0, 2.0, 45.0, 32.0, None),
             Species::Conifer
         );
         // untagged: a mix, and no palms in a cold city
         let mut kinds = std::collections::BTreeSet::new();
         for i in 0..400 {
-            let s = species_for(&Tags::new(), i as f64 * 7.3, i as f64 * 3.1, 39.9, 32.8);
+            let s = species_for(
+                &Tags::new(),
+                i as f64 * 7.3,
+                i as f64 * 3.1,
+                39.9,
+                32.8,
+                None,
+            );
             assert_ne!(s, Species::Palm);
             kinds.insert(s);
         }
@@ -697,5 +736,46 @@ mod tests {
                 assert!(hi[2] <= 10.5 && lo[2] > 0.5, "{sp:?} {lo:?} {hi:?}");
             }
         }
+    }
+
+    #[test]
+    fn mountains_get_conifers() {
+        let share = |alt: Option<f64>| {
+            (0..400)
+                .filter(|i| {
+                    let s = species_for(
+                        &Tags::new(),
+                        *i as f64 * 7.3,
+                        *i as f64 * 3.1,
+                        39.9,
+                        41.3,
+                        alt,
+                    );
+                    s == Species::Conifer
+                })
+                .count()
+        };
+        assert!(
+            share(Some(2000.0)) > 2 * share(Some(900.0)),
+            "{} {}",
+            share(Some(2000.0)),
+            share(Some(900.0))
+        );
+        // the Antalya coast has palms at sea level, not at 1200 m
+        let palms = |alt: f64| {
+            (0..400)
+                .filter(|i| {
+                    species_for(
+                        &Tags::new(),
+                        *i as f64 * 5.1,
+                        *i as f64 * 1.7,
+                        36.9,
+                        30.7,
+                        Some(alt),
+                    ) == Species::Palm
+                })
+                .count()
+        };
+        assert!(palms(10.0) > 0 && palms(1200.0) == 0);
     }
 }

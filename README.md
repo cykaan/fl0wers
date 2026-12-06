@@ -137,6 +137,9 @@ southern coasts). Heights and crowns vary tree by tree. `--season autumn` colour
 dead trees. Each species is its own node (`trees_<species>`, `tree_trunks...`). See
 docs/trees_species_summer.png, docs/trees_autumn.png, docs/trees_winter.png.
 
+With real terrain, the climate cools 0.65 °C per 100 m: low coasts keep olives, cypresses and
+palms; mountain slopes turn to conifer forest, and near the tree line to spruce, fir and birch.
+
 ## Aged, abandoned, post-apocalyptic
 
 `--ruin aged|abandoned|apocalyptic` (agents: `"ruin"`; the Unreal menu: "Şehrin hâli") turns
