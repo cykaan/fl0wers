@@ -943,12 +943,30 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             if masks.is_empty() {
                 Some(t.clone())
             } else {
+                // the area in use: the requested square, else around the masked outlines
+                // (not every node: big land-use outlines reach far beyond the area)
                 let mut w = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-                for nd in osm.nodes.values() {
-                    w[0] = w[0].min(nd.lat);
-                    w[1] = w[1].min(nd.lon);
-                    w[2] = w[2].max(nd.lat);
-                    w[3] = w[3].max(nd.lon);
+                if let Some((c, r)) = opts.clip {
+                    let a = proj.latlon(c[0] - r, c[1] - r);
+                    let b = proj.latlon(c[0] + r, c[1] + r);
+                    w = [a[0], a[1], b[0], b[1]];
+                } else {
+                    for m in masks.iter().filter(|m| m.buffer_m > 0.0) {
+                        for p in &m.ring {
+                            w[0] = w[0].min(p[0]);
+                            w[1] = w[1].min(p[1]);
+                            w[2] = w[2].max(p[0]);
+                            w[3] = w[3].max(p[1]);
+                        }
+                    }
+                    if w[0] > w[2] {
+                        w = [
+                            st.centre[0] - 0.005,
+                            st.centre[1] - 0.005,
+                            st.centre[0] + 0.005,
+                            st.centre[1] + 0.005,
+                        ];
+                    }
                 }
                 let mut c = (**t).clone();
                 st.ground_cleaned = Some(c.clean_surface(&masks, w));
