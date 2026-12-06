@@ -15,6 +15,7 @@ pub mod gameplay;
 pub mod glb;
 pub mod interior;
 pub mod mesh;
+pub mod openings;
 pub mod osm;
 pub mod render;
 pub mod roof;

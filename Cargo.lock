@@ -171,9 +171,11 @@ name = "fl0wers-cli"
 version = "0.8.0"
 dependencies = [
  "fl0wers-core",
+ "png",
  "serde_json",
  "tiff",
  "ureq",
+ "zune-jpeg",
 ]
 
 [[package]]

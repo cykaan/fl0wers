@@ -92,6 +92,104 @@ fn need<'a>(it: &mut impl Iterator<Item = &'a String>, flag: &str) -> Result<&'a
     it.next().ok_or_else(|| format!("{flag} needs a value"))
 }
 
+/// `fl0wers openings <front-on facade photo> --ppm <pixels per metre> [--sens 0..1]
+/// [--overlay out.png]`: windows, doors and shop fronts found by rule, as JSON.
+fn openings_cmd(args: &[String]) -> Result<(), String> {
+    let mut path = None;
+    let (mut ppm, mut sens, mut overlay) = (40.0f64, 0.5f64, None::<&String>);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--ppm" => {
+                ppm = it
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--ppm wants a number")?
+            }
+            "--sens" => {
+                sens = it
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--sens wants 0..1")?
+            }
+            "--overlay" => overlay = it.next(),
+            _ => path = Some(a),
+        }
+    }
+    let path = path.ok_or("openings needs an image (jpg or png)")?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let (rgb, w, h) = decode_rgb(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    let f = fl0wers_core::openings::find(&rgb, w, h, ppm, sens.clamp(0.0, 1.0));
+    println!("{}", serde_json::to_string_pretty(&f.to_json()).unwrap());
+    if let Some(out) = overlay {
+        let mut img = rgb.clone();
+        let mut dot = |x: usize, y: usize, c: [u8; 3]| {
+            if x < w && y < h {
+                img[(y * w + x) * 3..(y * w + x) * 3 + 3].copy_from_slice(&c);
+            }
+        };
+        for o in &f.openings {
+            let c = match o.kind {
+                fl0wers_core::openings::Kind::Window => [0, 220, 255],
+                fl0wers_core::openings::Kind::Door => [255, 60, 60],
+                fl0wers_core::openings::Kind::Shop => [255, 200, 0],
+            };
+            let (x0, x1) = ((o.x0 * ppm) as usize, ((o.x1 * ppm) as usize).min(w - 1));
+            let (y0, y1) = (
+                h.saturating_sub((o.z1 * ppm) as usize),
+                h.saturating_sub((o.z0 * ppm) as usize + 1),
+            );
+            for t in 0..2 {
+                for x in x0..=x1 {
+                    dot(x, y0 + t, c);
+                    dot(x, y1.saturating_sub(t), c);
+                }
+                for y in y0..=y1 {
+                    dot(x0 + t, y, c);
+                    dot(x1.saturating_sub(t), y, c);
+                }
+            }
+        }
+        let file = std::fs::File::create(out).map_err(|e| format!("cannot write {out}: {e}"))?;
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .and_then(|mut wr| wr.write_image_data(&img))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn decode_rgb(bytes: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+        dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut r = dec.read_info().map_err(|e| e.to_string())?;
+        let mut buf = vec![0; r.output_buffer_size().ok_or("png too big")?];
+        let info = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
+        let (w, h) = (info.width as usize, info.height as usize);
+        let ch = info.color_type.samples();
+        let rgb: Vec<u8> = buf[..w * h * ch]
+            .chunks(ch)
+            .flat_map(|p| {
+                if ch >= 3 {
+                    [p[0], p[1], p[2]]
+                } else {
+                    [p[0], p[0], p[0]]
+                }
+            })
+            .collect();
+        return Ok((rgb, w, h));
+    }
+    let opts = zune_jpeg::zune_core::options::DecoderOptions::default()
+        .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGB);
+    let mut dec = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
+    let rgb = dec.decode().map_err(|e| format!("{e:?}"))?;
+    let (w, h) = dec.dimensions().ok_or("no size")?;
+    Ok((rgb, w, h))
+}
+
 /// Flags that only say where to write or how to show the result: left out of the recipe.
 const OUTPUT_FLAGS: &[(&str, bool)] = &[
     ("-o", true),
@@ -198,6 +296,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             eprintln!("{name}");
             return Ok(());
         }
+        Some("openings") => return openings_cmd(&args[1..]),
         Some(other) => return Err(format!("unknown command '{other}' (try --help)")),
     }
 
