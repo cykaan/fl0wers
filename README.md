@@ -126,6 +126,13 @@ for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage 
   previous import, and it is one undo step. After import it checks that the ground landed where
   the markers expect it and says so in the Output Log.
 
+**Inside the editor:** copy `editor_panel/init_unreal.py`, `editor_panel/fl0wers_panel.py` and
+`fl0wers.exe` into `<Project>/Content/Python/` and restart Unreal. A **Fl0wers** menu appears;
+"Fetch a real place" asks for a place name (or latitude/longitude), radius, interiors and real
+terrain, then downloads, builds and imports it into the open level (about a minute; tested in
+UE 5.7 with Kızılay, Ankara: docs/unreal_kizilay_panel.png). The command line does the same:
+`fl0wers build --place "Kızılay, Ankara" --radius 250 --terrain auto --unreal out/`.
+
 `--godot <dir>` and `--unity <dir>` write the same package for Godot 4 (an EditorScript: collision,
 a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers > Import Level;
 needs glTFast or UnityGLTF; markers carry a `Fl0wersMarker` component).
