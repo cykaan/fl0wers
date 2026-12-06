@@ -34,6 +34,9 @@ ADD_LIGHTS_IF_MISSING = True
 WALKABLE_COLLISION = True  # per-polygon collision on imported meshes
 PLAYER_START_LIFT_CM = 100.0  # PlayerStart capsule centre above the ground
 TAG = "fl0wers"
+# Above this many points of one kind, they stay in fl0wers_unreal.json only (thousands of
+# actors added at once can stall the editor and the GPU); game code can read them from there.
+MAX_MARKERS_PER_KIND = 600
 # ---------------------------------------------------------------------------------------
 
 
@@ -206,6 +209,9 @@ def main():
         for key, on, folder in (("cover", PLACE_COVER, "Cover"), ("loot", PLACE_LOOT, "Loot")):
             if not on:
                 continue
+            if len(man.get(key, [])) > MAX_MARKERS_PER_KIND:
+                _say("%d %s points kept in the manifest only (more than %d)" % (len(man[key]), key, MAX_MARKERS_PER_KIND))
+                continue
             for i, c in enumerate(man.get(key, [])):
                 a = actors.spawn_actor_from_class(
                     unreal.TargetPoint, at(c["pos"]), _rot(yaw(c["yaw"]))
@@ -218,7 +224,9 @@ def main():
                     ["fl0wers_" + key, key + "_" + kind, "way_%s" % c.get("way")],
                 )
                 n[key] += 1
-        if PLACE_ROOMS:
+        if PLACE_ROOMS and len(man.get("rooms", [])) > MAX_MARKERS_PER_KIND:
+            _say("%d rooms kept in the manifest only (more than %d)" % (len(man["rooms"]), MAX_MARKERS_PER_KIND))
+        elif PLACE_ROOMS:
             for i, r in enumerate(man.get("rooms", [])):
                 a = actors.spawn_actor_from_class(unreal.TargetPoint, at(r["centre"]), _rot(0))
                 kind = re.sub(r"[^A-Za-z0-9_]", "_", str(r.get("kind", "room")))

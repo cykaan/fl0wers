@@ -36,7 +36,7 @@ _last = {"place": "", "latitude": 0.0, "longitude": 0.0, "radius_m": 250.0, "int
          "interiors_radius_m": 150.0, "real_terrain": False, "add_to_map": True, "new_origin": False}
 
 TILE = 500.0  # metres; every fetch is laid out on this grid from the map's origin
-CHUNK = 125.0  # metres; each square is split into cells so World Partition streams them
+CHUNK = 250.0  # metres; each square is split into cells so World Partition streams them
 R_EARTH = 6371008.8
 
 
