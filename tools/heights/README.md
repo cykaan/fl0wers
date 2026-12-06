@@ -15,6 +15,9 @@ Importers that write it:
   `--noncommercial` is given (MCP: `allow_noncommercial`), and the level is then marked
   non-commercial in its credits and `.glb` extras. Not for PIAP or anything sold.
   Data from Hugging Face (zhu-xlab/GBA.LoD1 + GBA.ODbLPolygon), ~2.6 GB per 5° tile.
+- `obat_heights.py` – GHS-OBAT (EU JRC 2024, CC BY 4.0, commercial use allowed): every
+  Overture footprint with a mean height from the 100 m GHS-BUILT-H grid, a use and a
+  construction epoch; per-country CSVs (Turkey: 571 MB zip, 1.9 GB CSV).
 - `ms_heights.py` – Microsoft Global ML Building Footprints (CDLA-Permissive-2.0). Fetches its own
   tiles. Has heights in North America, Western Europe and parts elsewhere, **none in Turkey**
   (checked Dec 2026: ~770k Turkish footprints, 0 heights).
@@ -42,8 +45,12 @@ Against the 113-117 buildings whose height (or storey count x 3 m + 1 m) the map
 | Source | Licence | Commercial use | Mean error | Within 3 m |
 | --- | --- | --- | --- | --- |
 | GlobalBuildingAtlas | CC BY-NC 4.0 | no | 2.8 m (RMSE 4.5 m) | 72 / 113 |
+| GHS-OBAT (`obat_heights.py`) | CC BY 4.0 | yes | 4.4 m (RMSE 8.2 m) | 58 / 122 |
+| Fl0wers' default without data (3 storeys, 9 m) | – | – | 8.2 m | 11 / 122 |
 | Copernicus GLO-30, surface minus cleaned ground | free incl. commercial | yes | 13.1 m (heights ~0: the 30 m model smooths buildings away) | 2 / 117 |
 
-GLO-30 cannot give building heights. Commercial-friendly alternatives for Turkey: 3D-GloBFP
-(above, CC BY 4.0, per building but weak in old Istanbul) and GHS-OBAT (JRC, CC BY 4.0: per
-building mean height from a 100 m grid, plus use and construction epoch).
+GLO-30 cannot give building heights. GHS-OBAT halves the error of Fl0wers' default and may be
+used commercially, but it only knows the average of each 100 m square, so single towers and
+low houses among blocks come out wrong (correlation 0.21 against GBA's 0.59). Per-building
+heights that may be used commercially in Turkey come, for now, from OpenStreetMap itself and
+from Fl0wers' own street-photo step (storey counts from Mapillary photos, CC BY-SA 4.0).
