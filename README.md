@@ -171,6 +171,12 @@ another line up and never overlap; a request bigger than one square fetches all 
 touches, and fetching a square again replaces only that square. The command line does the
 same with `--origin lat,lon[,height] --tile i,j --tile-size 500`: neighbouring squares share
 their ground edge vertex for vertex. `fl0wers locate "<place>"` prints a place's lat,lon.
+For open worlds the menu's "New open-world map" makes a World Partition level; the squares
+it gets are split into 250 m cells (`--chunk`), each its own actor, so Unreal only loads the
+cells near the player. Tested in UE 5.7: nine squares of central Ankara (1.5 x 1.5 km) in one
+World Partition map, see docs/unreal_open_world_ankara.png. Kinds of marker with more than 600
+points in a square (often cover and rooms) stay in the square's fl0wers_unreal.json for game
+code to read, instead of thousands of editor actors.
 
 `--godot <dir>` and `--unity <dir>` write the same package for Godot 4 (an EditorScript: collision,
 a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers > Import Level;
