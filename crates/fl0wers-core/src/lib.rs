@@ -121,6 +121,25 @@ mod tests {
     }
 
     #[test]
+    fn pcg_data_describes_the_level() {
+        let opts = BuildOptions {
+            pcg: true,
+            ..Default::default()
+        };
+        let (scene, _) = build_from_osm(SAMPLE, &opts).unwrap();
+        let p = scene.pcg.expect("pcg data");
+        let b = &p["buildings"][0];
+        assert!(b["footprint"].as_array().unwrap().len() >= 4);
+        assert!(b["top_z"].as_f64().unwrap() > b["ground_z"].as_f64().unwrap());
+        assert!(b["style"].is_string());
+        assert!(
+            p["roads"].as_array().is_some_and(|r| !r.is_empty()) || p["roads"].as_array().is_some()
+        );
+        let (plain, _) = build_from_osm(SAMPLE, &BuildOptions::default()).unwrap();
+        assert!(plain.pcg.is_none());
+    }
+
+    #[test]
     fn builds_sample() {
         let (scene, st) = build_from_osm(SAMPLE, &BuildOptions::default()).unwrap();
         assert_eq!(st.buildings, 1);

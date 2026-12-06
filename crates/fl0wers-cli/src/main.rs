@@ -83,6 +83,9 @@ OPTIONS:
                              when each spot was first built up (DLR World Settlement Footprint
                              Evolution, 30 m, 1985-2015): a style hint for buildings the map
                              gives neither type nor height (new districts: blocks, TOKİ)
+      --pcg <file.json>      also write the level as data for procedural tools (Unreal PCG and
+                             the like): footprints, heights, styles, street fronts, road centre
+                             lines with class and width, trees (engine packages get it too)
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -219,6 +222,7 @@ const OUTPUT_FLAGS: &[(&str, bool)] = &[
     ("--godot", true),
     ("--unity", true),
     ("--recipe", true),
+    ("--pcg", true),
     ("--json", false),
     ("--list-styles", false),
 ];
@@ -319,6 +323,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut terrain_auto = false;
     let mut canopy = false;
     let mut settled: Option<&String> = None;
+    let mut pcg_out: Option<&String> = None;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -414,6 +419,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 let e = fl0wers_core::engine::Engine::parse(&a[2..]).ok_or("engine")?;
                 engines.push((e, need(&mut it, a)?));
                 opts.gameplay = true;
+                opts.pcg = true;
             }
             "--interiors-near" => {
                 let v: Vec<f64> = need(&mut it, a)?
@@ -566,6 +572,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
+            "--pcg" => {
+                pcg_out = Some(need(&mut it, a)?);
+                opts.pcg = true;
+            }
             "--settled" => settled = Some(need(&mut it, a)?),
             "--fresh" => osmfetch::FRESH.store(true, std::sync::atomic::Ordering::Relaxed),
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
@@ -737,6 +747,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
     };
     let t_build = t0.elapsed();
 
+    if let (Some(p), Some(doc)) = (pcg_out, scene.pcg.as_ref()) {
+        std::fs::write(p, serde_json::to_string(doc).unwrap_or_default())
+            .map_err(|e| format!("cannot write {p}: {e}"))?;
+    }
     if let Some(path) = out {
         std::fs::write(path, glb::write(&scene))
             .map_err(|e| format!("cannot write {path}: {e}"))?;

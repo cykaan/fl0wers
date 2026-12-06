@@ -295,6 +295,8 @@ impl Server {
             ))
         })
         .collect::<Result<_, _>>()?;
+        // engine packages carry the level as procedural data too (fl0wers_pcg.json)
+        o.pcg = !engines.is_empty() || a["pcg"].as_bool() == Some(true);
         if a["gameplay"].as_bool() == Some(true) {
             o.gameplay = true;
             o.gameplay_markers = a["gameplay_markers"]
@@ -405,6 +407,13 @@ impl Server {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         if stats.buildings + stats.roads + stats.trees == 0 {
             return Err(format!("no buildings, roads or trees found ({source}); try a larger radius or another place"));
+        }
+        if let (true, Some(doc)) = (a["pcg"].as_bool() == Some(true), scene.pcg.as_ref()) {
+            std::fs::write(
+                out_dir.join(format!("{name}.pcg.json")),
+                serde_json::to_string(doc).unwrap_or_default(),
+            )
+            .map_err(|e| format!("cannot write the pcg data: {e}"))?;
         }
         let glb_path = out_dir.join(format!("{name}.glb"));
         std::fs::write(&glb_path, glb::write(&scene))
@@ -845,6 +854,7 @@ fn tools() -> Value {
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
                     "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
+                    "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
                     "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},

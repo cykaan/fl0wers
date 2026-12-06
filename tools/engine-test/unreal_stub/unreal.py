@@ -99,3 +99,35 @@ class ScopedEditorTransaction:
     def __init__(self, name): pass
     def __enter__(self): return self
     def __exit__(self, *a): return False
+
+# --- subobjects (spline components for the PCG data) ---
+class SceneComponent(_Comp): pass
+class SplineComponent(_Comp):
+    def set_spline_points(self, pts, space, update=True):
+        assert pts and all(isinstance(p, Vector) for p in pts)
+        self.points = pts
+    def set_closed_loop(self, closed, update=True): self.closed = closed
+    def set_spline_point_type(self, i, t, update=True): assert 0 <= i < len(self.points)
+    def update_spline(self): pass
+class SplineCoordinateSpace: WORLD = "world"
+class SplinePointType: LINEAR = "linear"
+class AddNewSubobjectParams(_Props):
+    def __init__(self, parent_handle=None, new_class=None, blueprint_context=None):
+        self.parent_handle, self.new_class = parent_handle, new_class
+class _Handle:
+    def __init__(self, obj): self.obj = obj
+SPLINES = []
+class SubobjectDataSubsystem:
+    def k2_gather_subobject_data_for_instance(self, actor): return [_Handle(actor)]
+    def add_new_subobject(self, params):
+        c = params.new_class()
+        if params.new_class is SplineComponent:
+            SPLINES.append(c)
+        return _Handle(c), ""
+class SubobjectDataBlueprintFunctionLibrary:
+    @staticmethod
+    def get_data(h): return h
+    @staticmethod
+    def get_object(d): return d.obj
+_ENG = SubobjectDataSubsystem()
+def get_engine_subsystem(cls): return _ENG

@@ -194,6 +194,11 @@ pub fn write_package(
         .unwrap_or_default();
     std::fs::write(&man, text)?;
     let mut out = vec![glb, man];
+    if let Some(pcg) = scene.pcg.as_ref() {
+        let p = dir.join("fl0wers_pcg.json");
+        std::fs::write(&p, serde_json::to_string(pcg).unwrap_or_default())?;
+        out.push(p);
+    }
     for (rel, body) in e.scripts() {
         let p = dir.join(rel);
         if let Some(parent) = p.parent() {

@@ -52,6 +52,8 @@ pub struct Scene {
     pub gameplay: Option<crate::gameplay::Gameplay>,
     /// Data attribution written into exported files.
     pub attribution: String,
+    /// Level as data for procedural tools (when `BuildOptions::pcg`), see `pcg_doc`.
+    pub pcg: Option<serde_json::Value>,
     /// Written into the .glb's `extras`: where the level is on Earth (centre, ground height
     /// of z = 0, axes), data sources, and the recipe that rebuilds it.
     pub extras: serde_json::Value,
@@ -69,6 +71,7 @@ impl Scene {
             gameplay: self.gameplay.clone(),
             attribution: self.attribution.clone(),
             extras: self.extras.clone(),
+            pcg: self.pcg.clone(),
         };
         let key = |v: i64| {
             if v < 0 {
@@ -146,6 +149,7 @@ impl Scene {
             gameplay: None,
             attribution: self.attribution.clone(),
             extras: self.extras.clone(),
+            pcg: self.pcg.clone(),
         };
         for p in &self.parts {
             let mut m = Mesh::default();
@@ -241,6 +245,9 @@ pub struct BuildOptions {
     /// `gameplay_markers`, show it as small coloured posts in the scene.
     pub gameplay: bool,
     pub gameplay_markers: bool,
+    /// Also describe the level as data for procedural tools (Unreal PCG and the like):
+    /// footprints, heights, styles, street fronts, road centre lines, trees (Scene::pcg).
+    pub pcg: bool,
     /// Enterable ground floors: door openings, rooms with partition walls (four-sided
     /// buildings with a door).
     pub interiors: bool,
@@ -286,6 +293,7 @@ impl Default for BuildOptions {
             style_for: BTreeMap::new(),
             gameplay: false,
             gameplay_markers: false,
+            pcg: false,
             interiors: false,
             shop_for: BTreeMap::new(),
             interiors_near: None,
@@ -1276,6 +1284,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
     let mut r_buildings: Vec<(i64, Vec<P2>, f64, f64)> = Vec::new();
     let mut r_roads: Vec<(Vec<P2>, f64, f64)> = Vec::new();
+    let mut p_buildings: Vec<serde_json::Value> = Vec::new();
+    let mut p_roads: Vec<serde_json::Value> = Vec::new();
+    let mut p_trees: Vec<serde_json::Value> = Vec::new();
+    let r2 = |v: f64| (v * 100.0).round() / 100.0;
     let mut g_rooms: Vec<crate::interior::Room> = Vec::new();
     // ministries, schools, hotels... mapped as points inside buildings
     let prog_pois: Vec<(P2, &'static str)> = osm
@@ -1651,6 +1663,27 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         if opts.ruin.is_some() && !c.is_part && min_z < 0.5 && !c.outer.is_empty() {
             r_buildings.push((c.way, c.outer.clone(), lift as f64, wall_top + lift as f64));
         }
+        let mut pcg_i = None;
+        if opts.pcg && !c.outer.is_empty() {
+            pcg_i = Some(p_buildings.len());
+            p_buildings.push(serde_json::json!({
+                "way": c.way,
+                "part": c.is_part,
+                "footprint": c.outer.iter().map(|p| [r2(p[0]), r2(p[1])]).collect::<Vec<_>>(),
+                "holes": c.holes.iter().map(|h| h.iter().map(|p| [r2(p[0]), r2(p[1])]).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                "ground_z": r2(lift as f64),
+                "min_z": r2(min_z + lift as f64),
+                "top_z": r2(wall_top + lift as f64),
+                "levels": levels,
+                "style": choice.as_ref().map(|ch| ch.style.clone()),
+                "style_reason": choice.as_ref().map(|ch| ch.reason.clone()),
+                "settled_year": opts.settled.as_ref().and_then(|g| {
+                    let pts: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
+                    g.year_of(&pts, false)
+                }),
+                "seed": bseed(c, "pcg"),
+            }));
+        }
         if opts.gameplay && min_z < 0.5 {
             g_buildings.push(crate::gameplay::GBuilding {
                 way: c.way,
@@ -1859,6 +1892,14 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     })
                     .collect();
                 st.street_walls += fronts.iter().filter(|x| **x).count();
+                if let Some(i) = pcg_i {
+                    p_buildings[i]["front_edges"] = serde_json::json!(fronts
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| **f)
+                        .map(|(e, _)| e)
+                        .collect::<Vec<_>>());
+                }
                 let inp = facade::FacadeInput {
                     rings: &rings,
                     min_z,
@@ -2064,6 +2105,24 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 if opts.ruin.is_some() {
                     r_roads.push((line.clone(), width, lift));
                 }
+                if opts.pcg {
+                    let g = |k: &str| w.tags.get(k).cloned();
+                    p_roads.push(serde_json::json!({
+                        "way": w.id,
+                        "highway": g("highway"),
+                        "class": match w.tags.get("highway").map(|s| s.as_str()) {
+                            Some("motorway" | "trunk" | "primary" | "motorway_link" | "trunk_link" | "primary_link") => "arterial",
+                            Some("secondary" | "tertiary" | "secondary_link" | "tertiary_link") => "collector",
+                            Some("footway" | "path" | "pedestrian" | "steps" | "cycleway" | "track" | "bridleway") => "path",
+                            _ => "local",
+                        },
+                        "width_m": r2(width),
+                        "lanes": g("lanes"),
+                        "oneway": g("oneway"),
+                        "bridge": w.tags.contains_key("bridge"),
+                        "line": line.iter().map(|p| [r2(p[0]), r2(p[1]), r2(gz(p[0], p[1]) + lift)]).collect::<Vec<_>>(),
+                    }));
+                }
                 let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
@@ -2103,6 +2162,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             sp
         };
         let h = crate::trees::height_for(sp, tagged_h, x, y);
+        if opts.pcg {
+            p_trees.push(serde_json::json!({
+                "x": r2(x), "y": r2(y), "z": r2(gz(x, y)), "species": sp.name(), "height_m": r2(h)
+            }));
+        }
         let (tm, cm) = crate::trees::tree(sp, x, y, gz(x, y), h, winter_bare);
         let tk = match sp {
             crate::trees::Species::Birch => "tree_trunks_birch",
@@ -2415,6 +2479,18 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     st.tris = scene.tri_count();
     if let Some((lo, hi)) = scene.bounds() {
         st.size_m = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    }
+    if opts.pcg {
+        scene.pcg = Some(serde_json::json!({
+            "fl0wers": env!("CARGO_PKG_VERSION"),
+            "about": "Fl0wers level as data for procedural tools. Metres, x east, y north, z up, origin at lat/lon (z = 0 at ground_msl_m). Footprints counter-clockwise; front_edges index the footprint edge from point i to i+1 that faces a street.",
+            "lat": st.centre[0],
+            "lon": st.centre[1],
+            "ground_msl_m": st.terrain_base,
+            "buildings": p_buildings,
+            "roads": p_roads,
+            "trees": p_trees,
+        }));
     }
     // Where this level is on Earth, for lining it up in an engine or GIS.
     scene.extras = serde_json::json!({

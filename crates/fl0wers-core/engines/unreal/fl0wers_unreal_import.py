@@ -37,6 +37,9 @@ TAG = "fl0wers"
 # Above this many points of one kind, they stay in fl0wers_unreal.json only (thousands of
 # actors added at once can stall the editor and the GPU); game code can read them from there.
 MAX_MARKERS_PER_KIND = 600
+# Footprints and road lines from fl0wers_pcg.json as tagged splines for Unreal PCG graphs.
+IMPORT_PCG_SPLINES = True
+MAX_PCG_SPLINES = 4000
 # ---------------------------------------------------------------------------------------
 
 
@@ -174,6 +177,81 @@ def _check_landing(actors_by_name, man):
     return 1.0
 
 
+def _spline_holder(actors, label):
+    """An empty actor to hold spline components (one per building or road)."""
+    a = actors.spawn_actor_from_class(unreal.Actor, unreal.Vector(0, 0, 0), _rot(0))
+    _tag(a, "PCG", label, ["fl0wers_" + label.lower()])  # tagged first: a re-import removes it
+    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    root = sds.k2_gather_subobject_data_for_instance(a)
+    if not root:
+        return a, sds, None
+    p = unreal.AddNewSubobjectParams(parent_handle=root[0], new_class=unreal.SceneComponent, blueprint_context=None)
+    h, _ = sds.add_new_subobject(p)
+    return a, sds, h
+
+
+def _add_spline(sds, parent, pts, closed, tags):
+    p = unreal.AddNewSubobjectParams(parent_handle=parent, new_class=unreal.SplineComponent, blueprint_context=None)
+    h, fail = sds.add_new_subobject(p)
+    comp = unreal.SubobjectDataBlueprintFunctionLibrary.get_object(unreal.SubobjectDataBlueprintFunctionLibrary.get_data(h))
+    comp.set_spline_points(pts, unreal.SplineCoordinateSpace.WORLD, True)
+    comp.set_closed_loop(closed, True)
+    for i in range(len(pts)):
+        comp.set_spline_point_type(i, unreal.SplinePointType.LINEAR, False)
+    comp.update_spline()
+    comp.set_editor_property("component_tags", [unreal.Name(t) for t in tags])
+    return comp
+
+
+def _pcg_data(actors, here, at):
+    """fl0wers_pcg.json -> two actors full of tagged splines that Unreal PCG graphs can read
+    ("Get Spline Data" on the actor, filtered by component tag): building footprints
+    (closed, at ground height; tags fl0wers_building, style_<name>, top_<cm>, levels_<n>,
+    front_<edge>...) and road centre lines (fl0wers_road, class_<arterial|collector|local|path>,
+    width_<cm>, bridge)."""
+    path = os.path.join(here, "fl0wers_pcg.json")
+    if not os.path.exists(path):
+        return 0, 0
+    with open(path, "r", encoding="utf-8") as f:
+        pcg = json.load(f)
+
+    def v(x, y, z):
+        return at([100.0 * x, -100.0 * y, 100.0 * z])
+
+    nb = nr = 0
+    a, sds, parent = _spline_holder(actors, "PCG_Buildings")
+    if parent is not None:
+        for b in pcg.get("buildings", [])[:MAX_PCG_SPLINES]:
+            if b.get("part"):
+                continue
+            z = b.get("ground_z", 0.0)
+            pts = [v(p[0], p[1], z) for p in b["footprint"]]
+            tags = ["fl0wers_building", "way_%s" % b["way"], "top_%d" % round(100 * (b["top_z"] - z))]
+            if b.get("style"):
+                tags.append("style_" + b["style"])
+            if b.get("levels"):
+                tags.append("levels_%d" % round(b["levels"]))
+            if b.get("settled_year"):
+                tags.append("settled_%d" % b["settled_year"])
+            tags += ["front_%d" % e for e in b.get("front_edges", [])]
+            _add_spline(sds, parent, pts, True, tags)
+            nb += 1
+    a, sds, parent = _spline_holder(actors, "PCG_Roads")
+    if parent is not None:
+        for r in pcg.get("roads", [])[:MAX_PCG_SPLINES]:
+            pts = [v(p[0], p[1], p[2]) for p in r["line"]]
+            if len(pts) < 2:
+                continue
+            tags = ["fl0wers_road", "class_" + r["class"], "width_%d" % round(100 * r["width_m"])]
+            if r.get("bridge"):
+                tags.append("bridge")
+            if r.get("highway"):
+                tags.append("highway_" + r["highway"])
+            _add_spline(sds, parent, pts, False, tags)
+            nr += 1
+    return nb, nr
+
+
 def main():
     here = _here()
     man_path = os.path.join(here, "fl0wers_unreal.json")
@@ -265,6 +343,14 @@ def main():
             # The volume's default brush is a 200 cm cube.
             a.set_actor_scale3d(unreal.Vector(size[0] / 200.0, size[1] / 200.0, size[2] / 200.0))
             _tag(a, "Navigation", "NavMeshBounds", ["fl0wers_nav"])
+
+        if IMPORT_PCG_SPLINES:
+            try:
+                nb, nr = _pcg_data(actors, here, at)
+                if nb or nr:
+                    _say("PCG data: %d building footprints and %d road lines as tagged splines (Fl0wers/PCG)" % (nb, nr))
+            except Exception as e:  # PCG data is an extra; never fail the import over it
+                _warn("PCG splines skipped: %s" % e)
 
         if ADD_LIGHTS_IF_MISSING:
             has_sun = any(

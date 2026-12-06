@@ -261,6 +261,17 @@ The Unreal script is tested in Unreal Engine 5.7 (import, markers on the ground,
 re-run, lights; see docs/unreal_57.png); `tools/engine-test/check_unreal.py` dry-runs it outside
 Unreal on every CI run. The Godot and Unity scripts still want a first try in their editors.
 
+### Level as data for Unreal PCG
+
+`--pcg <file.json>` (MCP `pcg`; always in engine packages as `fl0wers_pcg.json`) describes the
+level for procedural tools: every building's footprint, ground and top height, storeys, style
+(and why), settlement year and the edges that face a street; every road's centre line with
+class (arterial, collector, local, path), width and bridge flag; every tree with species and
+height. The Unreal importer turns it into two actors under Fl0wers/PCG full of tagged spline
+components (`fl0wers_building`, `style_apartment`, `top_1500`, `levels_5`, `front_2`...;
+`fl0wers_road`, `class_collector`, `width_700`...) that a PCG graph reads with Get Spline
+Data, so a game can rebuild or dress the city with its own assets, LODs and World Partition.
+
 ## Numbers (release build, one laptop-class CPU core)
 
 | Measure | Result |
