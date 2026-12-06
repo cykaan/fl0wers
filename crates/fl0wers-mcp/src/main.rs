@@ -202,6 +202,10 @@ impl Server {
             ..Default::default()
         };
         o.clip = clip_req;
+        if let Some(v) = a["season"].as_str() {
+            o.season = fl0wers_core::trees::Season::parse(v)
+                .ok_or(format!("season: summer, autumn or winter, not '{v}'"))?;
+        }
         if let Some(kind) = a["ruin"].as_str() {
             let preset = fl0wers_core::ruin::Ruin::parse(kind).ok_or(format!(
                 "ruin: aged, abandoned or apocalyptic, not '{kind}'"
@@ -768,6 +772,7 @@ fn tools() -> Value {
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
                     "engine": {"description": "Also write a ready-to-import package for a game engine, in <out_dir>/<name>_<engine>/: the level GLB, the gameplay points converted to that engine's axes and units, and an editor script that imports both. \"unreal\" (UE5: centimetres, Z up; Python editor script places PlayerStarts, tagged TargetPoints for cover/loot/rooms and a NavMeshBoundsVolume), \"godot\" (Godot 4 EditorScript: collision, navigation region, Marker3D groups) or \"unity\" (C# editor menu; needs glTFast or UnityGLTF). A list writes several. Turns the gameplay layer on.", "oneOf": [{"type": "string", "enum": ["unreal", "godot", "unity"]}, {"type": "array", "items": {"type": "string", "enum": ["unreal", "godot", "unity"]}}]},
+                    "season": {"type": "string", "enum": ["summer", "autumn", "winter"], "description": "Season for the trees: summer leaves (default), autumn colours, or winter with broadleaf trees bare. Trees come in species (plane/oak-like broadleaf, pine, stone pine, poplar, cypress, birch, olive, willow, palm) from the map's species/genus/leaf_type tags, else a mix for the climate."},
                     "ruin": {"type": "string", "enum": ["aged", "abandoned", "apocalyptic"], "description": "Age or ruin the place: 'aged' (dirt, cracks, some ivy and broken glass), 'abandoned' (ivy, many broken windows, rusting cars and dolmuş minibuses, litter, weeds, a few collapsed buildings), 'apocalyptic' (collapsed blocks with rubble, burnt wrecks, barricades, heavy overgrowth). Wrecks, rubble and barricades become cover points when gameplay is on."},
                     "ruin_level": {"type": "number", "minimum": 0, "maximum": 1, "description": "How far gone (default 1)."},
                     "ruin_seed": {"type": "integer", "description": "Another variation of the same ruin (default 1)."},

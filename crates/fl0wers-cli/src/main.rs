@@ -42,6 +42,7 @@ OPTIONS:
       --save-osm <file.osm>  keep a copy of the downloaded map
       --origin <lat,lon[,h]> fixed 0,0 point (and ground height there, m above sea level) so
                              separately built levels line up
+      --season <s>           summer (default), autumn (coloured leaves) or winter (bare)
       --ruin <kind>          age the place: aged (eskimiş), abandoned (terk edilmiş) or
                              apocalyptic (kıyamet sonrası): dirt, broken windows, ivy, cracked
                              roads, weeds, wrecked cars and dolmuş, rubble, collapsed blocks
@@ -302,6 +303,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     return Err(format!("--tile wants i,j (east, north), got '{v}'"));
                 }
                 tile = Some((p[0], p[1]));
+            }
+            "--season" => {
+                let v = need(&mut it, a)?;
+                opts.season = fl0wers_core::trees::Season::parse(v)
+                    .ok_or(format!("--season: summer, autumn or winter, not '{v}'"))?;
             }
             "--ruin" => {
                 let v = need(&mut it, a)?;
@@ -610,6 +616,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
                 st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls
             );
+            if !st.tree_species.is_empty() {
+                println!(
+                    "trees: {}",
+                    st.tree_species
+                        .iter()
+                        .map(|(k, v)| format!("{k} {v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
             if let Some(r) = &st.ruin {
                 println!(
                     "ruin: {} buildings collapsed ({} rubble pieces), ivy on {} walls, {} windows broken, {} cracks, {} potholes, {} cars, {} minibuses, {} burnt wrecks, {} barricades, {} litter, {} plants",

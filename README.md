@@ -112,6 +112,18 @@ Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 `.osm.pbf` input and an Unreal level manifest.
 
+## Trees
+
+Trees come in species: broadleaf (plane, linden, oak, maple...), pine and other conifers in
+tiers, stone pine (fıstık çamı) with its umbrella crown, poplar, cypress, birch, olive and
+fruit trees, weeping willow, palm. The map's species, genus, taxon or leaf_type tags decide
+when they are there (Latin, English or Turkish names); otherwise a mix fitting the climate is
+chosen per tree, the same every build (no palms in Ankara; olives, cypresses and palms on the
+southern coasts). Heights and crowns vary tree by tree. `--season autumn` colours the leaves,
+`--season winter` leaves broadleaf trees bare; abandoned and post-apocalyptic places have
+dead trees. Each species is its own node (`trees_<species>`, `tree_trunks...`). See
+docs/trees_species_summer.png, docs/trees_autumn.png, docs/trees_winter.png.
+
 ## Aged, abandoned, post-apocalyptic
 
 `--ruin aged|abandoned|apocalyptic` (agents: `"ruin"`; the Unreal menu: "Şehrin hâli") turns

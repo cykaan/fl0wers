@@ -21,6 +21,7 @@ pub mod roof;
 pub mod ruin;
 pub mod style;
 pub mod terrain;
+pub mod trees;
 
 pub use build::{BuildOptions, Scene, Stats};
 

@@ -28,6 +28,7 @@ class Fl0wersRequest(unreal.Object):
     interiors = unreal.uproperty(bool, meta={"DisplayName": "İç mekânlar (merdiven, odalar, dükkânlar)", "Category": "Fl0wers"})
     interiors_radius_m = unreal.uproperty(float, meta={"DisplayName": "İç mekân yarıçapı (metre, ortadan)", "Category": "Fl0wers"})
     real_terrain = unreal.uproperty(bool, meta={"DisplayName": "Gerçek arazi yükseklikleri", "Category": "Fl0wers"})
+    season = unreal.uproperty(str, meta={"DisplayName": "Mevsim: yaz / sonbahar / kış", "Category": "Fl0wers"})
     condition = unreal.uproperty(str, meta={"DisplayName": "Şehrin hâli: normal / eskimiş / terk edilmiş / kıyamet", "Category": "Fl0wers"})
     condition_level = unreal.uproperty(float, meta={"DisplayName": "Ne kadar (0-1)", "Category": "Fl0wers", "ClampMin": "0", "ClampMax": "1"})
     add_to_map = unreal.uproperty(bool, meta={"DisplayName": "Haritaya ekle (önceki yerler kalsın, yan yana hizalı)", "Category": "Fl0wers"})
@@ -36,7 +37,7 @@ class Fl0wersRequest(unreal.Object):
 
 _last = {"place": "", "latitude": 0.0, "longitude": 0.0, "radius_m": 250.0, "interiors": True,
          "interiors_radius_m": 150.0, "real_terrain": False, "add_to_map": True, "new_origin": False,
-         "condition": "normal", "condition_level": 1.0}
+         "condition": "normal", "condition_level": 1.0, "season": "yaz"}
 
 
 def ruin_args(values, seed=1):
@@ -49,10 +50,16 @@ def ruin_args(values, seed=1):
         kind = "abandoned"
     elif c.startswith(("kıyam", "kiyam", "apoc", "post")):
         kind = "apocalyptic"
+    out = []
+    se = (values.get("season") or "").strip().lower()
+    if se.startswith(("sonb", "güz", "guz", "autu", "fall")):
+        out = ["--season", "autumn"]
+    elif se.startswith(("kış", "kis", "wint")):
+        out = ["--season", "winter"]
     if kind is None:
-        return []
+        return out
     lvl = max(0.0, min(1.0, float(values.get("condition_level", 1.0))))
-    return ["--ruin", kind, "--ruin-level", "%.2f" % lvl, "--ruin-seed", str(seed)]
+    return out + ["--ruin", kind, "--ruin-level", "%.2f" % lvl, "--ruin-seed", str(seed)]
 
 TILE = 500.0  # metres; every fetch is laid out on this grid from the map's origin
 CHUNK = 250.0  # metres; each square is split into cells so World Partition streams them

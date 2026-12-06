@@ -31,7 +31,8 @@ pub struct Features {
     /// Road end points that meet a raised deck: (x, y, height above ground). Roads rise to them.
     pub ramps: Vec<(P2, f64)>,
     /// Extra trees (tree rows, woods): x, y.
-    pub trees: Vec<P2>,
+    /// with the tags that tell their kind (species, genus, leaf type)
+    pub trees: Vec<(P2, Tags)>,
     /// Bridge decks: centre line, top height per point, half width.
     pub decks: Vec<(Vec<P2>, Vec<f64>, f64)>,
 }
@@ -72,6 +73,22 @@ fn num(t: &Tags, k: &str) -> Option<f64> {
 
 fn is(t: &Tags, k: &str, v: &[&str]) -> bool {
     t.get(k).is_some_and(|x| v.contains(&x.as_str()))
+}
+
+/// The tags that say what kind of tree grows somewhere.
+fn tree_tags(t: &Tags) -> Tags {
+    [
+        "species",
+        "genus",
+        "taxon",
+        "leaf_type",
+        "leaf_cycle",
+        "species:en",
+        "species:tr",
+    ]
+    .iter()
+    .filter_map(|k| t.get(*k).map(|v| (k.to_string(), v.clone())))
+    .collect()
 }
 
 fn len(line: &[P2]) -> f64 {
@@ -341,7 +358,7 @@ fn inside(ring: &[P2], p: P2) -> bool {
 }
 
 /// A ground cover: outline, node, material, colour, lift above ground.
-type Cover = (Vec<P2>, &'static str, &'static str, [f32; 3], f64);
+type Cover = (Vec<P2>, &'static str, &'static str, [f32; 3], f64, Tags);
 
 struct Bins {
     m: HashMap<&'static str, (&'static str, [f32; 3], f32, Mesh)>,
@@ -852,7 +869,8 @@ pub fn build(
                 let total = len(&piece);
                 let n = (total / 7.0).floor() as usize;
                 for k in 0..=n {
-                    f.trees.push(point_at(&piece, k as f64 * 7.0).0);
+                    f.trees
+                        .push((point_at(&piece, k as f64 * 7.0).0, tree_tags(t)));
                 }
             }
             *f.counts.entry("tree rows").or_default() += 1;
@@ -949,7 +967,7 @@ pub fn build(
             ring = clip_poly(&ring, q);
         }
         if ring.len() >= 3 {
-            covers.push((ring, bin, mat, col, lift));
+            covers.push((ring, bin, mat, col, lift, tree_tags(&w.tags)));
             *f.counts.entry(label).or_default() += 1;
         }
     }
@@ -980,7 +998,7 @@ pub fn build(
                 ring = clip_poly(&ring, q);
             }
             if ring.len() >= 3 {
-                covers.push((ring, bin, mat, col, lift));
+                covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
                 any = true;
             }
         }
@@ -988,7 +1006,7 @@ pub fn build(
             *f.counts.entry(label).or_default() += 1;
         }
     }
-    for (ring, bin, mat, col, lift) in &covers {
+    for (ring, bin, mat, col, lift, ttags) in &covers {
         let m = cover(ring, *lift, gz);
         bins.get(bin, mat, *col, 0.9).append(&m);
         if *bin == "ground_woods" {
@@ -1010,7 +1028,7 @@ pub fn build(
                         y + ((j * 7.0).fract() - 0.5) * step * 0.6,
                     ];
                     if inside(ring, p) {
-                        f.trees.push(p);
+                        f.trees.push((p, ttags.clone()));
                         k += 1;
                     }
                     x += step;

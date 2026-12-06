@@ -33,7 +33,6 @@ const C_TILE: [f32; 3] = [0.66, 0.33, 0.22];
 const C_FLAT_ROOF: [f32; 3] = [0.58, 0.57, 0.55];
 const C_LEAD: [f32; 3] = [0.52, 0.55, 0.58];
 const C_TRUNK: [f32; 3] = [0.36, 0.26, 0.17];
-const C_LEAVES: [f32; 3] = [0.28, 0.42, 0.22];
 const C_GLASS: [f32; 3] = [0.30, 0.38, 0.45];
 const C_FRAME: [f32; 3] = [0.30, 0.31, 0.32];
 const C_SLAB: [f32; 3] = [0.78, 0.77, 0.74];
@@ -198,6 +197,8 @@ impl Scene {
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
+    /// Summer leaves, autumn colours, or winter (broadleaf trees bare).
+    pub season: crate::trees::Season,
     /// Age or ruin the level (aged, abandoned, post-apocalyptic).
     pub ruin: Option<crate::ruin::Ruin>,
     /// Fixed (lat, lon) for the scene's 0,0 and, optionally, the ground height there (m above
@@ -254,6 +255,7 @@ pub struct BuildOptions {
 impl Default for BuildOptions {
     fn default() -> Self {
         Self {
+            season: crate::trees::Season::Summer,
             ruin: None,
             origin: None,
             tile_exact: false,
@@ -282,6 +284,8 @@ impl Default for BuildOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
+    /// Trees by species.
+    pub tree_species: BTreeMap<String, usize>,
     /// What the ruin pass added (with --ruin).
     pub ruin: Option<crate::ruin::Report>,
     /// Big or odd-shaped buildings fitted out with the ring plan.
@@ -1823,34 +1827,69 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             }
         }
     }
-    let (mut trunks, mut canopies) = (Mesh::default(), Mesh::default());
+    // Trees by species (from tags, else a mix for the climate), season and ruin.
+    let dead_share = match opts.ruin {
+        Some(r) => {
+            r.level.clamp(0.0, 1.0)
+                * match r.preset {
+                    crate::ruin::Preset::Aged => 0.02,
+                    crate::ruin::Preset::Abandoned => 0.1,
+                    crate::ruin::Preset::Apocalyptic => 0.3,
+                }
+        }
+        None => 0.0,
+    };
+    let mut trunks: BTreeMap<&'static str, Mesh> = BTreeMap::new();
+    let mut crowns: BTreeMap<(crate::trees::Species, usize), Mesh> = BTreeMap::new();
+    let mut add_tree = |x: f64, y: f64, t: &Tags, tagged_h: Option<f64>, st: &mut Stats| {
+        let sp = crate::trees::species_for(t, x, y, st.centre[0]);
+        let pick = ((x * 0.731 + y * 0.377).sin() * 9871.3).fract().abs();
+        let dead = pick < dead_share;
+        let winter_bare = opts.season == crate::trees::Season::Winter
+            && matches!(
+                sp,
+                crate::trees::Species::Broadleaf
+                    | crate::trees::Species::Poplar
+                    | crate::trees::Species::Birch
+                    | crate::trees::Species::Willow
+            );
+        let sp = if dead && sp != crate::trees::Species::Palm {
+            crate::trees::Species::Bare
+        } else {
+            sp
+        };
+        let h = crate::trees::height_for(sp, tagged_h, x, y);
+        let (tm, cm) = crate::trees::tree(sp, x, y, gz(x, y), h, winter_bare);
+        let tk = match sp {
+            crate::trees::Species::Birch => "tree_trunks_birch",
+            crate::trees::Species::Palm => "tree_trunks_palm",
+            crate::trees::Species::Bare => "tree_trunks_dead",
+            _ => "tree_trunks",
+        };
+        trunks.entry(tk).or_default().append(&tm);
+        if !cm.indices.is_empty() {
+            let bucket = if opts.season == crate::trees::Season::Autumn {
+                (pick * 4.0) as usize % 4
+            } else {
+                0
+            };
+            crowns.entry((sp, bucket)).or_default().append(&cm);
+        }
+        *st.tree_species.entry(sp.name().to_string()).or_default() += 1;
+        st.trees += 1;
+    };
     for nd in osm.nodes.values() {
         if nd.tags.get("natural").map(|v| v == "tree").unwrap_or(false) {
             let [x, y] = proj.xy(nd.lat, nd.lon);
             if clip_sq.is_some_and(|q| x < q[0] || x > q[2] || y < q[1] || y > q[3]) {
                 continue;
             }
-            let h = parse_num(&nd.tags, "height")
-                .filter(|h| *h > 0.5)
-                .unwrap_or(opts.tree_height);
-            let (mut t, mut c) = mesh::tree(x, y, h);
-            let z = gz(x, y) as f32;
-            t.lift(z);
-            c.lift(z);
-            trunks.append(&t);
-            canopies.append(&c);
-            st.trees += 1;
+            let h = parse_num(&nd.tags, "height").filter(|h| *h > 0.5);
+            add_tree(x, y, &nd.tags, h, &mut st);
         }
     }
-
-    for p in &feats.trees {
-        let (mut t, mut c) = mesh::tree(p[0], p[1], opts.tree_height);
-        let z = gz(p[0], p[1]) as f32;
-        t.lift(z);
-        c.lift(z);
-        trunks.append(&t);
-        canopies.append(&c);
-        st.trees += 1;
+    for (p, t) in &feats.trees {
+        add_tree(p[0], p[1], t, None, &mut st);
     }
 
     // 5. Assemble the scene in a fixed order.
@@ -1905,8 +1944,26 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             push(&format!("interior_{way}_{kind}"), m, mesh);
         }
     }
-    push("tree_trunks", mat("trunk", C_TRUNK, 0.9), trunks);
-    push("tree_canopies", mat("leaves", C_LEAVES, 0.9), canopies);
+    for (name, m) in trunks {
+        let c = match name {
+            "tree_trunks_birch" => [0.85, 0.83, 0.78],
+            "tree_trunks_palm" => [0.55, 0.45, 0.32],
+            "tree_trunks_dead" => [0.32, 0.27, 0.22],
+            _ => C_TRUNK,
+        };
+        push(name, mat(name.trim_start_matches("tree_"), c, 0.9), m);
+    }
+    for ((sp, bucket), m) in crowns {
+        let pick = (bucket as f64 + 0.5) / 4.0;
+        let c = crate::trees::leaf_colour(sp, opts.season, pick);
+        let name = if opts.season == crate::trees::Season::Autumn {
+            format!("trees_{}_{bucket}", sp.name())
+        } else {
+            format!("trees_{}", sp.name())
+        };
+        let mname = format!("leaves_{}", &name[6..]);
+        push(&name, mat(&mname, c, 0.9), m);
+    }
 
     if let Some((lo, hi)) = scene.bounds() {
         let pad = 10.0;
