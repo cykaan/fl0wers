@@ -16,3 +16,5 @@ jobs:
       - run: cargo test --release
       - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --unreal /tmp/ue
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue
+      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --chunk 125 --unreal /tmp/ue_cells
+      - run: python3 tools/engine-test/check_unreal.py /tmp/ue_cells
