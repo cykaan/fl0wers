@@ -171,6 +171,7 @@ name = "fl0wers-cli"
 version = "0.8.0"
 dependencies = [
  "fl0wers-core",
+ "miniz_oxide 0.8.9",
  "png",
  "serde_json",
  "tiff",
@@ -193,6 +194,7 @@ name = "fl0wers-mcp"
 version = "0.8.0"
 dependencies = [
  "fl0wers-core",
+ "miniz_oxide 0.8.9",
  "serde_json",
  "tiff",
  "ureq",

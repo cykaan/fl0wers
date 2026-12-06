@@ -258,6 +258,9 @@ pub struct BuildOptions {
     /// Satellite height grids measure roofs and tree tops: lower the ground under
     /// buildings and woods to the surrounding terrain (on by default).
     pub clean_ground: bool,
+    /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
+    /// measured height.
+    pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
 }
 
 impl Default for BuildOptions {
@@ -287,6 +290,7 @@ impl Default for BuildOptions {
             style_all: None,
             terrain: None,
             clean_ground: true,
+            canopy: None,
         }
     }
 }
@@ -360,6 +364,9 @@ pub struct Stats {
     pub roads: usize,
     pub road_km: f64,
     pub trees: usize,
+    /// Trees added from the canopy height map, and map trees that got their height from it.
+    pub trees_from_canopy: usize,
+    pub tree_heights_from_canopy: usize,
     pub tris: usize,
     /// Ground height (m above sea level) at the scene centre, and the relief across the level.
     pub terrain_base: Option<f64>,
@@ -561,6 +568,31 @@ fn gets_facade(t: &Tags) -> bool {
             | "chimney"
             | "bridge"
     )
+}
+
+fn point_in_ring(ring: &[P2], p: P2) -> bool {
+    let mut c = false;
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + n - 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            c = !c;
+        }
+    }
+    c
+}
+
+fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a[0] + t * dx - p[0]).hypot(a[1] + t * dy - p[1])
 }
 
 /// Stable seed of one building for one stage (see `seed`).
@@ -947,9 +979,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 // (not every node: big land-use outlines reach far beyond the area)
                 let mut w = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
                 if let Some((c, r)) = opts.clip {
-                    let a = proj.latlon(c[0] - r, c[1] - r);
-                    let b = proj.latlon(c[0] + r, c[1] + r);
-                    w = [a[0], a[1], b[0], b[1]];
+                    // clip is a (lat, lon) centre and a half-size in metres
+                    let h = if opts.tile_exact { r } else { r * 1.1 };
+                    let (dla, dlo) = (h / 111_195.0, h / (111_195.0 * c[0].to_radians().cos()));
+                    w = [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo];
                 } else {
                     for m in masks.iter().filter(|m| m.buffer_m > 0.0) {
                         for p in &m.ring {
@@ -2080,18 +2113,62 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         *st.tree_species.entry(sp.name().to_string()).or_default() += 1;
         st.trees += 1;
     };
+    let mut placed: Vec<P2> = Vec::new();
     for nd in osm.nodes.values() {
         if nd.tags.get("natural").map(|v| v == "tree").unwrap_or(false) {
             let [x, y] = proj.xy(nd.lat, nd.lon);
             if clip_sq.is_some_and(|q| x < q[0] || x > q[2] || y < q[1] || y > q[3]) {
                 continue;
             }
-            let h = parse_num(&nd.tags, "height").filter(|h| *h > 0.5);
+            let mut h = parse_num(&nd.tags, "height").filter(|h| *h > 0.5);
+            if h.is_none() {
+                h = opts
+                    .canopy
+                    .as_ref()
+                    .and_then(|c| c.height(nd.lat, nd.lon))
+                    .filter(|h| *h >= 3.0);
+                if h.is_some() {
+                    st.tree_heights_from_canopy += 1;
+                }
+            }
             add_tree(x, y, &nd.tags, h, &mut st);
+            placed.push([x, y]);
         }
     }
     for (p, t) in &feats.trees {
         add_tree(p[0], p[1], t, None, &mut st);
+        placed.push(*p);
+    }
+    // trees the map lacks, from the canopy height map; never where a map tree already stands
+    if let Some(can) = opts.canopy.as_ref() {
+        let in_building = |x: f64, y: f64| {
+            cands.iter().any(|c| {
+                x >= c.bbox[0] - 1.0
+                    && x <= c.bbox[2] + 1.0
+                    && y >= c.bbox[1] - 1.0
+                    && y <= c.bbox[3] + 1.0
+                    && (point_in_ring(&c.outer, [x, y]) || {
+                        let n = c.outer.len();
+                        (0..n).any(|i| seg_dist(c.outer[i], c.outer[(i + 1) % n], [x, y]) < 1.0)
+                    })
+            })
+        };
+        let found = can.trees(&|la, lo| proj.xy(la, lo), &in_building, 0.5, 30_000);
+        let none = Tags::new();
+        for t in found {
+            if clip_sq.is_some_and(|q| t.x < q[0] || t.x > q[2] || t.y < q[1] || t.y > q[3]) {
+                continue;
+            }
+            if placed
+                .iter()
+                .any(|p| (p[0] - t.x).hypot(p[1] - t.y) < t.radius.max(3.0))
+            {
+                continue;
+            }
+            add_tree(t.x, t.y, &none, Some(t.height), &mut st);
+            placed.push([t.x, t.y]);
+            st.trees_from_canopy += 1;
+        }
     }
 
     // 5. Assemble the scene in a fixed order.
@@ -2262,6 +2339,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             }
         ));
     }
+    if let Some(c) = opts
+        .canopy
+        .as_ref()
+        .filter(|_| st.trees_from_canopy + st.tree_heights_from_canopy > 0)
+    {
+        scene.attribution.push_str(&format!("; {}", c.source));
+    }
     if let Some(h) = opts
         .heights
         .as_ref()
@@ -2326,7 +2410,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             "ground_msl_m": st.terrain_base,
             "units": "metres",
             "axes": "glTF: +x east, +y up, -z north (Fl0wers: x east, y north, z up)",
-            "tile": opts.clip.filter(|_| opts.tile_exact).map(|(c, r)| serde_json::json!({"centre_xy": c, "half_size_m": r})),
+            "tile": opts.clip.filter(|_| opts.tile_exact).map(|(c, r)| serde_json::json!({"centre_latlon": c, "half_size_m": r})),
         },
         "ground_cleaned": st.ground_cleaned.map(|c| serde_json::json!({"masked_share": c.masked, "mean_drop_m": c.mean_drop, "max_drop_m": c.max_drop})),
         "attribution": scene.attribution,

@@ -1,5 +1,8 @@
 //! `fl0wers` command-line tool.
 
+#[path = "../../fl0wers-mcp/src/chmfetch.rs"]
+#[allow(dead_code)]
+mod chmfetch;
 #[path = "../../fl0wers-mcp/src/dem.rs"]
 #[allow(dead_code)]
 mod dem;
@@ -71,6 +74,8 @@ OPTIONS:
                              holding it); options given here override it
       --fresh                download the map again even if a copy from the last week is
                              cached (map downloads are kept for 7 days)
+      --canopy               add the trees the map lacks and give every tree its real height,
+                             from Meta/WRI's 1 m canopy height map (a few MB per km², cached)
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -305,6 +310,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut place: Option<&String> = None;
     let mut radius = 250.0_f64;
     let mut terrain_auto = false;
+    let mut canopy = false;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -551,6 +557,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
             }
             "--keep-surface" => opts.clean_ground = false,
+            "--canopy" => canopy = true,
             "--fresh" => osmfetch::FRESH.store(true, std::sync::atomic::Ordering::Relaxed),
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
                 it.next();
@@ -671,6 +678,24 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
         let cache = std::env::temp_dir().join("fl0wers-dem");
         opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
+    }
+    if canopy {
+        // the requested area (not every node: long ways reach far)
+        let bbox = match opts.clip {
+            Some((c, r)) => {
+                let (dla, dlo) = (
+                    r * 1.1 / 111_195.0,
+                    r * 1.1 / (111_195.0 * c[0].to_radians().cos()),
+                );
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            None => dem::osm_bbox(&xml).ok_or("canopy: the map has no nodes")?,
+        };
+        let cache = std::env::temp_dir().join("fl0wers-chm");
+        match chmfetch::canopy_for(bbox, 20.0, &cache) {
+            Ok(c) => opts.canopy = Some(std::sync::Arc::new(c)),
+            Err(e) => eprintln!("note: {e}; trees from the map only"),
+        }
     }
     let (mut scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
     if let serde_json::Value::Object(m) = &mut scene.extras {
@@ -817,6 +842,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                         .map(|(k, v)| format!("{k} {v}"))
                         .collect::<Vec<_>>()
                         .join(", ")
+                );
+            }
+            if st.trees_from_canopy + st.tree_heights_from_canopy > 0 {
+                println!(
+                    "trees: {} added from the canopy height map, {} map trees got their measured height",
+                    st.trees_from_canopy, st.tree_heights_from_canopy
                 );
             }
             if let Some(r) = &st.ruin {

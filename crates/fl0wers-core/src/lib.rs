@@ -7,6 +7,7 @@
 //! exported as `.glb` and previewed as a PNG.
 
 pub mod build;
+pub mod canopy;
 pub mod engine;
 pub mod evidence;
 pub mod facade;

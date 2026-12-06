@@ -8,6 +8,7 @@
 
 #![recursion_limit = "256"]
 
+mod chmfetch;
 mod dem;
 mod osmfetch;
 
@@ -338,6 +339,21 @@ impl Server {
         if let Some(p) = a["heights_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             o.heights = Some(Arc::new(fl0wers_core::evidence::parse_heights(&text)?));
+        }
+        if a["canopy"].as_bool() == Some(true) {
+            let bbox = match o.clip {
+                Some((c, r)) => {
+                    let (dla, dlo) = (
+                        r * 1.1 / 111_195.0,
+                        r * 1.1 / (111_195.0 * c[0].to_radians().cos()),
+                    );
+                    [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+                }
+                None => dem::osm_bbox(&xml).ok_or("canopy: the map has no nodes")?,
+            };
+            if let Ok(c) = chmfetch::canopy_for(bbox, 20.0, &out_dir.join("chm")) {
+                o.canopy = Some(Arc::new(c));
+            }
         }
         if a["terrain"].as_str() == Some("auto") || a["terrain"].as_bool() == Some(true) {
             let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
@@ -812,6 +828,7 @@ fn tools() -> Value {
                     "lon": {"type": "number", "description": "Longitude of the centre (WGS84)."},
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
+                    "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},
                     "out_dir": {"type": "string", "description": "Folder for the output files (default ./fl0wers-out)."},
