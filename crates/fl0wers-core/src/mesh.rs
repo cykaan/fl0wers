@@ -151,15 +151,32 @@ pub fn ribbon(line: &[[f64; 2]], w: f64, z: f64) -> Mesh {
             [ax + nx, ay + ny, zf],
         );
     }
-    // Round-ish joints: a small square cap at every interior vertex hides gaps.
-    for p in line.iter().skip(1).take(line.len().saturating_sub(2)) {
-        let (x, y) = (p[0] as f32, p[1] as f32);
-        m.quad(
-            [x - h, y - h, zf],
-            [x + h, y - h, zf],
-            [x + h, y + h, zf],
-            [x - h, y + h, zf],
+    // Round joints: an octagon (inside the ribbon's width) at every bend hides the gaps;
+    // straight-through points need none (square caps there gave saw-tooth edges).
+    for i in 1..line.len().saturating_sub(1) {
+        let (a, p, b) = (line[i - 1], line[i], line[i + 1]);
+        let (d0, d1) = ([p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]);
+        let (l0, l1) = (
+            (d0[0] * d0[0] + d0[1] * d0[1]).sqrt(),
+            (d1[0] * d1[0] + d1[1] * d1[1]).sqrt(),
         );
+        if l0 < 1e-6 || l1 < 1e-6 {
+            continue;
+        }
+        let cos = (d0[0] * d1[0] + d0[1] * d1[1]) / (l0 * l1);
+        if cos > 0.995 {
+            continue;
+        }
+        let (x, y) = (p[0] as f32, p[1] as f32);
+        let ring: Vec<[f32; 3]> = (0..8)
+            .map(|k| {
+                let t = k as f32 / 8.0 * std::f32::consts::TAU;
+                [x + h * t.cos(), y + h * t.sin(), zf]
+            })
+            .collect();
+        for k in 1..7 {
+            m.tri(ring[0], ring[k], ring[k + 1]);
+        }
     }
     m
 }
