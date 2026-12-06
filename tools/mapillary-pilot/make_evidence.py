@@ -25,6 +25,24 @@ def cluster(vals, tol):
     return groups
 
 WM = json.load(open(OUT + 'wallmeasure.json'))
+def confidence(key, e, coverage_share):
+    """Geometric mean of the quality factors we have for a wall (0..1), and its tier:
+    A >= 0.6, B >= 0.35, else C (C walls are left to the style pack by the engine)."""
+    va = e.get('view_agreement')
+    shift = abs(va['shift_m']) if isinstance(va, dict) and 'shift_m' in va else (abs(va) if isinstance(va, (int, float)) else None)
+    f = {
+        'pose': 1.0 if e.get('anchored') else (max(0.2, 1 - shift / 2) if shift is not None else 0.5),
+        'plane': max(0.3, 1 - WM[key]['mad'] / 0.4) if e.get('plane') == 'measured' and key in WM else 0.45,
+        'frontal': min(1.0, max(0.1, (e.get('frontal', 0.7) - 0.5) / 0.5)),
+        'distance': 1.0 if e.get('dist_m', 15) <= 22 else max(0.3, 1 - (e['dist_m'] - 22) / 20),
+        'coverage': max(0.1, coverage_share),
+        'views': 1.0 if va is not None else 0.6,
+        'sky': 1 - max(0.0, e.get('sky_fraction', 0) - 0.3),
+    }
+    c = float(np.exp(np.mean(np.log([max(0.05, v) for v in f.values()]))))
+    return round(c, 2), ('A' if c >= 0.6 else 'B' if c >= 0.35 else 'C'), {k: round(v, 2) for k, v in f.items()}
+
+
 def relief_of(key, L):
     return [{'u0': round(r['s0'] / L, 4), 'u1': round(min(r['s1'], L) / L, 4), 'z0': r['z0'], 'z1': r['z1'], 'depth': r['depth']} for r in WM.get(key, {}).get('relief', [])]
 
@@ -77,6 +95,8 @@ for key, e in ev.items():
         'anchored': bool(e.get('anchored')), 'plane': e.get('plane', 'osm'), 'plane_offset_m': e.get('plane_offset_m', 0.0),
         'balconies': bal, 'relief': relief_of(key, L),
     })
+    conf, tier, factors = confidence(key, e, float(np.mean([s['columns_seen'] / max(1, len(columns)) for s in storeys])) if storeys else 0.0)
+    out['facades'][-1].update({'confidence': conf, 'tier': tier, 'confidence_factors': factors})
     zs = sorted(s['z'] for s in rows)
     spacing = float(np.median(np.diff(zs))) if len(zs) > 1 else 3.0
     spacing = min(max(spacing, 2.6), 4.2)

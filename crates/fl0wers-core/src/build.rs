@@ -2330,6 +2330,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         },
         "ground_cleaned": st.ground_cleaned.map(|c| serde_json::json!({"masked_share": c.masked, "mean_drop_m": c.mean_drop, "max_drop_m": c.max_drop})),
         "attribution": scene.attribution,
+        "photo_credits": opts.evidence.as_ref().filter(|_| st.walls_from_photo > 0).map(|e| e.credits()),
     });
     (scene, st)
 }

@@ -27,6 +27,9 @@ pub struct PhotoFacade {
     /// Positions are true positions along the wall (wall plane measured from several
     /// photos that agree), not just a count and spacing to centre on the wall.
     pub anchored: bool,
+    /// Mapillary image id and photographer, for the credit line.
+    pub pano: Option<String>,
+    pub photographer: Option<String>,
     pub balconies: Vec<PhotoBalcony>,
     pub relief: Vec<PhotoRelief>,
 }
@@ -60,6 +63,8 @@ pub struct Evidence {
     pub levels: BTreeMap<i64, f64>,
     pub source: String,
     pub photographers: BTreeSet<String>,
+    /// Walls the photo step itself rated tier C (low confidence): left to the style pack.
+    pub low_confidence: usize,
 }
 
 fn id_of(v: &Value) -> Option<i64> {
@@ -89,6 +94,11 @@ pub fn parse(text: &str) -> Result<Evidence, String> {
         .into_iter()
         .flatten()
     {
+        // the photo step rates each wall A/B/C; C walls are not trusted over the style pack
+        if f.get("tier").and_then(|t| t.as_str()) == Some("C") {
+            ev.low_confidence += 1;
+            continue;
+        }
         let (Some(way), Some(a), Some(b)) = (
             f.get("way").and_then(id_of),
             f.get("a").and_then(pair),
@@ -178,6 +188,15 @@ pub fn parse(text: &str) -> Result<Evidence, String> {
                 .and_then(|x| x.as_bool())
                 .unwrap_or(false),
             anchored: f.get("anchored").and_then(|x| x.as_bool()).unwrap_or(false),
+            pano: f.get("pano").and_then(|x| match x {
+                Value::String(s) => Some(s.clone()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            }),
+            photographer: f
+                .get("photographer")
+                .and_then(|x| x.as_str())
+                .map(String::from),
             balconies,
             relief,
         });
@@ -204,6 +223,25 @@ pub fn parse(text: &str) -> Result<Evidence, String> {
 pub struct Heights {
     pub source: String,
     pub by_way: BTreeMap<i64, f64>,
+}
+
+impl Evidence {
+    /// Credit lines in the form Mapillary asks for, one per photo used.
+    pub fn credits(&self) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        self.facades
+            .iter()
+            .filter_map(|f| {
+                let id = f.pano.as_ref()?;
+                seen.insert(id.clone()).then(|| {
+                    let who = f.photographer.as_deref().unwrap_or("unknown");
+                    format!(
+                        "Street-level image {id} [https://www.mapillary.com/app/?pKey={id}] by {who} [https://www.mapillary.com/app/user/{who}], licensed under CC-BY-SA"
+                    )
+                })
+            })
+            .collect()
+    }
 }
 
 pub fn parse_heights(text: &str) -> Result<Heights, String> {
@@ -244,5 +282,18 @@ mod tests {
         assert_eq!(ev.facades[0].storeys[0].1, vec![0.2, 0.5]); // 1.7 dropped
         assert_eq!(ev.levels.get(&7), Some(&4.0));
         assert!(ev.photographers.contains("x"));
+    }
+
+    #[test]
+    fn low_tier_walls_fall_back_to_the_style() {
+        let ev = super::parse(
+            r#"{"facades":[{"way":7,"a":[38.0,38.0],"b":[38.0,38.001],"tier":"C","confidence":0.1,
+            "storeys":[{"z":5.0,"u":[0.2,0.5]}]},{"way":8,"a":[38.0,38.0],"b":[38.0,38.001],"tier":"B",
+            "storeys":[{"z":5.0,"u":[0.2,0.5]}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(ev.facades.len(), 1);
+        assert_eq!(ev.facades[0].way, 8);
+        assert_eq!(ev.low_confidence, 1);
     }
 }

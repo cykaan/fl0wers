@@ -866,6 +866,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "photos: {} walls built from street photos ({} anchored at true positions), {} windows, {} balconies, {} relief blocks, {} buildings got their storey count from photos",
                 st.walls_from_photo, st.walls_anchored, st.windows_from_photo, st.balconies_from_photo, st.relief_blocks, st.heights_from_photo
             );
+            if let Some(n) = opts
+                .evidence
+                .as_ref()
+                .map(|e| e.low_confidence)
+                .filter(|n| *n > 0)
+            {
+                println!(
+                    "photos: {n} walls rated low confidence (tier C) were left to the style pack"
+                );
+            }
         }
         if opts.evidence.is_some() || st.terrain_base.is_some() || st.heights_from_dataset > 0 {
             println!("attribution: {}", scene.attribution);

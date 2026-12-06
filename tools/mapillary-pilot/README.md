@@ -43,6 +43,24 @@ moving some of them breaks that, while the Malatya map itself is off. So: measur
 the raw Mapillary frame (default); registration only for areas whose map is trusted.
 `FL0WERS_REGISTER=register.json` turns it on in `geo.load_cams`.
 
+Other steps after Arnis (pilot measurements):
+- `visibility.py` – choose photos per wall from camera positions before downloading (in
+  front, 4-35 m, < 60 deg off square, > 12 deg wide, 9-point line of sight past every
+  outline), then blur/night/exposure gates on 512 px previews. Pilot: 48 walls in reach,
+  48 of the 54 (hand-picked) panoramas needed, all previews pass.
+- `fuse.py` – up to three photos of a wall lined up by phase correlation (dropped over
+  1.5 m, single best view when the residual is over 0.75 m), exposure matched in OkLab,
+  weighted per-pixel median, holes under 1.5 m filled. Pilot: on 3 walls the third photo was
+  1.9-5.6 m off and dropped; with two photos left the median mostly keeps the best view, so
+  parked cars only vanish where three photos agree.
+- `make_evidence.py` – each wall gets `confidence` (geometric mean of pose, plane, frontal
+  view, distance, window coverage, view count, sky) and `tier` A/B/C; the engine leaves C
+  walls to the style pack. The 7 kept pilot walls all rate A (they already passed the strict
+  filters). Credit lines in the form Mapillary asks for go into the .glb (`photo_credits`).
+- `fl0wers openings` (Rust, in the engine) – the rule-based window/door/shop finder that
+  replaces the AGPL detector on the main path; first version, still to be tuned on a
+  hand-labelled golden set.
+
 Measured results (pilot, own cloud):
 
 | Check | Before | After |
