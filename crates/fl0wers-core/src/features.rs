@@ -778,7 +778,7 @@ pub fn build(
                 return Some(("ground_water", "water", C_WATER, 0.05, "water areas"));
             }
             if is(t, "landuse", &["forest"]) || is(t, "natural", &["wood"]) {
-                return Some(("ground_woods", "woodland", C_WOOD_GROUND, 0.02, "woods"));
+                return Some(("ground_woods", "woodland", C_WOOD_GROUND, 0.028, "woods"));
             }
             if is(t, "leisure", &["park", "garden", "dog_park"])
                 || is(
