@@ -2,3 +2,4 @@ target/
 *.glb
 *.png
 !docs/*.png
+mapillary_token.txt
