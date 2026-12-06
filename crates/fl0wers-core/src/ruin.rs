@@ -136,6 +136,20 @@ fn cube(m: &mut Mesh, cx: f64, cy: f64, z0: f64, sx: f64, sy: f64, h: f64, yaw: 
     }
 }
 
+/// A tuft: an n-sided pyramid (grass, weeds, bushes).
+#[allow(clippy::too_many_arguments)]
+fn tuft(m: &mut Mesh, cx: f64, cy: f64, z: f64, r: f64, h: f64, n: usize, twist: f64) {
+    let f = |x: f64, y: f64, z: f64| [x as f32, y as f32, z as f32];
+    let top = f(cx, cy, z + h);
+    for i in 0..n {
+        let a0 = twist + i as f64 / n as f64 * std::f64::consts::TAU;
+        let a1 = twist + (i + 1) as f64 / n as f64 * std::f64::consts::TAU;
+        let p0 = f(cx + r * a0.cos(), cy + r * a0.sin(), z);
+        let p1 = f(cx + r * a1.cos(), cy + r * a1.sin(), z);
+        m.tri(p0, p1, top);
+    }
+}
+
 fn point_in(ring: &[P2], p: P2) -> bool {
     crate::roof::contains(ring, p)
 }
@@ -307,21 +321,32 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
             let g = &scene.parts[gi].mesh;
             let (mut keep, mut broken) = (Mesh::default(), Mesh::default());
             let pos = &g.positions;
-            // panes are quads: two triangles in a row
-            for (qi, q) in g.indices.chunks(6).enumerate() {
+            // a pane is a triangle plus the next one when they share an edge
+            let tris: Vec<&[u32]> = g.indices.chunks(3).filter(|t| t.len() == 3).collect();
+            let mut i = 0;
+            while i < tris.len() {
+                // shared corners by position (panes may not share vertex indices)
+                let pair = i + 1 < tris.len()
+                    && tris[i]
+                        .iter()
+                        .filter(|&&v| {
+                            tris[i + 1]
+                                .iter()
+                                .any(|&w| pos[v as usize] == pos[w as usize])
+                        })
+                        .count()
+                        >= 2;
                 let target = if rng.unit() < k.broken {
                     &mut broken
                 } else {
                     &mut keep
                 };
-                for t in q.chunks(3) {
-                    if t.len() == 3 {
-                        target.tri(pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
-                    }
+                for t in &tris[i..if pair { i + 2 } else { i + 1 }] {
+                    target.tri(pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
                 }
-                let _ = qi;
+                i += if pair { 2 } else { 1 };
             }
-            rep.broken_windows = broken.tri_count() / 2;
+            rep.broken_windows = broken.tri_count().div_ceil(2);
             scene.parts[gi].mesh = keep;
             scene.parts.push(Part {
                 name: "facade_glass_broken".into(),
@@ -375,9 +400,13 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                 let p1 = [p0[0] + u[0] * w, p0[1] + u[1] * w];
                 let g0 = gz(p0[0], p0[1]).min(*z0);
                 let f = |p: P2, z: f64| [p[0] as f32, p[1] as f32, z as f32];
-                // leaves on both faces so the ivy shows from outside
-                ivy.quad(f(p0, g0), f(p1, g0), f(p1, z0 + hcol), f(p0, z0 + hcol));
-                ivy.quad(f(p1, g0), f(p0, g0), f(p0, z0 + hcol), f(p1, z0 + hcol));
+                // a thin mat of leaves (front and back a few cm apart, never coincident)
+                let q0 = [p0[0] - out[0] * 0.04, p0[1] - out[1] * 0.04];
+                let q1 = [p1[0] - out[0] * 0.04, p1[1] - out[1] * 0.04];
+                let top = z0 + hcol;
+                ivy.quad(f(p0, g0), f(p1, g0), f(p1, top), f(p0, top));
+                ivy.quad(f(q1, g0), f(q0, g0), f(q0, top), f(q1, top));
+                ivy.quad(f(p0, top), f(p1, top), f(q1, top), f(q0, top));
                 // a few leaf tufts standing out
                 if rng.unit() < 0.3 {
                     let tz = z0 + hcol * rng.unit();
@@ -474,18 +503,16 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                         c[1] + ny * (rng.unit() - 0.5) * half,
                     );
                     let g = surf([cx, cy]);
-                    let mut tuft = Mesh::default();
-                    cube(
-                        &mut tuft,
+                    tuft(
+                        &mut weeds,
                         cx,
                         cy,
                         g - 0.01,
-                        0.35,
-                        0.35,
-                        0.25 + rng.unit() * 0.25,
+                        0.25,
+                        0.3 + rng.unit() * 0.3,
+                        5,
                         rng.unit() * 3.0,
                     );
-                    weeds.append(&tuft);
                     rep.plants += 1;
                 }
             }
@@ -520,14 +547,14 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                 let off = width / 2.0 + 0.2 + rng.unit() * 0.6;
                 let p = [c[0] - yaw.sin() * off * side, c[1] + yaw.cos() * off * side];
                 let g = gz(p[0], p[1]);
-                cube(
+                tuft(
                     &mut weeds,
                     p[0],
                     p[1],
-                    g,
-                    0.5 + rng.unit() * 0.6,
-                    0.4,
-                    0.3 + rng.unit() * 0.5 * k.growth,
+                    g - 0.02,
+                    0.3 + rng.unit() * 0.4,
+                    0.35 + rng.unit() * 0.6 * k.growth,
+                    6,
                     rng.unit() * 3.0,
                 );
                 rep.plants += 1;
@@ -739,10 +766,20 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                         [s[0] as f64 + r0 * a.cos(), s[1] as f64 + r0 * a.sin()]
                     })
                     .collect();
-                if let Some(m) = mesh::extrude(&ring, s[2] as f64 - 0.1, s[2] as f64 + h) {
+                if let Some(m) = mesh::extrude(&ring, s[2] as f64 - 0.1, s[2] as f64 + h * 0.45) {
                     bushes.append(&m);
-                    rep.plants += 1;
                 }
+                tuft(
+                    &mut bushes,
+                    s[0] as f64,
+                    s[1] as f64,
+                    s[2] as f64 + h * 0.45,
+                    r0,
+                    h * 0.55,
+                    6,
+                    0.0,
+                );
+                rep.plants += 1;
             }
         }
     }
