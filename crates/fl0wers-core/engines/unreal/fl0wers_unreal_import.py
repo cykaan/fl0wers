@@ -100,6 +100,14 @@ def _walkable(mesh):
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
 
 
+def _try_set(obj, prop, value):
+    try:
+        if obj is not None:
+            obj.set_editor_property(prop, value)
+    except Exception as e:  # older engine versions may lack a property
+        _warn("could not set %s: %s" % (prop, e))
+
+
 def _tag(actor, folder, label, tags):
     actor.set_actor_label(label)
     actor.set_folder_path("Fl0wers/" + folder)
@@ -228,8 +236,14 @@ def main():
                     unreal.Rotator(roll=0.0, pitch=-45.0, yaw=-30.0),
                 )
                 _tag(sun, "Lighting", "Sun", [])
-                for cls, label in ((unreal.SkyLight, "SkyLight"), (unreal.SkyAtmosphere, "Sky")):
-                    _tag(actors.spawn_actor_from_class(cls, unreal.Vector(0, 0, 0), _rot(0)), "Lighting", label, [])
+                # The sun drives the sky colour; the sky light keeps re-capturing the sky.
+                _try_set(sun.get_component_by_class(unreal.DirectionalLightComponent), "atmosphere_sun_light", True)
+                sky_light = actors.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 0), _rot(0))
+                _try_set(sky_light.get_component_by_class(unreal.SkyLightComponent), "real_time_capture", True)
+                _tag(sky_light, "Lighting", "SkyLight", [])
+                _tag(actors.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), _rot(0)), "Lighting", "Sky", [])
+                fog = actors.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), _rot(0))
+                _tag(fog, "Lighting", "Fog", [])
 
     _say(
         "done: %d spawns, %d cover, %d loot, %d rooms. Map data: %s"

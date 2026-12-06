@@ -4,7 +4,7 @@
 //! converted to glTF's Y-up metres: (x, y, z) -> (x, z, -y).
 
 use crate::build::Scene;
-use serde_json::json;
+use serde_json::{json, Value};
 
 fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 {
@@ -32,6 +32,9 @@ pub fn write(scene: &Scene) -> Vec<u8> {
     let mut meshes = Vec::new();
     let mut materials = Vec::new();
     let mut nodes = Vec::new();
+    // One material per distinct look: parts that share a name and colour share the material,
+    // so engines do not import dozens of copies (Unreal renames each copy otherwise).
+    let mut mat_index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
     for (i, part) in scene.parts.iter().enumerate() {
         let m = &part.mesh;
@@ -73,17 +76,33 @@ pub fn write(scene: &Scene) -> Vec<u8> {
         accessors.push(json!({"bufferView": vi, "componentType": 5125, "count": m.indices.len(), "type": "SCALAR"}));
 
         let c = part.material.color;
-        materials.push(json!({
-            "name": part.material.name,
+        let key = format!("{}|{:?}|{}", part.material.name, c, part.material.roughness);
+        let mi = match mat_index.get(&key) {
+            Some(&k) => k,
+            None => {
+                let taken = materials
+                    .iter()
+                    .any(|m: &Value| m["name"] == json!(part.material.name));
+                let name = if taken {
+                    format!("{}_{}", part.material.name, materials.len())
+                } else {
+                    part.material.name.clone()
+                };
+                materials.push(json!({
+            "name": name,
             "pbrMetallicRoughness": {
                 "baseColorFactor": [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), 1.0],
                 "metallicFactor": 0.0,
                 "roughnessFactor": part.material.roughness
             }
-        }));
+                }));
+                mat_index.insert(key, materials.len() - 1);
+                materials.len() - 1
+            }
+        };
         meshes.push(json!({
             "name": part.name,
-            "primitives": [{"attributes": {"POSITION": a0, "NORMAL": a0 + 1}, "indices": a0 + 2, "material": i}]
+            "primitives": [{"attributes": {"POSITION": a0, "NORMAL": a0 + 1}, "indices": a0 + 2, "material": mi}]
         }));
         nodes.push(json!({"name": part.name, "mesh": i}));
     }

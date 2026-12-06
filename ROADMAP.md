@@ -137,7 +137,8 @@ in shopping streets, regional priors from photos.
 
 Unreal first (PIAP runs on Unreal): GLB + markers in UE centimetres + an editor Python script
 (PlayerStarts, tagged TargetPoints, NavMeshBoundsVolume, collision). Godot and Unity get the same
-package. Checked with a stand-in Unreal module in CI; not yet tried inside a real editor.
+package. Unreal script tested in UE 5.7 (all markers land on the ground, collision on, re-run
+replaces); CI also dry-runs it. Godot and Unity not yet tried in their editors.
 Next: a runtime loader (Blueprint/C++ reading the manifest) and World Partition for big areas.
 
 ## Measures

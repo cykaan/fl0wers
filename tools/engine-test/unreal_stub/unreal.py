@@ -67,6 +67,14 @@ class Actor(_Props):
         xs = [p[0] for p in self.mesh.pts]; ys = [p[1] for p in self.mesh.pts]; zs = [p[2] for p in self.mesh.pts]
         c = Vector((min(xs)+max(xs))/2, (min(ys)+max(ys))/2, (min(zs)+max(zs))/2)
         return c, Vector((max(xs)-min(xs))/2, (max(ys)-min(ys))/2, (max(zs)-min(zs))/2)
+class _Comp(_Props): pass
+class DirectionalLightComponent(_Comp): pass
+class SkyLightComponent(_Comp): pass
+def _get_comp(self, cls):
+    c = self.__dict__.setdefault("_comps", {})
+    return c.setdefault(cls, cls())
+Actor.get_component_by_class = _get_comp
+class ExponentialHeightFog(Actor): pass
 class PlayerStart(Actor): pass
 class TargetPoint(Actor): pass
 class NavMeshBoundsVolume(Actor): pass

@@ -129,8 +129,9 @@ for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage 
 `--godot <dir>` and `--unity <dir>` write the same package for Godot 4 (an EditorScript: collision,
 a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers > Import Level;
 needs glTFast or UnityGLTF; markers carry a `Fl0wersMarker` component).
-`tools/engine-test/check_unreal.py` dry-runs the Unreal script outside Unreal (CI runs it); the
-scripts themselves still want a first try inside each editor.
+The Unreal script is tested in Unreal Engine 5.7 (import, markers on the ground, collision,
+re-run, lights; see docs/unreal_57.png); `tools/engine-test/check_unreal.py` dry-runs it outside
+Unreal on every CI run. The Godot and Unity scripts still want a first try in their editors.
 
 ## Numbers (release build, one laptop-class CPU core)
 
