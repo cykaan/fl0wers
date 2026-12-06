@@ -28,12 +28,31 @@ class Fl0wersRequest(unreal.Object):
     interiors = unreal.uproperty(bool, meta={"DisplayName": "İç mekânlar (merdiven, odalar, dükkânlar)", "Category": "Fl0wers"})
     interiors_radius_m = unreal.uproperty(float, meta={"DisplayName": "İç mekân yarıçapı (metre, ortadan)", "Category": "Fl0wers"})
     real_terrain = unreal.uproperty(bool, meta={"DisplayName": "Gerçek arazi yükseklikleri", "Category": "Fl0wers"})
+    condition = unreal.uproperty(str, meta={"DisplayName": "Şehrin hâli: normal / eskimiş / terk edilmiş / kıyamet", "Category": "Fl0wers"})
+    condition_level = unreal.uproperty(float, meta={"DisplayName": "Ne kadar (0-1)", "Category": "Fl0wers", "ClampMin": "0", "ClampMax": "1"})
     add_to_map = unreal.uproperty(bool, meta={"DisplayName": "Haritaya ekle (önceki yerler kalsın, yan yana hizalı)", "Category": "Fl0wers"})
     new_origin = unreal.uproperty(bool, meta={"DisplayName": "Yeni harita: başlangıç noktasını buraya taşı", "Category": "Fl0wers"})
 
 
 _last = {"place": "", "latitude": 0.0, "longitude": 0.0, "radius_m": 250.0, "interiors": True,
-         "interiors_radius_m": 150.0, "real_terrain": False, "add_to_map": True, "new_origin": False}
+         "interiors_radius_m": 150.0, "real_terrain": False, "add_to_map": True, "new_origin": False,
+         "condition": "normal", "condition_level": 1.0}
+
+
+def ruin_args(values, seed=1):
+    """--ruin options for the chosen condition (Turkish or English words both work)."""
+    c = (values.get("condition") or "normal").strip().lower()
+    kind = None
+    if c.startswith(("eski", "aged", "old")):
+        kind = "aged"
+    elif c.startswith(("terk", "aband")):
+        kind = "abandoned"
+    elif c.startswith(("kıyam", "kiyam", "apoc", "post")):
+        kind = "apocalyptic"
+    if kind is None:
+        return []
+    lvl = max(0.0, min(1.0, float(values.get("condition_level", 1.0))))
+    return ["--ruin", kind, "--ruin-level", "%.2f" % lvl, "--ruin-seed", str(seed)]
 
 TILE = 500.0  # metres; every fetch is laid out on this grid from the map's origin
 CHUNK = 250.0  # metres; each square is split into cells so World Partition streams them
@@ -68,6 +87,7 @@ def build_args(values, out_dir):
         args += ["--interiors-around", "%.0f" % max(10.0, values["interiors_radius_m"])]
     if values["real_terrain"]:
         args += ["--terrain", "auto"]
+    args += ruin_args(values)
     args += ["--unreal", out_dir]
     return args
 
@@ -147,6 +167,7 @@ def fetch_tiles(values):
             terrain = (origin.get("height") is not None) if origin else values["real_terrain"]
             if terrain:
                 args += ["--terrain", "auto"]
+            args += ruin_args(values, (i * 73856093 ^ j * 19349663) & 0x7FFFFFFF)
             args += ["--unreal", out_dir]
             _run(args)
             if origin is None:

@@ -42,6 +42,10 @@ OPTIONS:
       --save-osm <file.osm>  keep a copy of the downloaded map
       --origin <lat,lon[,h]> fixed 0,0 point (and ground height there, m above sea level) so
                              separately built levels line up
+      --ruin <kind>          age the place: aged (eskimiş), abandoned (terk edilmiş) or
+                             apocalyptic (kıyamet sonrası): dirt, broken windows, ivy, cracked
+                             roads, weeds, wrecked cars and dolmuş, rubble, collapsed blocks
+      --ruin-level <0-1>     how far gone (default 1)   --ruin-seed <n>  another variation
       --chunk <m>            split the level into square cells of this size (separate nodes,
                              for streaming: Unreal World Partition and the like)
       --tile <i,j>           build square i,j (east, north) of a grid from --origin; squares
@@ -117,6 +121,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut tile: Option<(i64, i64)> = None;
     let mut tile_size = 1000.0_f64;
     let mut chunk: Option<f64> = None;
+    let mut ruin_level = 1.0_f64;
+    let mut ruin_seed = 1u64;
     let mut out: Option<&String> = None;
     let mut preview: Option<&String> = None;
     let mut view = render::View::Iso;
@@ -297,6 +303,26 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
                 tile = Some((p[0], p[1]));
             }
+            "--ruin" => {
+                let v = need(&mut it, a)?;
+                let preset = fl0wers_core::ruin::Ruin::parse(v)
+                    .ok_or(format!("--ruin: aged, abandoned or apocalyptic, not '{v}'"))?;
+                opts.ruin = Some(fl0wers_core::ruin::Ruin {
+                    preset,
+                    level: 1.0,
+                    seed: 1,
+                });
+            }
+            "--ruin-level" => {
+                ruin_level = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--ruin-level wants a number from 0 to 1".to_string())?;
+            }
+            "--ruin-seed" => {
+                ruin_seed = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--ruin-seed wants a whole number".to_string())?;
+            }
             "--chunk" => {
                 let c: f64 = need(&mut it, a)?
                     .parse()
@@ -365,6 +391,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if !opts.styles.styles.contains_key(id) {
             return Err(format!("unknown style '{id}' (see --list-styles)"));
         }
+    }
+    if let Some(r) = opts.ruin.as_mut() {
+        r.level = ruin_level.clamp(0.0, 1.0);
+        r.seed = ruin_seed;
     }
     if let Some((i, j)) = tile {
         // one square of a grid laid out from the origin: neighbours meet edge to edge
@@ -580,6 +610,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
                 st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls
             );
+            if let Some(r) = &st.ruin {
+                println!(
+                    "ruin: {} buildings collapsed ({} rubble pieces), ivy on {} walls, {} windows broken, {} cracks, {} potholes, {} cars, {} minibuses, {} burnt wrecks, {} barricades, {} litter, {} plants",
+                    r.collapsed, r.rubble, r.ivy_walls, r.broken_windows, r.cracks, r.potholes, r.cars, r.minibuses, r.burnt, r.barricades, r.litter, r.plants
+                );
+            }
             if st.on_bridges > 0 {
                 println!(
                     "bridges: {} buildings stand on a bridge deck",

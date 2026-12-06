@@ -198,6 +198,8 @@ impl Scene {
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
+    /// Age or ruin the level (aged, abandoned, post-apocalyptic).
+    pub ruin: Option<crate::ruin::Ruin>,
     /// Fixed (lat, lon) for the scene's 0,0 and, optionally, the ground height there (m above
     /// sea level) for 0 m: levels built with the same origin line up side by side.
     pub origin: Option<([f64; 2], Option<f64>)>,
@@ -252,6 +254,7 @@ pub struct BuildOptions {
 impl Default for BuildOptions {
     fn default() -> Self {
         Self {
+            ruin: None,
             origin: None,
             tile_exact: false,
             street_objects: Vec::new(),
@@ -279,6 +282,8 @@ impl Default for BuildOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
+    /// What the ruin pass added (with --ruin).
+    pub ruin: Option<crate::ruin::Report>,
     /// Big or odd-shaped buildings fitted out with the ring plan.
     pub interiors_big: usize,
     /// Buildings standing on bridge decks.
@@ -1115,6 +1120,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut g_buildings: Vec<crate::gameplay::GBuilding> = Vec::new();
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
+    let mut r_buildings: Vec<(i64, Vec<P2>, f64, f64)> = Vec::new();
+    let mut r_roads: Vec<(Vec<P2>, f64, f64)> = Vec::new();
     let mut g_rooms: Vec<crate::interior::Room> = Vec::new();
     // ministries, schools, hotels... mapped as points inside buildings
     let prog_pois: Vec<(P2, &'static str)> = osm
@@ -1422,6 +1429,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     st.on_bridges += 1;
                 }
             }
+        }
+        if opts.ruin.is_some() && !c.is_part && min_z < 0.5 && !c.outer.is_empty() {
+            r_buildings.push((c.way, c.outer.clone(), lift as f64, wall_top + lift as f64));
         }
         if opts.gameplay && min_z < 0.5 {
             g_buildings.push(crate::gameplay::GBuilding {
@@ -1804,6 +1814,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 if opts.gameplay {
                     g_roads.push((line.clone(), width));
                 }
+                if opts.ruin.is_some() {
+                    r_roads.push((line.clone(), width, lift));
+                }
                 let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
@@ -2015,6 +2028,30 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             },
             names.join(", ")
         ));
+    }
+    if let Some(r) = opts.ruin.as_ref() {
+        let rep = crate::ruin::apply(
+            &mut scene,
+            r,
+            &crate::ruin::Input {
+                buildings: &r_buildings,
+                roads: &r_roads,
+                gz: &gz,
+            },
+        );
+        if let Some(g) = scene.gameplay.as_mut() {
+            for (p, heading, kind) in &rep.cover {
+                g.cover.push(crate::gameplay::Marker {
+                    x: p[0],
+                    y: p[1],
+                    z: p[2],
+                    heading: *heading,
+                    kind: kind.to_string(),
+                    way: 0,
+                });
+            }
+        }
+        st.ruin = Some(rep);
     }
     st.tris = scene.tri_count();
     if let Some((lo, hi)) = scene.bounds() {

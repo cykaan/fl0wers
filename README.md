@@ -112,6 +112,17 @@ Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 `.osm.pbf` input and an Unreal level manifest.
 
+## Aged, abandoned, post-apocalyptic
+
+`--ruin aged|abandoned|apocalyptic` (agents: `"ruin"`; the Unreal menu: "Şehrin hâli") turns
+the real place into an older or ruined one, from the map and a seed (`--ruin-seed`), scaled by
+`--ruin-level 0..1`: dirt and faded colours, broken windows, ivy climbing walls, collapsed
+upper storeys with rubble heaps, cracked roads with potholes and weeds, abandoned and rusting
+cars and dolmuş minibuses (some across the lanes, some on flat tyres), burnt wrecks, litter,
+barricades across streets, bushes over parks. Wrecks, rubble and barricades become cover
+points in the gameplay layer. See docs/ruin_apocalyptic_kizilay.png and
+docs/ruin_ivy_broken_windows.png.
+
 ## Big and odd-shaped buildings inside
 
 Buildings too big (over 3000 m²) or too odd in shape for the room-and-hall plans get a ring

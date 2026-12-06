@@ -18,6 +18,7 @@ pub mod mesh;
 pub mod osm;
 pub mod render;
 pub mod roof;
+pub mod ruin;
 pub mod style;
 pub mod terrain;
 
