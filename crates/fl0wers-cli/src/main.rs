@@ -42,6 +42,8 @@ OPTIONS:
       --save-osm <file.osm>  keep a copy of the downloaded map
       --origin <lat,lon[,h]> fixed 0,0 point (and ground height there, m above sea level) so
                              separately built levels line up
+      --chunk <m>            split the level into square cells of this size (separate nodes,
+                             for streaming: Unreal World Partition and the like)
       --tile <i,j>           build square i,j (east, north) of a grid from --origin; squares
                              meet edge to edge (--tile-size, default 1000 m)
       --interiors-around <m> fit out only buildings within this many metres of the middle
@@ -114,6 +116,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
     let mut tile_size = 1000.0_f64;
+    let mut chunk: Option<f64> = None;
     let mut out: Option<&String> = None;
     let mut preview: Option<&String> = None;
     let mut view = render::View::Iso;
@@ -294,6 +297,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
                 tile = Some((p[0], p[1]));
             }
+            "--chunk" => {
+                let c: f64 = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--chunk wants metres".to_string())?;
+                if !(25.0..=2000.0).contains(&c) {
+                    return Err("--chunk must be between 25 and 2000 m".into());
+                }
+                chunk = Some(c);
+            }
             "--tile-size" => {
                 tile_size = need(&mut it, a)?
                     .parse()
@@ -435,6 +447,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
         opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
     }
     let (scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
+    let scene = match chunk {
+        Some(c) => scene.chunked(c),
+        None => scene,
+    };
     let t_build = t0.elapsed();
 
     if let Some(path) = out {

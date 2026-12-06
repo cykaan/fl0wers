@@ -130,14 +130,17 @@ def _centre(b):
 def _check_landing(actors_by_name, man):
     """Compare the imported ground with where the manifest expects it."""
     want = man.get("ground_bounds")
-    ground = None
+    lo, hi = None, None
     for k, a in actors_by_name.items():
-        if re.sub(r"^(SM_)+", "", k) == "ground":
-            ground = a
-    if not want or ground is None:
+        base = re.sub(r"^(SM_)+", "", k)
+        if base == "ground" or base.startswith("ground__"):  # whole, or split into cells
+            o, e = a.get_actor_bounds(False)
+            l, h = [o.x - e.x, o.y - e.y, o.z - e.z], [o.x + e.x, o.y + e.y, o.z + e.z]
+            lo = l if lo is None else [min(lo[i], l[i]) for i in range(3)]
+            hi = h if hi is None else [max(hi[i], h[i]) for i in range(3)]
+    if not want or lo is None:
         return 1.0
-    origin, extent = ground.get_actor_bounds(False)
-    got = [origin.x, origin.y, origin.z]
+    got = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
     exp = _centre(want)
     size = max(want["max"][0] - want["min"][0], want["max"][1] - want["min"][1], 1.0)
     tol = max(0.02 * size, 200.0)

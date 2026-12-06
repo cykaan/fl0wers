@@ -16,6 +16,13 @@ def _add_menu():
         unreal.ToolMenuStringCommandType.PYTHON, "", "import fl0wers_panel; fl0wers_panel.open_panel()"
     )
     sub.add_menu_entry("Fl0wers", entry)
+    world = unreal.ToolMenuEntry(name="Fl0wersNewWorld", type=unreal.MultiBlockType.MENU_ENTRY)
+    world.set_label("Yeni açık dünya haritası (New open-world map)")
+    world.set_tool_tip("World Partition haritası açar ve başlangıç noktasını sıfırlar; uzak kareler yüklenmez.")
+    world.set_string_command(
+        unreal.ToolMenuStringCommandType.PYTHON, "", "import fl0wers_panel; fl0wers_panel.new_world()"
+    )
+    sub.add_menu_entry("Fl0wers", world)
     menus.refresh_all_widgets()
 
 

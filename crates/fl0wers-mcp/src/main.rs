@@ -6,6 +6,8 @@
 //! and the preview image. Levels stay in memory, so `render_level` can look at them
 //! again from another side or closer up without rebuilding.
 
+#![recursion_limit = "256"]
+
 mod dem;
 mod osmfetch;
 
@@ -382,6 +384,11 @@ impl Server {
                 if o.gameplay_markers { " (shown as posts: green spawns, yellow cover, blue loot)" } else { "" }
             );
         }
+        let scene = match a["chunk_m"].as_f64() {
+            Some(c) if (25.0..=2000.0).contains(&c) => scene.chunked(c),
+            Some(_) => return Err("chunk_m must be between 25 and 2000".into()),
+            None => scene,
+        };
         for e in &engines {
             let dir = out_dir.join(format!("{name}_{}", e.name()));
             let files = fl0wers_core::engine::write_package(
@@ -745,6 +752,7 @@ fn tools() -> Value {
                     "evidence_path": {"type": "string", "description": "Facade evidence JSON from street photos (tools/mapillary-pilot)."},
                     "gameplay": {"type": "boolean", "description": "Also compute the gameplay layer and write <name>.gameplay.json: a walkable grid (2 m cells: building, open ground, road, too steep), cover points along walls, loot points at doors (by kind: shop, home, workshop, office, public, landmark), and spawn points spread over the open ground."},
                     "engine": {"description": "Also write a ready-to-import package for a game engine, in <out_dir>/<name>_<engine>/: the level GLB, the gameplay points converted to that engine's axes and units, and an editor script that imports both. \"unreal\" (UE5: centimetres, Z up; Python editor script places PlayerStarts, tagged TargetPoints for cover/loot/rooms and a NavMeshBoundsVolume), \"godot\" (Godot 4 EditorScript: collision, navigation region, Marker3D groups) or \"unity\" (C# editor menu; needs glTFast or UnityGLTF). A list writes several. Turns the gameplay layer on.", "oneOf": [{"type": "string", "enum": ["unreal", "godot", "unity"]}, {"type": "array", "items": {"type": "string", "enum": ["unreal", "godot", "unity"]}}]},
+                    "chunk_m": {"type": "number", "minimum": 25, "maximum": 2000, "description": "Split the level into square cells of this size (each part becomes one node per cell, named <part>__c<i>_<j>) so a game engine can stream and cull it cell by cell (Unreal World Partition). 125 is a good size."},
                     "interiors": {"type": "boolean", "description": "Make ground floors enterable: doors stand open, and four-sided buildings get rooms (partition walls with doorways, floor, ceiling) named by building kind (living room, kitchen, shop floor, workshop, office...). With gameplay on, rooms and in-room loot points go into the gameplay file."},
                     "interiors_near": {"type": "object", "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}, "radius_m": {"type": "number", "description": "Default 100."}}, "required": ["lat", "lon"], "description": "Fit out only the buildings within radius_m of this point (e.g. around the player's start), to keep big levels light; turns interiors on. Each fitted building's insides are separate nodes in the .glb (interior_<way id>_walls/_furniture/_floors/_ceilings), so a game can stream them in and out."},
                     "shop_file_path": {"type": "string", "description": "JSON {\"<way id>\": \"<shop>\"} saying what shops sell where the map does not (bakery, pharmacy, cafe, barber...), e.g. read from street photos. Shops still unknown get a trade chosen by Fl0wers."},

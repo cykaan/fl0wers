@@ -36,6 +36,7 @@ _last = {"place": "", "latitude": 0.0, "longitude": 0.0, "radius_m": 250.0, "int
          "interiors_radius_m": 150.0, "real_terrain": False, "add_to_map": True, "new_origin": False}
 
 TILE = 500.0  # metres; every fetch is laid out on this grid from the map's origin
+CHUNK = 125.0  # metres; each square is split into cells so World Partition streams them
 R_EARTH = 6371008.8
 
 
@@ -138,7 +139,8 @@ def fetch_tiles(values):
             o = origin or {"lat": lat, "lon": lon}
             org = "%.7f,%.7f" % (o["lat"], o["lon"]) + (",%.2f" % o["height"] if o.get("height") is not None else "")
             out_dir = os.path.join(_saved_dir(), ("tile_%d_%d" % (i, j)).replace("-", "m"))
-            args = [_exe(), "build", "--origin", org, "--tile", "%d,%d" % (i, j), "--tile-size", "%.0f" % TILE]
+            args = [_exe(), "build", "--origin", org, "--tile", "%d,%d" % (i, j), "--tile-size", "%.0f" % TILE,
+                    "--chunk", "%.0f" % CHUNK]
             if values["interiors"]:
                 args += ["--interiors-near", "%.7f,%.7f,%.0f" % (lat, lon, max(10.0, values["interiors_radius_m"]))]
             # the whole map is either on real ground or flat, as its first square was
@@ -156,6 +158,35 @@ def fetch_tiles(values):
             runpy.run_path(os.path.join(out_dir, "fl0wers_unreal_import.py"), init_globals={"FL0WERS_PACKAGE_DIR": out_dir}, run_name="__fl0wers__")
             done.append(out_dir)
     return done
+
+
+def new_world(path=None):
+    """A new World Partition (open world) level, with the map origin reset, so a big map
+    built square by square only loads the cells near the player."""
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    if path is None:
+        n = 1
+        while unreal.EditorAssetLibrary.does_asset_exist("/Game/Fl0wers/Maps/World_%d" % n):
+            n += 1
+        path = "/Game/Fl0wers/Maps/World_%d" % n
+    ok = False
+    try:
+        ok = bool(les.new_level(path, True))  # UE 5.1+: is_partitioned_world
+    except TypeError:
+        ok = False
+    if not ok:
+        ok = bool(les.new_level_from_template(path, "/Engine/Maps/Templates/OpenWorld"))
+        if ok:  # the template brings a landscape; Fl0wers brings its own ground
+            actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+            for a in actors.get_all_level_actors():
+                if "Landscape" in a.get_class().get_name():
+                    actors.destroy_actor(a)
+    try:
+        os.remove(_origin_file())
+    except OSError:
+        pass
+    unreal.log("[Fl0wers] new map %s (world partition: %s)" % (path, "yes" if ok else "no"))
+    return path
 
 
 def fetch_and_place(values):

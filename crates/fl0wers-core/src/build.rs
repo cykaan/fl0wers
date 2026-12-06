@@ -7,7 +7,7 @@ use crate::mesh::{self, Mesh};
 use crate::osm::{OsmData, Tags};
 use crate::roof::{self, RoofShape, P2};
 use crate::style;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Display colour (sRGB, 0..1) plus roughness for one material.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +57,86 @@ pub struct Scene {
 
 impl Scene {
     /// A copy with everything above height `z` cut away (a doll's-house view for previews).
+    /// Split every part (except building interiors, already one group per building) into
+    /// square cells of `cell` metres on a grid fixed to the scene's 0,0, by triangle centre:
+    /// `walls_c8b08a` becomes `walls_c8b08a__c0_m1` and so on. Engines can then load, cull and
+    /// stream the level cell by cell (Unreal World Partition, Godot visibility ranges).
+    pub fn chunked(&self, cell: f64) -> Scene {
+        let mut out = Scene {
+            parts: Vec::new(),
+            gameplay: self.gameplay.clone(),
+            attribution: self.attribution.clone(),
+        };
+        let key = |v: i64| {
+            if v < 0 {
+                format!("m{}", -v)
+            } else {
+                v.to_string()
+            }
+        };
+        for p in &self.parts {
+            if p.name.starts_with("interior_") || cell <= 0.0 {
+                out.parts.push(p.clone());
+                continue;
+            }
+            // flat ground is one big quad: lay it out again cell by cell
+            if p.name == "ground" && p.mesh.tri_count() <= 4 {
+                if let Some((lo, hi)) = p.mesh.bounds() {
+                    let z = lo[2] as f64;
+                    let (i0, i1) = (
+                        (lo[0] as f64 / cell).floor() as i64,
+                        (hi[0] as f64 / cell).ceil() as i64,
+                    );
+                    let (j0, j1) = (
+                        (lo[1] as f64 / cell).floor() as i64,
+                        (hi[1] as f64 / cell).ceil() as i64,
+                    );
+                    for j in j0..j1 {
+                        for i in i0..i1 {
+                            let x0 = (i as f64 * cell).max(lo[0] as f64);
+                            let x1 = ((i + 1) as f64 * cell).min(hi[0] as f64);
+                            let y0 = (j as f64 * cell).max(lo[1] as f64);
+                            let y1 = ((j + 1) as f64 * cell).min(hi[1] as f64);
+                            if x1 - x0 < 0.01 || y1 - y0 < 0.01 {
+                                continue;
+                            }
+                            out.parts.push(Part {
+                                name: format!("ground__c{}_{}", key(i), key(j)),
+                                material: p.material.clone(),
+                                mesh: mesh::ground([x0, y0], [x1, y1], z),
+                            });
+                        }
+                    }
+                    continue;
+                }
+            }
+            let pos = &p.mesh.positions;
+            let mut cells: BTreeMap<(i64, i64), (Mesh, HashMap<u32, u32>)> = BTreeMap::new();
+            for t in p.mesh.indices.chunks(3) {
+                let c = [0, 1, 2].map(|k| pos[t[k] as usize]);
+                let cx = ((c[0][0] + c[1][0] + c[2][0]) as f64 / 3.0 / cell).floor() as i64;
+                let cy = ((c[0][1] + c[1][1] + c[2][1]) as f64 / 3.0 / cell).floor() as i64;
+                let (m, map) = cells.entry((cx, cy)).or_default();
+                for &i in t {
+                    let j = *map.entry(i).or_insert_with(|| {
+                        m.positions.push(pos[i as usize]);
+                        m.normals.push(p.mesh.normals[i as usize]);
+                        (m.positions.len() - 1) as u32
+                    });
+                    m.indices.push(j);
+                }
+            }
+            for ((cx, cy), (mesh, _)) in cells {
+                out.parts.push(Part {
+                    name: format!("{}__c{}_{}", p.name, key(cx), key(cy)),
+                    material: p.material.clone(),
+                    mesh,
+                });
+            }
+        }
+        out
+    }
+
     pub fn cutaway(&self, z: f32) -> Scene {
         let mut out = Scene {
             parts: Vec::new(),
