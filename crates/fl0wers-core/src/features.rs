@@ -32,6 +32,30 @@ pub struct Features {
     pub ramps: Vec<(P2, f64)>,
     /// Extra trees (tree rows, woods): x, y.
     pub trees: Vec<P2>,
+    /// Bridge decks: centre line, top height per point, half width.
+    pub decks: Vec<(Vec<P2>, Vec<f64>, f64)>,
+}
+
+impl Features {
+    /// Top of a bridge deck under (x, y), if any.
+    pub fn deck_top(&self, p: P2) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        for (line, z, half) in &self.decks {
+            for i in 0..line.len().saturating_sub(1) {
+                let (a, b) = (line[i], line[i + 1]);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = (dx * dx + dy * dy).max(1e-9);
+                let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+                let (qx, qy) = (a[0] + dx * t, a[1] + dy * t);
+                let d = ((p[0] - qx).powi(2) + (p[1] - qy).powi(2)).sqrt();
+                if d <= half + 1.0 {
+                    let zz = z[i] + (z[i + 1] - z[i]) * t;
+                    best = Some(best.map_or(zz, |b: f64| b.max(zz)));
+                }
+            }
+        }
+        best
+    }
 }
 
 const DECK: f64 = 0.8;
@@ -412,12 +436,94 @@ fn is_bridge(t: &Tags) -> bool {
         || is(t, "man_made", &["bridge"]) && !t.contains_key("area")
 }
 
+/// What kind of street object tags describe, for telling duplicates apart (and how close two
+/// of the same kind may stand before they count as one).
+fn kind_key(t: &Tags) -> Option<(&'static str, f64)> {
+    Some(if is(t, "highway", &["street_lamp"]) {
+        ("lamp", 6.0)
+    } else if is(t, "amenity", &["bench"]) {
+        ("bench", 4.0)
+    } else if is(t, "amenity", &["waste_basket"]) {
+        ("bin", 4.0)
+    } else if is(t, "emergency", &["fire_hydrant"]) {
+        ("hydrant", 5.0)
+    } else if is(t, "highway", &["traffic_signals"]) {
+        ("signal", 12.0)
+    } else if is(t, "power", &["pole"]) {
+        ("pole", 6.0)
+    } else if is(t, "man_made", &["street_cabinet"]) {
+        ("cabinet", 4.0)
+    } else if is(t, "amenity", &["post_box"]) {
+        ("postbox", 6.0)
+    } else if is(t, "amenity", &["telephone"]) {
+        ("phone", 6.0)
+    } else if t.contains_key("traffic_sign") {
+        ("sign", 5.0)
+    } else if is(t, "barrier", &["bollard"]) {
+        ("bollard", 1.5)
+    } else {
+        return None;
+    })
+}
+
+/// Map tags for a street-photo detection (Mapillary map feature value), when sure enough.
+pub fn tags_for_detection(value: &str) -> Option<Tags> {
+    let kv: &[(&str, &str)] = match value {
+        "object--street-light" => &[("highway", "street_lamp")],
+        "object--bench" => &[("amenity", "bench")],
+        "object--trash-can" => &[("amenity", "waste_basket")],
+        "object--fire-hydrant" => &[("emergency", "fire_hydrant")],
+        "object--support--utility-pole" => &[("power", "pole")],
+        "object--junction-box" => &[("man_made", "street_cabinet")],
+        "object--mailbox" => &[("amenity", "post_box")],
+        "object--phone-booth" => &[("amenity", "telephone")],
+        "object--bollard" => &[("barrier", "bollard")],
+        v if v.starts_with("object--traffic-light--") && !v.ends_with("-back") => {
+            &[("highway", "traffic_signals")]
+        }
+        v if (v.starts_with("regulatory--")
+            || v.starts_with("warning--")
+            || v.starts_with("information--")
+            || v.starts_with("complementary--")
+            || v == "object--traffic-sign--front"
+            || v == "object--traffic-sign--direction-front") =>
+        {
+            &[("traffic_sign", "yes")]
+        }
+        _ => return None,
+    };
+    let mut t: Tags = kv
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    t.insert("source".into(), "street_photos".into());
+    Some(t)
+}
+
+fn photo_label(k: &'static str) -> &'static str {
+    match k {
+        "street lamps" => "street lamps (seen in street photos)",
+        "benches" => "benches (seen in street photos)",
+        "bins" => "bins (seen in street photos)",
+        "hydrants" => "hydrants (seen in street photos)",
+        "traffic lights" => "traffic lights (seen in street photos)",
+        "poles" => "poles (seen in street photos)",
+        "cabinets" => "cabinets (seen in street photos)",
+        "post boxes" => "post boxes (seen in street photos)",
+        "booths and machines" => "booths (seen in street photos)",
+        "signs" => "signs (seen in street photos)",
+        "bollards" => "bollards (seen in street photos)",
+        _ => "other (seen in street photos)",
+    }
+}
+
 pub fn build(
     osm: &OsmData,
     proj: &Projection,
     gz: &dyn Fn(f64, f64) -> f64,
     clip: Option<[f64; 4]>,
     is_building: &dyn Fn(&Tags) -> bool,
+    extra: &[([f64; 2], Tags)],
 ) -> Features {
     let mut f = Features::default();
     let mut bins = Bins {
@@ -507,6 +613,7 @@ pub fn build(
             }
             let zd: Vec<f64> = acc.iter().map(|s| ga + (gb - ga) * s / total + h).collect();
             let deck = strip(&d, width, &|i| zd[i] - DECK, &|i| zd[i]);
+            f.decks.push((d.clone(), zd.clone(), width / 2.0));
             bins.get("bridges", "bridge_concrete", C_CONCRETE, 0.85)
                 .append(&deck);
             // surface on top: asphalt or paving
@@ -921,6 +1028,71 @@ pub fn build(
             continue;
         }
         points.push((proj.xy(n.lat, n.lon), &n.tags, None));
+    }
+    // Objects seen in street photos that the map lacks (same kind not already close by).
+    let mut seen: Vec<(P2, &'static str)> = points
+        .iter()
+        .filter_map(|(p, t, _)| kind_key(t).map(|k| (*p, k.0)))
+        .collect();
+    for (ll, t) in extra {
+        let Some((k, r)) = kind_key(t) else { continue };
+        let p = proj.xy(ll[0], ll[1]);
+        if seen
+            .iter()
+            .any(|(q, kk)| *kk == k && (q[0] - p[0]).hypot(q[1] - p[1]) < r)
+        {
+            continue;
+        }
+        seen.push((p, k));
+        points.push((p, t, None));
+    }
+    // Lit streets (lit=yes) get lamps along their edge where none are mapped or seen.
+    let lamp_tags: Tags = [
+        ("highway".to_string(), "street_lamp".to_string()),
+        ("source".to_string(), "lit_street".to_string()),
+    ]
+    .into_iter()
+    .collect();
+    let mut lit_lamps: Vec<P2> = Vec::new();
+    for w in &osm.ways {
+        let t = &w.tags;
+        if !is(t, "lit", &["yes", "24/7", "automatic"])
+            || !t.contains_key("highway")
+            || f.skip_ways.contains(&w.id)
+            || is_foot(t) && !is(t, "highway", &["pedestrian"])
+        {
+            continue;
+        }
+        let Some(line) = line_of(&w.refs) else {
+            continue;
+        };
+        let half = width_of(t) / 2.0 + 0.8;
+        for piece in cut(line) {
+            let total = len(&piece);
+            let mut s = 12.0;
+            let mut side = 1.0;
+            while s < total {
+                let (c, dir) = point_at(&piece, s);
+                let p = [
+                    c[0] - dir.sin() * half * side,
+                    c[1] + dir.cos() * half * side,
+                ];
+                let near = seen
+                    .iter()
+                    .any(|(q, k)| *k == "lamp" && (q[0] - p[0]).hypot(q[1] - p[1]) < 18.0)
+                    || lit_lamps
+                        .iter()
+                        .any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 18.0);
+                if !near {
+                    lit_lamps.push(p);
+                }
+                s += 30.0;
+                side = -side;
+            }
+        }
+    }
+    for p in &lit_lamps {
+        points.push((*p, &lamp_tags, None));
     }
     for w in &osm.ways {
         if w.refs.len() < 4 || w.refs.first() != w.refs.last() || is_building(&w.tags) {
@@ -1363,6 +1535,11 @@ pub fn build(
             hit = Some("playgrounds");
         }
         if let Some(k) = hit {
+            let k = match t.get("source").map(|s| s.as_str()) {
+                Some("street_photos") => photo_label(k),
+                Some("lit_street") => "street lamps (along lit streets)",
+                _ => k,
+            };
             *f.counts.entry(k).or_default() += 1;
         }
     }
@@ -1433,6 +1610,54 @@ mod tests {
             .bounds()
             .unwrap();
         assert!(b.1[2] > 4.5, "{b:?}");
+    }
+
+    #[test]
+    fn photo_objects_and_lit_streets() {
+        assert!(tags_for_detection("object--street-light").is_some());
+        assert!(tags_for_detection("object--sign--store").is_none());
+        assert!(tags_for_detection("object--traffic-light--general-upright-back").is_none());
+        let xml = r#"<osm>
+<node id="1" lat="39.9200" lon="32.8500"/><node id="2" lat="39.9200" lon="32.8520"/>
+<node id="3" lat="39.9201" lon="32.8505"><tag k="highway" v="street_lamp"/></node>
+<node id="10" lat="39.9190" lon="32.8500"/><node id="11" lat="39.9190" lon="32.8503"/>
+<node id="12" lat="39.9192" lon="32.8503"/><node id="13" lat="39.9192" lon="32.8500"/>
+<way id="100"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="lit" v="yes"/></way>
+<way id="103"><nd ref="10"/><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="10"/><tag k="building" v="yes"/></way>
+</osm>"#;
+        // one bench seen in photos; one lamp seen right next to the mapped one (a duplicate)
+        let o = crate::build::BuildOptions {
+            street_objects: vec![
+                (
+                    [39.92005, 32.8510],
+                    tags_for_detection("object--bench").unwrap(),
+                ),
+                (
+                    [39.92010, 32.85051],
+                    tags_for_detection("object--street-light").unwrap(),
+                ),
+            ],
+            ..Default::default()
+        };
+        let (_, st) = crate::build_from_osm(xml, &o).unwrap();
+        assert_eq!(
+            st.features.get("benches (seen in street photos)"),
+            Some(&1),
+            "{:?}",
+            st.features
+        );
+        assert!(!st
+            .features
+            .contains_key("street lamps (seen in street photos)"));
+        assert!(
+            st.features
+                .get("street lamps (along lit streets)")
+                .copied()
+                .unwrap_or(0)
+                >= 3,
+            "{:?}",
+            st.features
+        );
     }
 
     #[test]

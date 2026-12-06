@@ -118,6 +118,8 @@ impl Scene {
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
+    /// Street objects seen in photos (lat, lon, tags), added where the map lacks them.
+    pub street_objects: Vec<([f64; 2], crate::osm::Tags)>,
     /// Keep only what lies in a square of this half-size (m) around this (lat, lon); used for
     /// downloaded areas so long streets do not stretch the level.
     pub clip: Option<([f64; 2], f64)>,
@@ -164,6 +166,7 @@ pub struct BuildOptions {
 impl Default for BuildOptions {
     fn default() -> Self {
         Self {
+            street_objects: Vec::new(),
             clip: None,
             default_levels: 3,
             level_height: 3.0,
@@ -188,6 +191,8 @@ impl Default for BuildOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
+    /// Buildings standing on bridge decks.
+    pub on_bridges: usize,
     /// Other things drawn from the map, by kind (bridges, kiosks, benches, parks...).
     pub features: BTreeMap<String, usize>,
     pub buildings: usize,
@@ -1027,6 +1032,32 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut insides: Vec<(i64, [Mesh; 4])> = Vec::new();
 
     // 3. Build each candidate.
+    // Without a requested area, keep parks, woods and walls to the built-up part (land-use
+    // polygons can be kilometres wide).
+    let feat_clip = clip_sq.or_else(|| {
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for c in &cands {
+            b = [
+                b[0].min(c.bbox[0]),
+                b[1].min(c.bbox[1]),
+                b[2].max(c.bbox[2]),
+                b[3].max(c.bbox[3]),
+            ];
+        }
+        for w in osm.ways.iter().filter(|w| w.tags.contains_key("highway")) {
+            for p in w.refs.iter().filter_map(|r| osm.nodes.get(r)) {
+                let [x, y] = proj.xy(p.lat, p.lon);
+                b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+            }
+        }
+        (b[0] < b[2]).then_some([b[0] - 30.0, b[1] - 30.0, b[2] + 30.0, b[3] + 30.0])
+    });
+    // On real terrain the ground grid is coarse, so lay covers a little higher (roads: 0.25).
+    let fz = |x: f64, y: f64| gz(x, y) + if base.is_some() { 0.15 } else { 0.0 };
+    let feats = crate::features::build(osm, &proj, &fz, feat_clip, &is_bld, &opts.street_objects);
+    for (k, n) in &feats.counts {
+        st.features.insert(k.to_string(), *n);
+    }
     let mut bins = Bins::default();
     for (i, c) in cands.iter().enumerate() {
         if has_parts[i] {
@@ -1275,7 +1306,18 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             .iter()
             .map(|p| gz(p[0], p[1]))
             .fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(z), b.max(z)));
-        let lift = if z_lo.is_finite() { z_lo as f32 } else { 0.0 };
+        let mut lift = if z_lo.is_finite() { z_lo as f32 } else { 0.0 };
+        // Standing on a bridge (a metrobus station on a viaduct): most corners over a deck.
+        if !feats.decks.is_empty() && min_z < 0.5 {
+            let tops: Vec<f64> = c.outer.iter().filter_map(|p| feats.deck_top(*p)).collect();
+            if tops.len() * 10 >= c.outer.len() * 7 {
+                let top = tops.iter().cloned().fold(f64::MIN, f64::max) as f32;
+                if top > lift + 2.0 {
+                    lift = top;
+                    st.on_bridges += 1;
+                }
+            }
+        }
         if opts.gameplay && min_z < 0.5 {
             g_buildings.push(crate::gameplay::GBuilding {
                 way: c.way,
@@ -1596,32 +1638,6 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
 
     // 4. Everything else on the map (bridges, rails, walls, kiosks, parks...), then roads
     // (except those drawn as bridges or hidden in tunnels) and trees.
-    // Without a requested area, keep parks, woods and walls to the built-up part (land-use
-    // polygons can be kilometres wide).
-    let feat_clip = clip_sq.or_else(|| {
-        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for c in &cands {
-            b = [
-                b[0].min(c.bbox[0]),
-                b[1].min(c.bbox[1]),
-                b[2].max(c.bbox[2]),
-                b[3].max(c.bbox[3]),
-            ];
-        }
-        for w in osm.ways.iter().filter(|w| w.tags.contains_key("highway")) {
-            for p in w.refs.iter().filter_map(|r| osm.nodes.get(r)) {
-                let [x, y] = proj.xy(p.lat, p.lon);
-                b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
-            }
-        }
-        (b[0] < b[2]).then_some([b[0] - 30.0, b[1] - 30.0, b[2] + 30.0, b[3] + 30.0])
-    });
-    // On real terrain the ground grid is coarse, so lay covers a little higher (roads: 0.25).
-    let fz = |x: f64, y: f64| gz(x, y) + if base.is_some() { 0.15 } else { 0.0 };
-    let feats = crate::features::build(osm, &proj, &fz, feat_clip, &is_bld);
-    for (k, n) in &feats.counts {
-        st.features.insert(k.to_string(), *n);
-    }
     // Roads rise to bridge decks over this distance per metre of height.
     let ramp = |x: f64, y: f64| -> f64 {
         feats

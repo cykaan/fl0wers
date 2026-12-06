@@ -329,6 +329,26 @@ fn run(args: Vec<String>) -> Result<(), String> {
         (None, Some((lat, lon))) => {
             opts.clip = Some(([lat, lon], radius));
             let (x, server) = osmfetch::fetch(lat, lon, radius)?;
+            if let Some(tok) = osmfetch::mapillary_token() {
+                match osmfetch::street_objects(lat, lon, radius, &tok) {
+                    Ok(v) => {
+                        opts.street_objects = v
+                            .iter()
+                            .filter_map(|(ll, val)| {
+                                fl0wers_core::features::tags_for_detection(val).map(|t| (*ll, t))
+                            })
+                            .collect();
+                        if !json {
+                            println!(
+                                "street photos: {} objects located by Mapillary, {} usable",
+                                v.len(),
+                                opts.street_objects.len()
+                            );
+                        }
+                    }
+                    Err(e) => eprintln!("note: {e}"),
+                }
+            }
             if !json {
                 println!("map: {radius:.0} m around {lat:.5}, {lon:.5} from {server}");
             }
@@ -479,6 +499,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
                 st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls
             );
+            if st.on_bridges > 0 {
+                println!(
+                    "bridges: {} buildings stand on a bridge deck",
+                    st.on_bridges
+                );
+            }
             if !st.features.is_empty() {
                 println!(
                     "also on the map: {}",

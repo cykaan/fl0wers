@@ -112,6 +112,48 @@ pub fn fetch(lat: f64, lon: f64, r: f64) -> Result<(String, String), String> {
     }
 }
 
+/// Street objects Mapillary has located from many photos (lamps, benches, signs...) within
+/// `r` metres of a point: (lat, lon, object value). Needs a Mapillary access token.
+pub fn street_objects(
+    lat: f64,
+    lon: f64,
+    r: f64,
+    token: &str,
+) -> Result<Vec<([f64; 2], String)>, String> {
+    let b = bbox(lat, lon, r);
+    let url = format!(
+        "https://graph.mapillary.com/map_features?access_token={}&fields=object_value,geometry&bbox={:.6},{:.6},{:.6},{:.6}&limit=5000",
+        enc(token.trim()),
+        b[1], b[0], b[3], b[2]
+    );
+    let text = get_text(&agent(), &url).map_err(|e| format!("street photos: {e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("street photos: {e}"))?;
+    let mut out = Vec::new();
+    for f in v["data"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let c = &f["geometry"]["coordinates"];
+        if let (Some(lo), Some(la), Some(val)) =
+            (c[0].as_f64(), c[1].as_f64(), f["object_value"].as_str())
+        {
+            out.push(([la, lo], val.to_string()));
+        }
+    }
+    Ok(out)
+}
+
+/// The Mapillary token from FL0WERS_MAPILLARY_TOKEN, or the file it names in
+/// FL0WERS_MAPILLARY_TOKEN_FILE.
+pub fn mapillary_token() -> Option<String> {
+    if let Ok(t) = std::env::var("FL0WERS_MAPILLARY_TOKEN") {
+        if !t.trim().is_empty() {
+            return Some(t.trim().to_string());
+        }
+    }
+    let f = std::env::var("FL0WERS_MAPILLARY_TOKEN_FILE").ok()?;
+    let t = std::fs::read_to_string(f).ok()?;
+    (!t.trim().is_empty()).then(|| t.trim().to_string())
+}
+
 /// A place name to (lat, lon, full name), from OpenStreetMap's Nominatim search.
 pub fn geocode(q: &str) -> Result<(f64, f64, String), String> {
     let url = format!(

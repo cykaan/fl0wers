@@ -140,6 +140,7 @@ impl Server {
             .map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
 
         let mut clip_req: Option<([f64; 2], f64)> = None;
+        let mut street_req: Vec<([f64; 2], fl0wers_core::osm::Tags)> = Vec::new();
         // 1. map data: a local file, or download around a point
         let (xml, source) = if let Some(p) = a["osm_path"].as_str() {
             (
@@ -170,6 +171,16 @@ impl Server {
             }
             let cache = out_dir.join(format!("{name}.osm"));
             clip_req = Some(([lat, lon], r));
+            if let Some(tok) = osmfetch::mapillary_token() {
+                if let Ok(v) = osmfetch::street_objects(lat, lon, r, &tok) {
+                    street_req = v
+                        .iter()
+                        .filter_map(|(ll, val)| {
+                            fl0wers_core::features::tags_for_detection(val).map(|t| (*ll, t))
+                        })
+                        .collect();
+                }
+            }
             let (xml, from) = osmfetch::fetch(lat, lon, r)?;
             std::fs::write(&cache, &xml)
                 .map_err(|e| format!("cannot write {}: {e}", cache.display()))?;
@@ -189,6 +200,7 @@ impl Server {
             ..Default::default()
         };
         o.clip = clip_req;
+        o.street_objects = street_req;
         if let Some(v) = a["default_levels"].as_u64() {
             o.default_levels = v.clamp(1, 60) as u32;
         }
