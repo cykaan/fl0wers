@@ -33,6 +33,16 @@ Measured results with Mapillary's cloud: walls measured **74 (was 11)**; on the 
 clouds measure, two photos of the same wall disagree by a median **0.10 m (was 0.35 m)**,
 10/12 pairs within 0.5 m; over all 40 pairs now testable, 0.57 m, 19/40.
 
+`register.py` (after Arnis) slides each panorama's cloud over a distance map of the OSM
+outlines (coarse then fine, +-3 degree turns, strict acceptance) and moves the cloud, never
+the map. Pilot: 11 of 54 cameras accepted, all with a similar shift (about 2 m west, 6 m
+south). It helps where a wall has no measured plane (photos on the OSM plane: median
+disagreement 1.70 -> 0.93 m with one shift per cluster), but it **hurts** the measured-plane
+path (0.57 -> 1.5-1.7 m), because Mapillary's clusters already agree with each other and
+moving some of them breaks that, while the Malatya map itself is off. So: measured planes in
+the raw Mapillary frame (default); registration only for areas whose map is trusted.
+`FL0WERS_REGISTER=register.json` turns it on in `geo.load_cams`.
+
 Measured results (pilot, own cloud):
 
 | Check | Before | After |

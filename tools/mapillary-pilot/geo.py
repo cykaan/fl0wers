@@ -45,12 +45,22 @@ def load_cams(path, cam_height=2.3, heights=None):
     meta = json.load(open(path, encoding='utf-8-sig'))
     heights = heights or os.environ.get('FL0WERS_CAMS')
     hm = json.load(open(heights)) if heights else {}
+    reg_path = os.environ.get('FL0WERS_REGISTER')
+    reg = json.load(open(reg_path)) if reg_path else {}
     cams = []
     for m in meta:
         lon, lat = m['computed_geometry']['coordinates']
         p = xy(lat, lon)
         h = hm.get(m['id'], {}).get('cam_height_m', cam_height)
-        cams.append({'id': m['id'], 'C': np.array([p[0], p[1], h]), 'R': rodrigues(m['computed_rotation']),
+        R = rodrigues(m['computed_rotation'])
+        g = reg.get(m['id'])
+        if g and g.get('how') != 'raw':
+            # register.py moved this camera's cloud onto the map: move the camera with it
+            p = p + np.array([g['dx'], g['dy']])
+            a = math.radians(g.get('rot_deg', 0.0))
+            Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+            R = R @ Rz.T
+        cams.append({'id': m['id'], 'C': np.array([p[0], p[1], h]), 'R': R,
                      'compass': m.get('computed_compass_angle'), 't': m['captured_at'], 'creator': m['creator']['username']})
     return cams
 
