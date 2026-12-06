@@ -472,7 +472,7 @@ fn fit_shop(it: &mut Interior, r: [P2; 4], entry: P2, z: f64, kind: &str, rng: &
         }
         "pharmacy" => {
             wall_shelves(f, &mut put, 2.2);
-            let ct = (d * 0.55).clamp(2.0, d - 1.4);
+            let ct = (d * 0.55).clamp(2.0, (d - 1.4).max(2.0));
             put(f, 0.6, w - 0.6, ct, ct + 0.6, 0.0, 1.0);
         }
         "clothes" => {
@@ -534,7 +534,7 @@ fn fit_shop(it: &mut Interior, r: [P2; 4], entry: P2, z: f64, kind: &str, rng: &
             put(f, 0.4, w - 0.4, d - 1.6, d - 1.0, 0.0, 1.0);
         }
         "office" => {
-            let ct = (d * 0.45).clamp(2.0, d - 2.0);
+            let ct = (d * 0.45).clamp(2.0, (d - 2.0).max(2.0));
             put(f, 0.5, w - 0.5, ct, ct + 0.7, 0.0, 1.1); // service counter
             put(&mut it.glass, 0.5, w - 0.5, ct, ct + 0.1, 1.1, 1.9);
             let mut s = 0.8;
@@ -2038,6 +2038,512 @@ pub fn corridor_floors(
     Some(it)
 }
 
+// ---- big and odd-shaped buildings: rooms round the outside, a corridor ring, a core ----
+
+/// Inset a CCW ring by `d` metres, or None if the inset folds over itself (too thin, or a
+/// notch narrower than 2 d).
+pub fn inset(ring: &[P2], d: f64) -> Option<Vec<P2>> {
+    let n = ring.len();
+    if n < 3 {
+        return None;
+    }
+    let o = offset_ring(ring, -d);
+    // every edge keeps its direction and most of its length
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let (p, q) = (o[i], o[(i + 1) % n]);
+        let dot = (b[0] - a[0]) * (q[0] - p[0]) + (b[1] - a[1]) * (q[1] - p[1]);
+        if dot <= 0.0 {
+            return None;
+        }
+    }
+    // no two edges cross
+    let cross = |a: P2, b: P2, c: P2| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    for i in 0..n {
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let (a, b, c, e) = (o[i], o[(i + 1) % n], o[j], o[(j + 1) % n]);
+            if cross(a, b, c) * cross(a, b, e) < 0.0 && cross(c, e, a) * cross(c, e, b) < 0.0 {
+                return None;
+            }
+        }
+    }
+    // each new corner lies inside, about d from the old outline
+    for p in &o {
+        if !crate::roof::contains(ring, *p) || crate::roof::dist_to_ring(ring, *p) < 0.8 * d {
+            return None;
+        }
+    }
+    let area = crate::mesh::signed_area(&o);
+    (area > 4.0).then_some(o)
+}
+
+/// Depth of the room band and corridor width for a building program.
+fn ring_dims(program: &str) -> (f64, f64) {
+    match program {
+        "mall" => (8.0, 4.0),
+        "hotel" => (5.0, 2.0),
+        "school" => (7.0, 3.0),
+        "hospital" => (6.0, 2.6),
+        _ => (6.0, 2.2),
+    }
+}
+
+/// Douglas-Peucker on a closed ring: drop corners that stray less than `tol` from the line.
+fn simplify_ring(ring: &[P2], tol: f64) -> Vec<P2> {
+    fn dp(pts: &[P2], tol: f64, out: &mut Vec<P2>) {
+        let (a, b) = (pts[0], pts[pts.len() - 1]);
+        let l = dist(a, b).max(1e-9);
+        let (mut far, mut k) = (0.0, 0);
+        for (i, p) in pts.iter().enumerate().take(pts.len() - 1).skip(1) {
+            let d = ((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])).abs() / l;
+            if d > far {
+                far = d;
+                k = i;
+            }
+        }
+        if far > tol && k > 0 {
+            dp(&pts[..=k], tol, out);
+            out.pop();
+            dp(&pts[k..], tol, out);
+        } else {
+            out.push(a);
+            out.push(b);
+        }
+    }
+    let n = ring.len();
+    if n < 5 || tol <= 0.0 {
+        return ring.to_vec();
+    }
+    let far = (1..n)
+        .max_by(|&i, &j| dist(ring[0], ring[i]).total_cmp(&dist(ring[0], ring[j])))
+        .unwrap_or(n / 2);
+    let a: Vec<P2> = ring[..=far].to_vec();
+    let mut b: Vec<P2> = ring[far..].to_vec();
+    b.push(ring[0]);
+    let (mut oa, mut ob) = (Vec::new(), Vec::new());
+    dp(&a, tol, &mut oa);
+    dp(&b, tol, &mut ob);
+    oa.pop();
+    ob.pop();
+    oa.extend(ob);
+    if oa.len() < 3 {
+        ring.to_vec()
+    } else {
+        oa
+    }
+}
+
+/// The outline the ring plan works from: the inner wall line, straightened where it curves or
+/// steps (and pulled in by as much, so rooms stay inside), plus the room band's inner edge.
+fn ring_plan(outer: &[P2], program: &str) -> Option<(Vec<P2>, Vec<P2>, f64)> {
+    let (depth, corridor) = ring_dims(program);
+    let inner = offset_ring(outer, -0.2);
+    for tol in [0.0, 1.0, 2.5, 4.0, 6.0, 8.0] {
+        let base = if tol > 0.0 {
+            match inset(&simplify_ring(&inner, tol), tol) {
+                Some(b) => b,
+                None => continue,
+            }
+        } else {
+            inner.clone()
+        };
+        if let Some(r1) = inset(&base, depth) {
+            if crate::mesh::signed_area(&r1) > corridor * corridor * 4.0 {
+                return Some((base, r1, tol));
+            }
+        }
+    }
+    None
+}
+
+/// Whether a big or odd-shaped outline can take the ring plan.
+pub fn ring_plan_ok(outer: &[P2], program: &str) -> bool {
+    ring_plan(outer, program).is_some()
+}
+
+/// A flat polygon (CCW) with an optional rectangular hole, facing up (dir 1) or down (-1).
+fn flat_poly(m: &mut Mesh, ring: &[P2], hole: Option<[P2; 4]>, z: f64, dir: f64) {
+    let mut pts: Vec<P2> = ring.to_vec();
+    let mut holes = Vec::new();
+    if let Some(h) = hole {
+        holes.push(pts.len());
+        let mut h = h.to_vec();
+        if crate::mesh::signed_area(&h) > 0.0 {
+            h.reverse();
+        }
+        pts.extend(h);
+    }
+    let flatv: Vec<f64> = pts.iter().flat_map(|p| [p[0], p[1]]).collect();
+    let Ok(tris) = earcutr::earcut(&flatv, &holes, 2) else {
+        return;
+    };
+    let v = |i: usize| [pts[i][0] as f32, pts[i][1] as f32, z as f32];
+    for t in tris.chunks(3) {
+        let (a, b, c) = (v(t[0]), v(t[1]), v(t[2]));
+        let n = normal(a, b, c);
+        if (n[2] as f64) * dir >= 0.0 {
+            m.tri(a, b, c);
+        } else {
+            m.tri(c, b, a);
+        }
+    }
+}
+
+/// Floors of a big or odd-shaped building (a mall, a ministry block, an office tower):
+/// rooms in a band round the outside walls, a corridor ring inside them with a door into
+/// every room, and a core in the middle holding the stairs. Rooms are named and furnished by
+/// the building's program; a mall's rooms are shops of mixed trades.
+#[allow(clippy::too_many_arguments)]
+pub fn ring_floors(
+    outer: &[P2],
+    z0: f64,
+    storey: f64,
+    wall_top: f64,
+    doors: &[[f64; 6]],
+    program: &str,
+    seed: u64,
+    way: i64,
+    max_floors: usize,
+) -> Option<Interior> {
+    let (_, cw_) = ring_dims(program);
+    let wall_line = offset_ring(outer, -0.2);
+    let (inner, r1, pull) = ring_plan(outer, program)?;
+    let r2 = [0.0, 1.5, 3.0, 5.0, 8.0]
+        .iter()
+        .find_map(|&t| inset(&simplify_ring(&r1, t), cw_ + t));
+    let n = inner.len();
+    let mall = program == "mall";
+    let (target, entry_name, ground, upper, big, head) = if mall {
+        (
+            6.0,
+            "mall entrance",
+            &["shop"][..],
+            &["shop"][..],
+            "shop",
+            None,
+        )
+    } else {
+        program_rooms(program)
+    };
+    let storeys = (((wall_top - z0 + 0.3) / storey).floor() as usize).max(1);
+    // stairs along the core's longest edge, if the core is there and big enough
+    let rise = 0.18;
+    let run = (storey / rise).ceil() * 0.28;
+    let flight: Option<([P2; 4], P2, P2, P2)> = r2.as_ref().and_then(|c| {
+        let m = c.len();
+        let k = (0..m)
+            .max_by(|&i, &j| dist(c[i], c[(i + 1) % m]).total_cmp(&dist(c[j], c[(j + 1) % m])))?;
+        let (a, b) = (c[k], c[(k + 1) % m]);
+        let l = dist(a, b);
+        if l < run + 1.6 {
+            return None;
+        }
+        let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let v = [-u[1], u[0]]; // inward for a CCW ring
+        let at = |s: f64, t: f64| [a[0] + u[0] * s + v[0] * t, a[1] + u[1] * s + v[1] * t];
+        let s0 = (l - run) / 2.0;
+        let r = [
+            at(s0, 0.2),
+            at(s0 + run, 0.2),
+            at(s0 + run, 1.4),
+            at(s0, 1.4),
+        ];
+        r.iter()
+            .all(|p| crate::roof::contains(c, *p))
+            .then_some((r, u, v, at(s0 - 0.6, 0.0)))
+    });
+    let stairs = storeys >= 2 && max_floors >= 2 && flight.is_some();
+    let n_floors = if stairs { storeys.min(max_floors) } else { 1 };
+
+    // cells of the room band: per edge of the outline, split to about `target` wide
+    struct Cell {
+        poly: [P2; 4],
+        edge: usize,
+        s0: f64,
+        s1: f64,
+    }
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut bounds: Vec<(P2, P2)> = Vec::new(); // partition walls inner -> ring 1
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let l1 = dist(r1[i], r1[j]);
+        let k = ((l1 / target).round() as usize).max(1);
+        for c in 0..k {
+            let (t0, t1) = (c as f64 / k as f64, (c + 1) as f64 / k as f64);
+            cells.push(Cell {
+                poly: [
+                    lerp(inner[i], inner[j], t0),
+                    lerp(inner[i], inner[j], t1),
+                    lerp(r1[i], r1[j], t1),
+                    lerp(r1[i], r1[j], t0),
+                ],
+                edge: i,
+                s0: t0 * l1,
+                s1: t1 * l1,
+            });
+            // partitions reach the outside wall even where the plan was pulled in
+            let a = lerp(inner[i], inner[j], t0);
+            let l = dist(inner[i], inner[j]).max(1e-9);
+            let out = [
+                (inner[j][1] - inner[i][1]) / l,
+                -(inner[j][0] - inner[i][0]) / l,
+            ];
+            let mut a_out = [a[0] + out[0] * pull, a[1] + out[1] * pull];
+            if !crate::roof::contains(&wall_line, a_out) {
+                a_out = a;
+            }
+            bounds.push((a_out, lerp(r1[i], r1[j], t0)));
+        }
+    }
+    let area = |p: &[P2; 4]| crate::mesh::signed_area(p).abs();
+    // the entrance cell: nearest the first facade door
+    let entry = doors.first().and_then(|d| {
+        (0..cells.len()).min_by(|&a, &b| {
+            let m = |c: &Cell| {
+                let q = lerp(c.poly[0], c.poly[1], 0.5);
+                dist(q, [d[0], d[1]])
+            };
+            m(&cells[a]).total_cmp(&m(&cells[b]))
+        })
+    });
+    let mut by_size: Vec<usize> = (0..cells.len()).collect();
+    by_size.sort_by(|&a, &b| area(&cells[b].poly).total_cmp(&area(&cells[a].poly)));
+
+    let mut it = Interior::default();
+    let mut rng = Rng::new(seed ^ 0x51A6_0A11);
+    for f in 0..n_floors {
+        let zf = z0 + f as f64 * storey;
+        let top_floor = f + 1 == n_floors;
+        let zc = if top_floor {
+            (zf + storey).min(wall_top) - 0.15
+        } else {
+            zf + storey - 0.15
+        };
+        if zc - zf < 2.2 {
+            break;
+        }
+        // outer linings with the doors open on the ground floor
+        let nw = wall_line.len();
+        for i in 0..nw {
+            let (a, b) = (wall_line[i], wall_line[(i + 1) % nw]);
+            let l = dist(a, b).max(1e-9);
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let (oa, ob) = (outer[i], outer[(i + 1) % nw]);
+            let ol = dist(oa, ob).max(1e-9);
+            let ou = [(ob[0] - oa[0]) / ol, (ob[1] - oa[1]) / ol];
+            let open: Vec<(f64, f64, f64)> = if f == 0 {
+                doors
+                    .iter()
+                    .filter(|d| ((d[0] - oa[0]) * ou[1] - (d[1] - oa[1]) * ou[0]).abs() < 0.1)
+                    .map(|d| {
+                        let s = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1];
+                        (s - d[4], s + d[4], z0 + d[5])
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            wall_with_openings(&mut it.walls, a, b, zf, zc, [-u[1], u[0]], &open);
+        }
+        // floor and ceiling (the stair hole above the ground floor)
+        let hole = flight.map(|x| x.0);
+        flat_poly(
+            &mut it.floor,
+            &wall_line,
+            if f > 0 && stairs { hole } else { None },
+            zf + 0.08,
+            1.0,
+        );
+        flat_poly(
+            &mut it.ceiling,
+            &wall_line,
+            if stairs && !top_floor { hole } else { None },
+            zc,
+            -1.0,
+        );
+        // partitions between cells
+        for &(a, b) in &bounds {
+            wall_both(&mut it.walls, a, b, zf, zc, &[]);
+        }
+        // corridor walls: one door per cell (wide for the entrance)
+        let mut doorways: Vec<P2> = if f == 0 {
+            doors.iter().map(|d| [d[0], d[1]]).collect()
+        } else {
+            Vec::new()
+        };
+        for i in 0..n {
+            let (a, b) = (r1[i], r1[(i + 1) % n]);
+            let mut open = Vec::new();
+            for (ci, c) in cells.iter().enumerate().filter(|(_, c)| c.edge == i) {
+                let wide = f == 0 && Some(ci) == entry || mall;
+                let (o0, o1) = if wide && c.s1 - c.s0 > 2.0 {
+                    (c.s0 + 0.4, c.s1 - 0.4)
+                } else {
+                    let m = (c.s0 + c.s1) / 2.0;
+                    (m - 0.5, m + 0.5)
+                };
+                open.push((o0, o1));
+                doorways.push(lerp(a, b, ((o0 + o1) / 2.0) / dist(a, b).max(1e-9)));
+            }
+            wall_both(&mut it.walls, a, b, zf, zc, &open);
+        }
+        // the core: walls with a way in at the foot of the stairs
+        if let Some(core) = &r2 {
+            let m = core.len();
+            for i in 0..m {
+                let (a, b) = (core[i], core[(i + 1) % m]);
+                let l = dist(a, b);
+                let open: Vec<(f64, f64)> = match flight {
+                    Some((_, _, _, foot)) => {
+                        let s = ((foot[0] - a[0]) * (b[0] - a[0])
+                            + (foot[1] - a[1]) * (b[1] - a[1]))
+                            / l.max(1e-9);
+                        let off = ((foot[0] - a[0]) * (b[1] - a[1])
+                            - (foot[1] - a[1]) * (b[0] - a[0]))
+                            .abs()
+                            / l.max(1e-9);
+                        if off < 0.3 && s > 0.0 && s < l {
+                            vec![((s - 1.4).max(0.1), (s + 0.4).min(l - 0.1))]
+                        } else if i == 0 {
+                            vec![(l / 2.0 - 0.5, l / 2.0 + 0.5)]
+                        } else {
+                            vec![]
+                        }
+                    }
+                    None => {
+                        if l > 2.0 {
+                            vec![(l / 2.0 - 0.5, l / 2.0 + 0.5)]
+                        } else {
+                            vec![]
+                        }
+                    }
+                };
+                wall_both(&mut it.walls, a, b, zf, zc, &open);
+            }
+            it.rooms.push(Room {
+                poly: core.clone(),
+                kind: if mall {
+                    "atrium".into()
+                } else if stairs {
+                    "stairs".into()
+                } else {
+                    "storage".into()
+                },
+                floor_z: zf,
+                way,
+            });
+        }
+        if let (true, false, Some((r, u, v, _))) = (stairs, top_floor, flight) {
+            let steps = (storey / rise).ceil() as usize;
+            let (tr, rz) = (run / steps as f64, storey / steps as f64);
+            for k in 0..steps {
+                let s = k as f64 * tr;
+                let p0 = [r[0][0] + u[0] * s, r[0][1] + u[1] * s];
+                let p1 = [p0[0] + u[0] * tr, p0[1] + u[1] * tr];
+                let w = 1.15;
+                let q = [
+                    p0,
+                    p1,
+                    [p1[0] + v[0] * w, p1[1] + v[1] * w],
+                    [p0[0] + v[0] * w, p0[1] + v[1] * w],
+                ];
+                box_faces(
+                    &mut it.walls,
+                    q.map(|p| [p[0], p[1], zf]),
+                    zf,
+                    zf + (k + 1) as f64 * rz,
+                );
+            }
+            partition_plain(
+                &mut it.walls,
+                r[3],
+                r[2],
+                zf + storey * 0.2,
+                zf + storey + 0.9,
+            );
+        }
+        it.rooms.push(Room {
+            poly: r1.clone(),
+            kind: "corridor".into(),
+            floor_z: zf,
+            way,
+        });
+        // names: entrance, toilets (the smallest cells), a big room, the head's office on top
+        let mut kinds: Vec<&str> = vec![""; cells.len()];
+        if f == 0 {
+            if let Some(e) = entry {
+                kinds[e] = entry_name;
+            }
+        }
+        if !mall {
+            let mut small: Vec<usize> = by_size
+                .iter()
+                .rev()
+                .copied()
+                .filter(|&i| kinds[i].is_empty())
+                .collect();
+            small.truncate(if cells.len() > 12 { 2 } else { 1 });
+            for i in small {
+                kinds[i] = "toilet";
+            }
+            let largest: Vec<usize> = by_size
+                .iter()
+                .copied()
+                .filter(|&i| kinds[i].is_empty())
+                .collect();
+            let mut li = largest.into_iter();
+            if let (true, Some(h)) = (top_floor && n_floors > 1, head) {
+                if let Some(i) = li.next() {
+                    kinds[i] = h;
+                }
+            }
+            if let Some(i) = li.next() {
+                kinds[i] = big;
+            }
+        }
+        let list: &[&str] = if f == 0 { ground } else { upper };
+        let mut k = 0usize;
+        for kind in kinds.iter_mut() {
+            if kind.is_empty() {
+                *kind = list[k % list.len()];
+                k += 1;
+            }
+        }
+        for (ci, c) in cells.iter().enumerate() {
+            let kind = kinds[ci];
+            let deep = dist(
+                lerp(c.poly[0], c.poly[1], 0.5),
+                lerp(c.poly[2], c.poly[3], 0.5),
+            );
+            let wide = dist(c.poly[0], c.poly[1]).min(dist(c.poly[3], c.poly[2]));
+            if mall && kind == "shop" && deep >= 4.5 && wide >= 3.0 {
+                let trade = any_shop(seed.wrapping_add((f * 131 + ci) as u64 * 7919));
+                let front = lerp(c.poly[2], c.poly[3], 0.5);
+                fit_shop(&mut it, c.poly, front, zf + 0.08, trade, &mut rng);
+                it.rooms.push(Room {
+                    poly: c.poly.to_vec(),
+                    kind: format!("shop ({trade})"),
+                    floor_z: zf,
+                    way,
+                });
+            } else {
+                fit_room(&mut it, &c.poly, kind, zf + 0.08, &doorways, &mut rng);
+                it.rooms.push(Room {
+                    poly: c.poly.to_vec(),
+                    kind: kind.to_string(),
+                    floor_z: zf,
+                    way,
+                });
+            }
+        }
+        it.floors += 1;
+    }
+    Some(it)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2249,5 +2755,41 @@ mod tests {
             floors(&deep, 0.0, 3.0, 15.0, &[d], "apartment", 7, 1, 2, None).floors,
             2
         );
+    }
+
+    #[test]
+    fn ring_plan_for_a_big_odd_building() {
+        // a 60 x 45 m pentagon with a 7 m deep notch in the front (like a mall)
+        let outer = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 7.0],
+            [30.0, 7.0],
+            [30.0, 0.0],
+            [60.0, 0.0],
+            [60.0, 45.0],
+            [25.0, 55.0],
+            [0.0, 45.0],
+        ];
+        assert!(ring_plan_ok(&outer, "mall"));
+        let d = [10.0, 0.0, 0.0, -1.0, 1.2, 2.4];
+        let it = ring_floors(&outer, 0.0, 4.0, 16.0, &[d], "mall", 3, 9, 8).unwrap();
+        assert!(it.floors >= 2, "floors {}", it.floors);
+        let shops = it
+            .rooms
+            .iter()
+            .filter(|r| r.kind.starts_with("shop"))
+            .count();
+        assert!(shops >= 10, "{shops}");
+        assert!(it.rooms.iter().any(|r| r.kind == "mall entrance"));
+        assert!(it.rooms.iter().any(|r| r.kind == "atrium"));
+        let gov = ring_floors(&outer, 0.0, 3.5, 21.0, &[d], "government", 3, 9, 8).unwrap();
+        assert!(gov.rooms.iter().any(|r| r.kind == "minister's office"));
+        assert!(gov.rooms.iter().any(|r| r.kind == "toilet"));
+        // too thin for a ring: no plan
+        assert!(!ring_plan_ok(
+            &[[0.0, 0.0], [80.0, 0.0], [80.0, 9.0], [0.0, 9.0]],
+            "office"
+        ));
     }
 }

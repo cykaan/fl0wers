@@ -112,6 +112,18 @@ Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 `.osm.pbf` input and an Unreal level manifest.
 
+## Big and odd-shaped buildings inside
+
+Buildings too big (over 3000 m²) or too odd in shape for the room-and-hall plans get a ring
+plan, the way malls, ministries and office blocks are laid out: rooms in a band round the
+outside walls, a corridor ring inside them with a door into every room, and a core in the
+middle with the stairs (in a mall: an atrium). Curved or notched outlines are straightened for
+the plan while the partitions still run out to the real walls. Rooms follow the building's
+program: shops of mixed trades in a mall (shop=mall, or a retail building named AVM, çarşı,
+pasaj), offices with a director's office, ministries with a minister's office, classrooms,
+wards, guest rooms; toilets and a meeting room on every floor. See docs/interiors_mall_ring.png
+(Kızılay AVM, cut open at head height).
+
 ## Everything else on the map
 
 Besides buildings, roads and trees, Fl0wers draws what the map shows around them: bridges and

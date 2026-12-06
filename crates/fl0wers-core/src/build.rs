@@ -191,6 +191,8 @@ impl Default for BuildOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
+    /// Big or odd-shaped buildings fitted out with the ring plan.
+    pub interiors_big: usize,
     /// Buildings standing on bridge decks.
     pub on_bridges: usize,
     /// Other things drawn from the map, by kind (bridges, kiosks, benches, parks...).
@@ -583,8 +585,19 @@ pub fn program_of(t: &Tags) -> Option<&'static str> {
     {
         return Some("hotel");
     }
+    if g("shop") == Some("mall")
+        || g("shop") == Some("department_store")
+        || (matches!(g("building"), Some("retail" | "commercial"))
+            && ["avm", "çarşı", "mall", "pasaj", "alışveriş"]
+                .iter()
+                .any(|w| name.contains(w)))
+    {
+        return Some("mall");
+    }
     if g("building") == Some("office")
         || (t.contains_key("office") && g("office") != Some("government"))
+        || name.contains("iş merkezi")
+        || name.contains("plaza")
     {
         return Some("office");
     }
@@ -1445,12 +1458,19 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         wall_mesh.lift(lift);
         roof_mesh.lift(lift);
         bins.get(roof_m).append(&roof_mesh);
+        let small_plan = (roof::is_quad(&c.outer) || crate::interior::l_cells(&c.outer).is_some())
+            && (30.0..3000.0).contains(&area);
+        // Big or odd-shaped: rooms round the outside, a corridor ring and a core.
+        let ring_plan = opts.interiors
+            && !small_plan
+            && (150.0..30000.0).contains(&area)
+            && c.outer.len() <= 48
+            && crate::interior::ring_plan_ok(&c.outer, program_of(t).unwrap_or("office"));
         let enter = opts.interiors
             && opts.facades
             && !c.is_part
             && c.holes.is_empty()
-            && (roof::is_quad(&c.outer) || crate::interior::l_cells(&c.outer).is_some())
-            && (30.0..3000.0).contains(&area)
+            && (small_plan || ring_plan)
             && min_z < 0.5
             && opts.interiors_near.is_none_or(|(ll, r)| {
                 let p = proj.xy(ll[0], ll[1]);
@@ -1590,23 +1610,43 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 crate::interior::floors
             };
             let use_style = program.unwrap_or(room_style.as_str());
-            let corridor = program.filter(|_| c.outer.len() == 4).and_then(|p| {
-                crate::interior::corridor_floors(
+            let ring = if ring_plan {
+                crate::interior::ring_floors(
                     &c.outer,
                     z0,
                     lh,
                     wall_top + lift as f64,
                     &door_list,
-                    p,
+                    program.unwrap_or("office"),
                     facade::seed_of(&c.outer),
                     c.way,
                     8,
                 )
-            });
+            } else {
+                None
+            };
+            if ring.is_some() {
+                st.interiors_big += 1;
+            }
+            let corridor = program
+                .filter(|p| c.outer.len() == 4 && *p != "mall" && ring.is_none())
+                .and_then(|p| {
+                    crate::interior::corridor_floors(
+                        &c.outer,
+                        z0,
+                        lh,
+                        wall_top + lift as f64,
+                        &door_list,
+                        p,
+                        facade::seed_of(&c.outer),
+                        c.way,
+                        8,
+                    )
+                });
             if let Some(p) = program {
                 *st.programs.entry(p.to_string()).or_default() += 1;
             }
-            let it = match corridor {
+            let it = match ring.or(corridor) {
                 Some(it) => it,
                 None => fit(
                     &c.outer,
