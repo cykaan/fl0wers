@@ -183,6 +183,10 @@ impl Server {
                         .collect();
                 }
             }
+            osmfetch::FRESH.store(
+                a["fresh"].as_bool().unwrap_or(false),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let (xml, from) = osmfetch::fetch(lat, lon, r)?;
             std::fs::write(&cache, &xml)
                 .map_err(|e| format!("cannot write {}: {e}", cache.display()))?;
@@ -808,6 +812,7 @@ fn tools() -> Value {
                     "lon": {"type": "number", "description": "Longitude of the centre (WGS84)."},
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
+                    "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},
                     "out_dir": {"type": "string", "description": "Folder for the output files (default ./fl0wers-out)."},
                     "default_levels": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Storeys for buildings without height data (default 3)."},

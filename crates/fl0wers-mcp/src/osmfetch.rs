@@ -5,6 +5,11 @@
 //! historic objects, heritage sites and museums that tell a historic quarter. If no
 //! Overpass server answers, the main OSM API (everything in the box, small areas only)
 //! is the fallback. Set FL0WERS_OVERPASS to use another Overpass server.
+//!
+//! Several public Overpass mirrors are known. They are tried best first (by their record of
+//! answers and speed, kept next to the cache); if the best one has not answered within a few
+//! seconds the next one is asked too, and the first good answer wins. Answers are cached for a
+//! week (FL0WERS_OSM_CACHE=off to skip the cache).
 
 use std::time::Duration;
 
@@ -13,10 +18,132 @@ const UA: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/cykaan/fl0wers)"
 );
-const OVERPASS: [&str; 2] = [
+const OVERPASS: [&str; 5] = [
     "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.openstreetmap.fr/api/interpreter",
 ];
+/// How long to wait for one mirror before asking the next one as well.
+const HEDGE: Duration = Duration::from_secs(8);
+const CACHE_DAYS: u64 = 7;
+/// Skip cached answers for this run (the new answer is still cached).
+pub static FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn cache_dir() -> Option<std::path::PathBuf> {
+    if std::env::var("FL0WERS_OSM_CACHE").is_ok_and(|v| v == "off" || v == "0") {
+        return None;
+    }
+    let d = std::env::temp_dir().join("fl0wers-osm");
+    std::fs::create_dir_all(&d).ok()?;
+    Some(d)
+}
+
+fn fnv(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+/// Per mirror: (answers, failures, mean seconds of the answers).
+type Record = std::collections::BTreeMap<String, (u32, u32, f64)>;
+
+fn load_record(dir: Option<&std::path::Path>) -> Record {
+    let Some(d) = dir else { return Record::new() };
+    let Ok(t) = std::fs::read_to_string(d.join("mirrors.txt")) else {
+        return Record::new();
+    };
+    t.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            Some((
+                f.first()?.to_string(),
+                (
+                    f.get(1)?.parse().ok()?,
+                    f.get(2)?.parse().ok()?,
+                    f.get(3)?.parse().ok()?,
+                ),
+            ))
+        })
+        .collect()
+}
+
+fn save_record(dir: Option<&std::path::Path>, r: &Record) {
+    if let Some(d) = dir {
+        let t: String = r
+            .iter()
+            .map(|(k, (a, f, s))| format!("{k}\t{a}\t{f}\t{s:.2}\n"))
+            .collect();
+        let _ = std::fs::write(d.join("mirrors.txt"), t);
+    }
+}
+
+/// Lower is better: slow or failing mirrors sink, unknown ones sit in the middle.
+fn score(r: &Record, url: &str) -> f64 {
+    match r.get(url) {
+        Some((a, f, s)) => {
+            let n = (a + f) as f64;
+            let fail = (*f as f64 + 0.5) / (n + 1.0);
+            s.max(1.0) * (1.0 + 4.0 * fail)
+        }
+        None => 15.0,
+    }
+}
+
+/// Ask the mirrors best first, adding the next one every HEDGE seconds; first good answer wins.
+fn race(servers: &[String], q: &str, rec: &mut Record) -> Result<(String, String), Vec<String>> {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<(usize, Result<String, String>, f64)>();
+    let mut started = 0;
+    let mut done = 0;
+    let mut errs = Vec::new();
+    let start = |i: usize| {
+        let tx = tx.clone();
+        let url = format!("{}?data={q}", servers[i]);
+        std::thread::spawn(move || {
+            let t = std::time::Instant::now();
+            let r = get(&agent(), &url);
+            let _ = tx.send((i, r, t.elapsed().as_secs_f64()));
+        });
+    };
+    while done < servers.len() {
+        if started < servers.len() && started == done {
+            start(started);
+            started += 1;
+        }
+        let msg = if started < servers.len() {
+            rx.recv_timeout(HEDGE)
+        } else {
+            rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+        };
+        match msg {
+            Ok((i, Ok(x), secs)) => {
+                let e = rec.entry(servers[i].clone()).or_insert((0, 0, 0.0));
+                e.2 = (e.2 * e.0 as f64 + secs) / (e.0 + 1) as f64;
+                e.0 += 1;
+                return Ok((x, host(&servers[i])));
+            }
+            Ok((i, Err(e), _)) => {
+                rec.entry(servers[i].clone()).or_insert((0, 0, 0.0)).1 += 1;
+                errs.push(format!("{}: {e}", host(&servers[i])));
+                done += 1;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // the ones running are slow: ask one more as well
+                if started < servers.len() {
+                    start(started);
+                    started += 1;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if started < servers.len() && started == done {
+            continue;
+        }
+    }
+    Err(errs)
+}
 
 /// Bounding box (south, west, north, east) of a circle of `r` metres.
 pub fn bbox(lat: f64, lon: f64, r: f64) -> [f64; 4] {
@@ -85,26 +212,58 @@ fn enc(s: &str) -> String {
         .collect()
 }
 
-/// Returns the OSM XML and which server it came from.
+/// Returns the OSM XML and which server it came from ("cache" when reused).
 pub fn fetch(lat: f64, lon: f64, r: f64) -> Result<(String, String), String> {
     let b = bbox(lat, lon, r);
-    let ag = agent();
-    let mut errs = Vec::new();
-    let custom = std::env::var("FL0WERS_OVERPASS").ok();
-    let servers: Vec<&str> = custom.as_deref().into_iter().chain(OVERPASS).collect();
-    let q = enc(&overpass_query(b));
-    for s in servers {
-        match get(&ag, &format!("{s}?data={q}")) {
-            Ok(x) => return Ok((x, host(s))),
-            Err(e) => errs.push(format!("{}: {e}", host(s))),
+    let query = overpass_query(b);
+    let dir = cache_dir();
+    let cached = dir
+        .as_ref()
+        .map(|d| d.join(format!("{:016x}.osm", fnv(&query))));
+    if let Some(c) = cached.as_ref() {
+        let fresh = std::fs::metadata(c)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age.as_secs() < CACHE_DAYS * 86_400);
+        if fresh && !FRESH.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(x) = std::fs::read_to_string(c) {
+                if x.contains("<osm") {
+                    return Ok((x, "cache".into()));
+                }
+            }
         }
     }
+    let mut rec = load_record(dir.as_deref());
+    let custom = std::env::var("FL0WERS_OVERPASS").ok();
+    let mut servers: Vec<String> = OVERPASS.iter().map(|s| s.to_string()).collect();
+    servers.sort_by(|a, b| score(&rec, a).total_cmp(&score(&rec, b)));
+    if let Some(c) = custom {
+        servers.insert(0, c);
+    }
+    let q = enc(&query);
+    let got = race(&servers, &q, &mut rec);
+    save_record(dir.as_deref(), &rec);
+    let mut errs = match got {
+        Ok((x, from)) => {
+            if let Some(c) = cached.as_ref() {
+                let _ = std::fs::write(c, &x);
+            }
+            return Ok((x, from));
+        }
+        Err(e) => e,
+    };
     let api = format!(
         "https://api.openstreetmap.org/api/0.6/map?bbox={:.7},{:.7},{:.7},{:.7}",
         b[1], b[0], b[3], b[2]
     );
-    match get(&ag, &api) {
-        Ok(x) => Ok((x, "api.openstreetmap.org".into())),
+    match get(&agent(), &api) {
+        Ok(x) => {
+            if let Some(c) = cached.as_ref() {
+                let _ = std::fs::write(c, &x);
+            }
+            Ok((x, "api.openstreetmap.org".into()))
+        }
         Err(e) => {
             errs.push(format!("api.openstreetmap.org: {e}"));
             Err(format!("could not download map data. {}", errs.join("; ")))
@@ -200,6 +359,17 @@ fn host(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirrors_rank_by_record() {
+        let mut r = Record::new();
+        r.insert("a".into(), (10, 0, 3.0));
+        r.insert("b".into(), (2, 8, 3.0));
+        r.insert("c".into(), (5, 0, 30.0));
+        assert!(score(&r, "a") < score(&r, "unknown"));
+        assert!(score(&r, "a") < score(&r, "b"));
+        assert!(score(&r, "a") < score(&r, "c"));
+    }
 
     #[test]
     fn bbox_is_about_right() {

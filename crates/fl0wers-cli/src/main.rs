@@ -69,6 +69,8 @@ OPTIONS:
                              <file>.source.txt next to it, if present, is the data credit
       --recipe <file>        rebuild from the recipe stored in a Fl0wers .glb (or a .json
                              holding it); options given here override it
+      --fresh                download the map again even if a copy from the last week is
+                             cached (map downloads are kept for 7 days)
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -450,6 +452,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
             }
             "--keep-surface" => opts.clean_ground = false,
+            "--fresh" => osmfetch::FRESH.store(true, std::sync::atomic::Ordering::Relaxed),
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
                 it.next();
                 terrain_auto = true;
