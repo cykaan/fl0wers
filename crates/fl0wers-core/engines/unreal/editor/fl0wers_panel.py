@@ -1,4 +1,4 @@
-"""Fl0wers panel for the Unreal Editor: type a place, get the level in the open map.
+r"""Fl0wers panel for the Unreal Editor: type a place, get the level in the open map.
 
 Install: copy init_unreal.py, fl0wers_panel.py and fl0wers.exe into <Project>/Content/Python/
 and restart the editor. Then: top menu Fl0wers > Fetch a real place.
