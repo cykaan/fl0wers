@@ -9,6 +9,9 @@ mod dem;
 #[path = "../../fl0wers-mcp/src/osmfetch.rs"]
 #[allow(dead_code)]
 mod osmfetch;
+#[path = "../../fl0wers-mcp/src/wsffetch.rs"]
+#[allow(dead_code)]
+mod wsffetch;
 use fl0wers_core::{build_from_osm, glb, render, BuildOptions};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -76,6 +79,10 @@ OPTIONS:
                              cached (map downloads are kept for 7 days)
       --canopy               add the trees the map lacks and give every tree its real height,
                              from Meta/WRI's 1 m canopy height map (a few MB per km², cached)
+      --settled auto|<file.tif>
+                             when each spot was first built up (DLR World Settlement Footprint
+                             Evolution, 30 m, 1985-2015): a style hint for buildings the map
+                             gives neither type nor height (new districts: blocks, TOKİ)
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -311,6 +318,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut radius = 250.0_f64;
     let mut terrain_auto = false;
     let mut canopy = false;
+    let mut settled: Option<&String> = None;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -558,6 +566,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
+            "--settled" => settled = Some(need(&mut it, a)?),
             "--fresh" => osmfetch::FRESH.store(true, std::sync::atomic::Ordering::Relaxed),
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
                 it.next();
@@ -678,6 +687,27 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
         let cache = std::env::temp_dir().join("fl0wers-dem");
         opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
+    }
+    if let Some(src) = settled {
+        let bbox = match opts.clip {
+            Some((c, r)) => {
+                let (dla, dlo) = (
+                    r * 1.1 / 111_195.0,
+                    r * 1.1 / (111_195.0 * c[0].to_radians().cos()),
+                );
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            None => dem::osm_bbox(&xml).ok_or("settled: the map has no nodes")?,
+        };
+        let got = if src == "auto" {
+            wsffetch::settled_for(bbox, &std::env::temp_dir().join("fl0wers-wsf"))
+        } else {
+            wsffetch::read(std::path::Path::new(src.as_str()), bbox)
+        };
+        match got {
+            Ok(g) => opts.settled = Some(std::sync::Arc::new(g)),
+            Err(e) => eprintln!("note: {e}; styles from the map only"),
+        }
     }
     if canopy {
         // the requested area (not every node: long ways reach far)

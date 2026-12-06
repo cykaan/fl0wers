@@ -11,6 +11,7 @@
 mod chmfetch;
 mod dem;
 mod osmfetch;
+mod wsffetch;
 
 use fl0wers_core::{
     build, build_from_osm, facade, glb, render, style, terrain, BuildOptions, Scene, Stats,
@@ -339,6 +340,21 @@ impl Server {
         if let Some(p) = a["heights_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
             o.heights = Some(Arc::new(fl0wers_core::evidence::parse_heights(&text)?));
+        }
+        if a["settled"].as_bool() == Some(true) {
+            let bbox = match o.clip {
+                Some((c, r)) => {
+                    let (dla, dlo) = (
+                        r * 1.1 / 111_195.0,
+                        r * 1.1 / (111_195.0 * c[0].to_radians().cos()),
+                    );
+                    [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+                }
+                None => dem::osm_bbox(&xml).ok_or("settled: the map has no nodes")?,
+            };
+            if let Ok(g) = wsffetch::settled_for(bbox, &out_dir.join("wsf")) {
+                o.settled = Some(Arc::new(g));
+            }
         }
         if a["canopy"].as_bool() == Some(true) {
             let bbox = match o.clip {
@@ -828,6 +844,7 @@ fn tools() -> Value {
                     "lon": {"type": "number", "description": "Longitude of the centre (WGS84)."},
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
+                    "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
                     "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},

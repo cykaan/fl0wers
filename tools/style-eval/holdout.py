@@ -56,14 +56,16 @@ def main():
                 continue
             truth[w.get('id')] = CLASS[b.get('v')]
             b.set('v', 'yes')
+            erase = ERASE + (('building:levels', 'height', 'roof:levels') if os.environ.get('FL0WERS_ERASE_LEVELS') else ())
             for k, t in tags.items():
-                if k.startswith(ERASE):
+                if k.startswith(erase):
                     w.remove(t)
         name = os.path.basename(osm).split('.')[0]
         p = os.path.join(tmp, name + '.osm')
         tree.write(p, encoding='utf-8')
         rep = os.path.join(tmp, name + '.json')
-        subprocess.run([fl, 'build', p, '-o', os.path.join(tmp, name + '.glb'), '--styles-report', rep],
+        extra = os.environ.get('FL0WERS_EXTRA', '').split()
+        subprocess.run([fl, 'build', p, '-o', os.path.join(tmp, name + '.glb'), '--styles-report', rep] + extra,
                        check=True, capture_output=True)
         got = {str(x['way']): x['style'] for x in json.load(open(rep))['buildings']}
         a = [0, 0, 0]

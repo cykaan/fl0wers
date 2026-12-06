@@ -202,6 +202,16 @@ with, the centre (WGS84), the sea-level height of z = 0, the axes and the data c
 version and map data; options given on the command line win, e.g. `--ruin-seed 8`). The MCP
 `build_level` tool takes `recipe` the same way.
 
+## When a district was built (style hint)
+
+`--settled auto` (MCP `settled`) reads DLR's World Settlement Footprint Evolution (30 m,
+1985-2015, CC BY 4.0): the year each spot was first built up. Where the map gives a building
+neither type nor height, a new district tells what it probably is: blocks among blocks in
+districts built up after 2003 become TOKİ-style blocks, mid-size buildings in districts from
+1995 on become apartment blocks. Old towns get no hint. In the hold-out test with storey
+counts erased, Kayaşehir went from 12% to 83% right styles, with nothing made worse
+(tools/style-eval).
+
 ## Ground under buildings and woods
 
 Satellite height grids (Copernicus GLO-30, SRTM) measure roofs and tree crowns, so towns and

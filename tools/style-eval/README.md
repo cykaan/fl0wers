@@ -104,3 +104,19 @@ only) were added after seeing results; the first-run numbers are kept above.
 Labelling more buildings by eye in the modern areas was tried and dropped: of ~190 photo crops,
 most are night or blurred dashcam frames, or the camera position is too far off for the map
 outline to land on the right building.
+
+## Settlement age as a style hint (`--settled`)
+
+DLR's World Settlement Footprint Evolution gives the year each 30 m spot was first built up
+(1985-2015, CC BY 4.0). For buildings whose map gives neither type nor height it marks new
+districts: a block in a district built up from 2003 on, among similar blocks, is drawn as a
+TOKİ block; a mid-size building in a district built up from 1995 on as an apartment block.
+Old districts (1985 = "by 1985") get no hint. Hold-out test (`FL0WERS_EXTRA="--settled
+<tile>.tif"`; `FL0WERS_ERASE_LEVELS=1` also erases storey counts, the common case in Turkey):
+
+| Area | storeys kept: without / with | storeys erased: without / with |
+| --- | --- | --- |
+| Kayaşehir (TOKİ) | 75/83 / 75/83 | 10/83 = 12% / **69/83 = 83%** |
+| Altındağ, Bakanlıklar, OSTİM, Levent | unchanged | unchanged |
+
+No building was made harmful by it.

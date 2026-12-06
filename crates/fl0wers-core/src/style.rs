@@ -890,6 +890,9 @@ pub struct Facts<'a> {
     /// Footprint area in square metres.
     pub area: f64,
     pub is_part: bool,
+    /// The year the spot was first built up (World Settlement Footprint, 1985 = 1985 or
+    /// earlier), when known.
+    pub settled: Option<u16>,
 }
 
 /// Landmarks within 200 m that make a place a historic quarter.
@@ -1188,6 +1191,44 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             ),
         );
     }
+    let when = |y: u16| {
+        if y > 2015 {
+            "after 2015".to_string()
+        } else {
+            y.to_string()
+        }
+    };
+    // 4c. neither type nor height in the map: the age of the built-up area. Only new
+    // districts say something (1985 means 'by 1985', which covers every old town).
+    if b == "yes" && !f.is_part && !f.levels_known {
+        if let Some(y) = f.settled.filter(|y| *y >= 1995) {
+            if y >= 2003
+                && f.turkey
+                && set.styles.contains_key("toki_block")
+                && (250.0..=2500.0).contains(&f.area)
+                && f.neighbours >= 1
+                && f.neighbour_area >= 200.0
+            {
+                return choice(
+                    "toki_block",
+                    0.55,
+                    format!(
+                        "district first built up in {} (WSF), a block among similar blocks",
+                        when(y)
+                    ),
+                );
+            }
+            if (120.0..=900.0).contains(&f.area) && f.neighbours >= 1 {
+                return choice(
+                    "apartment",
+                    0.5,
+                    format!(
+                        "district first built up in {y} (WSF): a mid-size block in a new district"
+                    ),
+                );
+            }
+        }
+    }
     // 5. by building type and size
     match b {
         "apartments" | "residential" | "dormitory" if f.levels >= 3.0 => choice(
@@ -1252,6 +1293,7 @@ mod tests {
                     landmarks: 0,
                     area,
                     is_part: false,
+                    settled: None,
                 },
             )
             .style
@@ -1270,6 +1312,25 @@ mod tests {
             "house"
         );
         assert_eq!(d(&[("building", "warehouse")], None, 400.0), "industrial");
+        // settlement age: a new district makes an untyped block a TOKİ-style block
+        let t = tags(&[("building", "yes")]);
+        let mut f = Facts {
+            tags: &t,
+            worship: false,
+            levels: 3.0,
+            levels_known: false,
+            zone: None,
+            neighbours: 4,
+            neighbour_area: 600.0,
+            turkey: true,
+            landmarks: 0,
+            area: 700.0,
+            is_part: false,
+            settled: Some(2010),
+        };
+        assert_eq!(detect(&s, &f).style, "toki_block");
+        f.settled = Some(1985); // an old town says nothing
+        assert_eq!(detect(&s, &f).style, "plain");
         assert_eq!(d(&[("building", "office")], None, 400.0), "office");
         assert_eq!(d(&[("building", "school")], None, 400.0), "public");
         // a typed building keeps its type whatever area it stands in
@@ -1312,6 +1373,7 @@ mod tests {
                     landmarks: 0,
                     area: 150.0,
                     is_part: false,
+                    settled: None,
                 },
             )
         };

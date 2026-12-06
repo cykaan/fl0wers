@@ -261,6 +261,8 @@ pub struct BuildOptions {
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
+    /// When each spot was first built up (WSF Evolution): a style hint for untyped buildings.
+    pub settled: Option<std::sync::Arc<crate::settled::Settled>>,
 }
 
 impl Default for BuildOptions {
@@ -291,6 +293,7 @@ impl Default for BuildOptions {
             terrain: None,
             clean_ground: true,
             canopy: None,
+            settled: None,
         }
     }
 }
@@ -1442,6 +1445,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     landmarks: near,
                     area,
                     is_part: c.is_part,
+                    settled: opts.settled.as_ref().and_then(|g| {
+                        let mut pts: Vec<[f64; 2]> =
+                            c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
+                        pts.push(proj.latlon(ctr[0], ctr[1]));
+                        g.year_of(&pts, area >= 250.0)
+                    }),
                 },
             );
             if ch.confidence < style::MIN_CONFIDENCE && ch.style != "plain" {
@@ -2338,6 +2347,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 t.source.trim()
             }
         ));
+    }
+    if let Some(g) = opts.settled.as_ref().filter(|_| {
+        st.style_choices
+            .iter()
+            .any(|(_, c)| c.reason.contains("(WSF)"))
+    }) {
+        scene.attribution.push_str(&format!("; {}", g.source));
     }
     if let Some(c) = opts
         .canopy
