@@ -172,6 +172,8 @@ version = "0.8.0"
 dependencies = [
  "fl0wers-core",
  "serde_json",
+ "tiff",
+ "ureq",
 ]
 
 [[package]]

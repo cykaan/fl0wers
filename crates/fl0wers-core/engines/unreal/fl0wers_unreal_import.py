@@ -38,6 +38,9 @@ TAG = "fl0wers"
 
 
 def _here():
+    given = globals().get("FL0WERS_PACKAGE_DIR")  # set by the Fl0wers editor panel
+    if given:
+        return given
     try:
         return os.path.dirname(os.path.abspath(__file__))
     except NameError:

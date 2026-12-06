@@ -1,5 +1,11 @@
 //! `fl0wers` command-line tool.
 
+#[path = "../../fl0wers-mcp/src/dem.rs"]
+#[allow(dead_code)]
+mod dem;
+#[path = "../../fl0wers-mcp/src/osmfetch.rs"]
+#[allow(dead_code)]
+mod osmfetch;
 use fl0wers_core::{build_from_osm, glb, render, BuildOptions};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -8,6 +14,8 @@ const HELP: &str = "fl0wers - build game-level geometry from OpenStreetMap data
 
 USAGE:
   fl0wers build <input.osm> [options]
+  fl0wers build --place <name> | --at <lat,lon>  [--radius <m>] [options]
+                             download the map for a place (OpenStreetMap) instead of a file
 
 OPTIONS:
   -o, --out <file.glb>        write the scene as binary glTF
@@ -30,6 +38,7 @@ OPTIONS:
                              (e.g. from street photos: tools/style-eval/photo_style.py)
       --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
       --interiors-near <lat,lon,r>  fit out only buildings within r metres of a point
+      --interiors-around <m> fit out only buildings within this many metres of the middle
       --shop-file <file>     what shops sell where the map does not say: way id -> shop value
                              (bakery, pharmacy, cafe...; e.g. tools/style-eval/photo_shops.py)
       --cutaway <m>          preview only: cut everything above this height away (to see rooms)
@@ -80,6 +89,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
 
     let mut input: Option<&String> = None;
+    let mut at: Option<(f64, f64)> = None;
+    let mut place: Option<&String> = None;
+    let mut radius = 250.0_f64;
+    let mut terrain_auto = false;
+    let mut interiors_around: Option<f64> = None;
     let mut out: Option<&String> = None;
     let mut preview: Option<&String> = None;
     let mut view = render::View::Iso;
@@ -181,6 +195,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.interiors = true;
                 opts.interiors_near = Some(([v[0], v[1]], v[2]));
             }
+            "--interiors-around" => {
+                let r: f64 = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--interiors-around wants metres".to_string())?;
+                opts.interiors = true;
+                interiors_around = Some(r);
+            }
             "--shop-file" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -233,6 +254,27 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     &text,
                 )?));
             }
+            "--place" => place = Some(need(&mut it, a)?),
+            "--at" => {
+                let v = need(&mut it, a)?;
+                let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if p.len() != 2 {
+                    return Err(format!("--at wants lat,lon, got '{v}'"));
+                }
+                at = Some((p[0], p[1]));
+            }
+            "--radius" => {
+                radius = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--radius wants metres".to_string())?;
+                if !(30.0..=1000.0).contains(&radius) {
+                    return Err("--radius must be between 30 and 1000 m".into());
+                }
+            }
+            "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
+                it.next();
+                terrain_auto = true;
+            }
             "--terrain" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -265,13 +307,47 @@ fn run(args: Vec<String>) -> Result<(), String> {
             return Err(format!("unknown style '{id}' (see --list-styles)"));
         }
     }
-    let input = input.ok_or("missing <input.osm>")?;
+    if let Some(q) = place {
+        let (lat, lon, name) = osmfetch::geocode(q)?;
+        if !json {
+            println!("place: {name} ({lat:.5}, {lon:.5})");
+        }
+        at = Some((lat, lon));
+    }
     if !(64..=4096).contains(&size) {
         return Err("--size must be between 64 and 4096".into());
     }
 
     let t0 = Instant::now();
-    let xml = std::fs::read_to_string(input).map_err(|e| format!("cannot read {input}: {e}"))?;
+    let xml = match (input, at) {
+        (Some(input), _) => {
+            std::fs::read_to_string(input).map_err(|e| format!("cannot read {input}: {e}"))?
+        }
+        (None, Some((lat, lon))) => {
+            let (x, server) = osmfetch::fetch(lat, lon, radius)?;
+            if !json {
+                println!("map: {radius:.0} m around {lat:.5}, {lon:.5} from {server}");
+            }
+            x
+        }
+        (None, None) => return Err("missing <input.osm> (or --place / --at)".into()),
+    };
+    if let Some(r) = interiors_around {
+        // Around the downloaded point, or the middle of the file's map.
+        let c = match at {
+            Some((la, lo)) => [la, lo],
+            None => {
+                let b = dem::osm_bbox(&xml).ok_or("the map has no nodes")?;
+                [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
+            }
+        };
+        opts.interiors_near = Some((c, r));
+    }
+    if terrain_auto {
+        let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
+        let cache = std::env::temp_dir().join("fl0wers-dem");
+        opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
+    }
     let (scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
     let t_build = t0.elapsed();
 

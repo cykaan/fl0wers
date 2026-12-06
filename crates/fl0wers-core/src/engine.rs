@@ -26,6 +26,8 @@ pub enum Engine {
 }
 
 pub const UNREAL_SCRIPT: &str = include_str!("../engines/unreal/fl0wers_unreal_import.py");
+pub const UNREAL_MENU: &str = include_str!("../engines/unreal/editor/init_unreal.py");
+pub const UNREAL_PANEL: &str = include_str!("../engines/unreal/editor/fl0wers_panel.py");
 pub const GODOT_SCRIPT: &str = include_str!("../engines/godot/fl0wers_import.gd");
 pub const UNITY_SCRIPT: &str = include_str!("../engines/unity/Fl0wersImporter.cs");
 pub const UNITY_MARKER: &str = include_str!("../engines/unity/Fl0wersMarker.cs");
@@ -79,7 +81,13 @@ impl Engine {
     /// Files that go next to the level: (path inside the package, contents).
     fn scripts(self) -> Vec<(&'static str, &'static str)> {
         match self {
-            Engine::Unreal => vec![("fl0wers_unreal_import.py", UNREAL_SCRIPT)],
+            Engine::Unreal => vec![
+                ("fl0wers_unreal_import.py", UNREAL_SCRIPT),
+                // Optional: copy these two (and fl0wers.exe) into <Project>/Content/Python
+                // for a Fl0wers menu that fetches any place from inside the editor.
+                ("editor_panel/init_unreal.py", UNREAL_MENU),
+                ("editor_panel/fl0wers_panel.py", UNREAL_PANEL),
+            ],
             Engine::Godot => vec![("fl0wers_import.gd", GODOT_SCRIPT)],
             Engine::Unity => vec![
                 ("Editor/Fl0wersImporter.cs", UNITY_SCRIPT),

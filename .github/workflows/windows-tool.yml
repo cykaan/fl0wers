@@ -1,0 +1,19 @@
+name: windows-tool
+# Builds fl0wers.exe for Windows on every push to main and keeps it as a private
+# workflow artifact (not a release), for the Unreal editor panel.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p fl0wers-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fl0wers-windows
+          path: target/release/fl0wers.exe
+          retention-days: 30

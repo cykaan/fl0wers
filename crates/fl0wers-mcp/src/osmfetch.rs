@@ -102,6 +102,29 @@ pub fn fetch(lat: f64, lon: f64, r: f64) -> Result<(String, String), String> {
     }
 }
 
+/// A place name to (lat, lon, full name), from OpenStreetMap's Nominatim search.
+pub fn geocode(q: &str) -> Result<(f64, f64, String), String> {
+    let url = format!(
+        "https://nominatim.openstreetmap.org/search?format=json&limit=1&q={}",
+        enc(q)
+    );
+    let text = get(&agent(), &url).map_err(|e| format!("place search failed: {e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("place search: {e}"))?;
+    let hit = v.get(0).ok_or(format!("no place found for '{q}'"))?;
+    let num = |k: &str| -> Result<f64, String> {
+        hit[k]
+            .as_str()
+            .and_then(|x| x.parse().ok())
+            .ok_or(format!("place search: no {k}"))
+    };
+    Ok((
+        num("lat")?,
+        num("lon")?,
+        hit["display_name"].as_str().unwrap_or(q).to_string(),
+    ))
+}
+
 fn host(url: &str) -> String {
     url.split('/').nth(2).unwrap_or(url).to_string()
 }

@@ -146,8 +146,20 @@ impl Server {
                 format!("file {p}"),
             )
         } else {
-            let lat = a["lat"].as_f64().ok_or("give lat and lon (or osm_path)")?;
-            let lon = a["lon"].as_f64().ok_or("give lat and lon (or osm_path)")?;
+            let (lat, lon) = match a["place"].as_str() {
+                Some(q) if a["lat"].is_null() => {
+                    let (la, lo, _) = osmfetch::geocode(q)?;
+                    (la, lo)
+                }
+                _ => (
+                    a["lat"]
+                        .as_f64()
+                        .ok_or("give lat and lon, a place name, or osm_path")?,
+                    a["lon"]
+                        .as_f64()
+                        .ok_or("give lat and lon, a place name, or osm_path")?,
+                ),
+            };
             if !(-85.0..=85.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
                 return Err("lat must be within -85..85 and lon within -180..180".into());
             }
@@ -684,6 +696,7 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "Level name; letters, digits, '-' and '_' (default 'level'). Reusing a name replaces that level."},
+                    "place": {"type": "string", "description": "A place name or address to centre on, looked up with OpenStreetMap's search (e.g. \"Kızılay, Ankara\"). Use lat/lon instead when you know them."},
                     "lat": {"type": "number", "description": "Latitude of the centre (WGS84)."},
                     "lon": {"type": "number", "description": "Longitude of the centre (WGS84)."},
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
