@@ -38,6 +38,7 @@ OPTIONS:
                              (e.g. from street photos: tools/style-eval/photo_style.py)
       --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
       --interiors-near <lat,lon,r>  fit out only buildings within r metres of a point
+      --save-osm <file.osm>  keep a copy of the downloaded map
       --interiors-around <m> fit out only buildings within this many metres of the middle
       --shop-file <file>     what shops sell where the map does not say: way id -> shop value
                              (bakery, pharmacy, cafe...; e.g. tools/style-eval/photo_shops.py)
@@ -94,6 +95,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut radius = 250.0_f64;
     let mut terrain_auto = false;
     let mut interiors_around: Option<f64> = None;
+    let mut save_osm: Option<&String> = None;
     let mut out: Option<&String> = None;
     let mut preview: Option<&String> = None;
     let mut view = render::View::Iso;
@@ -255,6 +257,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 )?));
             }
             "--place" => place = Some(need(&mut it, a)?),
+            "--save-osm" => save_osm = Some(need(&mut it, a)?),
             "--at" => {
                 let v = need(&mut it, a)?;
                 let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -324,6 +327,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             std::fs::read_to_string(input).map_err(|e| format!("cannot read {input}: {e}"))?
         }
         (None, Some((lat, lon))) => {
+            opts.clip = Some(([lat, lon], radius));
             let (x, server) = osmfetch::fetch(lat, lon, radius)?;
             if !json {
                 println!("map: {radius:.0} m around {lat:.5}, {lon:.5} from {server}");
@@ -332,6 +336,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         (None, None) => return Err("missing <input.osm> (or --place / --at)".into()),
     };
+    if let Some(p) = save_osm {
+        std::fs::write(p, &xml).map_err(|e| format!("cannot write {p}: {e}"))?;
+    }
     if let Some(r) = interiors_around {
         // Around the downloaded point, or the middle of the file's map.
         let c = match at {

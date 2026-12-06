@@ -139,6 +139,7 @@ impl Server {
         std::fs::create_dir_all(&out_dir)
             .map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
 
+        let mut clip_req: Option<([f64; 2], f64)> = None;
         // 1. map data: a local file, or download around a point
         let (xml, source) = if let Some(p) = a["osm_path"].as_str() {
             (
@@ -168,6 +169,7 @@ impl Server {
                 return Err("radius_m must be between 30 and 1000".into());
             }
             let cache = out_dir.join(format!("{name}.osm"));
+            clip_req = Some(([lat, lon], r));
             let (xml, from) = osmfetch::fetch(lat, lon, r)?;
             std::fs::write(&cache, &xml)
                 .map_err(|e| format!("cannot write {}: {e}", cache.display()))?;
@@ -186,6 +188,7 @@ impl Server {
             styles: self.styles.clone(),
             ..Default::default()
         };
+        o.clip = clip_req;
         if let Some(v) = a["default_levels"].as_u64() {
             o.default_levels = v.clamp(1, 60) as u32;
         }

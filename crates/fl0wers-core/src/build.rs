@@ -118,6 +118,9 @@ impl Scene {
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
+    /// Keep only what lies in a square of this half-size (m) around this (lat, lon); used for
+    /// downloaded areas so long streets do not stretch the level.
+    pub clip: Option<([f64; 2], f64)>,
     /// Storeys assumed when OSM has neither `height` nor `building:levels`.
     pub default_levels: u32,
     /// Metres per storey.
@@ -161,6 +164,7 @@ pub struct BuildOptions {
 impl Default for BuildOptions {
     fn default() -> Self {
         Self {
+            clip: None,
             default_levels: 3,
             level_height: 3.0,
             tree_height: 7.0,
@@ -443,6 +447,77 @@ struct Candidate {
 
 /// What a building is used for, as far as its interior goes: a ministry or public office,
 /// an office block, a school, a hospital, a hotel. None for homes, shops and the rest.
+/// Cut a polyline to an axis-aligned square [x0, y0, x1, y1]; returns the pieces inside.
+pub fn clip_line(line: &[P2], q: [f64; 4]) -> Vec<Vec<P2>> {
+    let mut out: Vec<Vec<P2>> = Vec::new();
+    let mut cur: Vec<P2> = Vec::new();
+    for s in line.windows(2) {
+        let (a, b) = (s[0], s[1]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        // Liang-Barsky
+        let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+        let mut ok = true;
+        for (p, qq) in [
+            (-d[0], a[0] - q[0]),
+            (d[0], q[2] - a[0]),
+            (-d[1], a[1] - q[1]),
+            (d[1], q[3] - a[1]),
+        ] {
+            if p == 0.0 {
+                if qq < 0.0 {
+                    ok = false;
+                    break;
+                }
+            } else {
+                let r = qq / p;
+                if p < 0.0 {
+                    t0 = t0.max(r);
+                } else {
+                    t1 = t1.min(r);
+                }
+            }
+        }
+        if !ok || t0 > t1 {
+            if cur.len() >= 2 {
+                out.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+            continue;
+        }
+        let p0 = [a[0] + d[0] * t0, a[1] + d[1] * t0];
+        let p1 = [a[0] + d[0] * t1, a[1] + d[1] * t1];
+        if cur.is_empty() {
+            cur.push(p0);
+        }
+        cur.push(p1);
+        if t1 < 1.0 {
+            if cur.len() >= 2 {
+                out.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+        }
+    }
+    if cur.len() >= 2 {
+        out.push(cur);
+    }
+    out
+}
+
+/// Built below the street (metro halls, underground malls): nothing to draw on the surface.
+pub fn underground(t: &Tags) -> bool {
+    if matches!(
+        t.get("location").map(|s| s.as_str()),
+        Some("underground" | "underwater")
+    ) {
+        return true;
+    }
+    let below = t
+        .get("layer")
+        .and_then(|l| l.trim().parse::<i32>().ok())
+        .is_some_and(|l| l < 0);
+    below && !t.contains_key("height") && !t.contains_key("building:levels")
+}
+
 pub fn program_of(t: &Tags) -> Option<&'static str> {
     let g = |k: &str| t.get(k).map(|s| s.as_str());
     let name = g("name").unwrap_or("").to_lowercase();
@@ -707,7 +782,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
 
     // 1. Collect building candidates from ways and multipolygon relations.
     let mut cands: Vec<Candidate> = Vec::new();
-    let is_bld = |t: &Tags| t.contains_key("building") || t.contains_key("building:part");
+    let is_bld = |t: &Tags| {
+        (t.contains_key("building") || t.contains_key("building:part")) && !underground(t)
+    };
     let ways_by_id: BTreeMap<i64, &crate::osm::Way> = osm.ways.iter().map(|w| (w.id, w)).collect();
     for w in &osm.ways {
         if !is_bld(&w.tags) {
@@ -770,6 +847,21 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 tags: r.tags.clone(),
             });
         }
+    }
+
+    // A downloaded area keeps to the square asked for: buildings by their middle, roads cut
+    // at its edge (map servers return whole streets, often kilometres long).
+    let clip_sq: Option<[f64; 4]> = opts.clip.map(|(c, r)| {
+        let [x, y] = proj.xy(c[0], c[1]);
+        let h = r * 1.1;
+        [x - h, y - h, x + h, y + h]
+    });
+    if let Some(q) = clip_sq {
+        cands.retain(|c| {
+            let mx = (c.bbox[0] + c.bbox[2]) / 2.0;
+            let my = (c.bbox[1] + c.bbox[3]) / 2.0;
+            mx >= q[0] && mx <= q[2] && my >= q[1] && my <= q[3]
+        });
     }
 
     // 2. Outlines that contain building:parts are drawn by their parts instead (S3DB rule).
@@ -1502,7 +1594,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             continue;
         }
         if let Some(width) = road_width(&w.tags) {
-            if let Some(line) = pts_of(&w.refs) {
+            let pieces: Vec<Vec<P2>> = match (pts_of(&w.refs), clip_sq) {
+                (Some(l), Some(q)) => clip_line(&l, q),
+                (Some(l), None) => vec![l],
+                (None, _) => vec![],
+            };
+            for line in pieces {
                 st.roads += 1;
                 st.road_km += line
                     .windows(2)
@@ -1524,6 +1621,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     for nd in osm.nodes.values() {
         if nd.tags.get("natural").map(|v| v == "tree").unwrap_or(false) {
             let [x, y] = proj.xy(nd.lat, nd.lon);
+            if clip_sq.is_some_and(|q| x < q[0] || x > q[2] || y < q[1] || y > q[3]) {
+                continue;
+            }
             let h = parse_num(&nd.tags, "height")
                 .filter(|h| *h > 0.5)
                 .unwrap_or(opts.tree_height);
@@ -1712,6 +1812,23 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clip_line_cuts_at_the_square() {
+        let l = vec![[-20.0, 0.0], [20.0, 0.0], [20.0, 30.0]];
+        let p = clip_line(&l, [-10.0, -10.0, 10.0, 10.0]);
+        assert_eq!(p, vec![vec![[-10.0, 0.0], [10.0, 0.0]]]);
+        // goes out and comes back: two pieces
+        let l = vec![[0.0, 0.0], [0.0, 30.0], [5.0, 30.0], [5.0, 0.0]];
+        assert_eq!(clip_line(&l, [-10.0, -10.0, 10.0, 10.0]).len(), 2);
+        let t: Tags = [
+            ("building".to_string(), "train_station".to_string()),
+            ("location".to_string(), "underground".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        assert!(underground(&t));
+    }
 
     #[test]
     fn colours() {
