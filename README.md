@@ -271,6 +271,7 @@ height. The Unreal importer turns it into two actors under Fl0wers/PCG full of t
 components (`fl0wers_building`, `style_apartment`, `top_1500`, `levels_5`, `front_2`...;
 `fl0wers_road`, `class_collector`, `width_700`...) that a PCG graph reads with Get Spline
 Data, so a game can rebuild or dress the city with its own assets, LODs and World Partition.
+Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road splines with their tags.
 
 ## Numbers (release build, one laptop-class CPU core)
 
