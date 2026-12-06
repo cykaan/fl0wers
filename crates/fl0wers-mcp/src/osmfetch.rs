@@ -149,9 +149,25 @@ pub fn mapillary_token() -> Option<String> {
             return Some(t.trim().to_string());
         }
     }
-    let f = std::env::var("FL0WERS_MAPILLARY_TOKEN_FILE").ok()?;
+    let f = std::env::var("FL0WERS_MAPILLARY_TOKEN_FILE")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .or_else(user_token_file)?;
     let t = std::fs::read_to_string(f).ok()?;
     (!t.trim().is_empty()).then(|| t.trim().to_string())
+}
+
+/// The per-user place for the token, outside any project so it never ships with a game:
+/// %APPDATA%\Fl0wers\mapillary_token.txt on Windows, ~/.config/fl0wers/mapillary_token.txt
+/// elsewhere.
+pub fn user_token_file() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA")
+        .map(|a| std::path::PathBuf::from(a).join("Fl0wers"))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|h| std::path::PathBuf::from(h).join(".config").join("fl0wers"))
+        })?;
+    Some(base.join("mapillary_token.txt"))
 }
 
 /// A place name to (lat, lon, full name), from OpenStreetMap's Nominatim search.

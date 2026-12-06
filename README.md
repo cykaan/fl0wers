@@ -128,7 +128,7 @@ on a bridge deck (a metrobus station on a viaduct) are put up on the deck.
 Where the map is silent, Fl0wers adds street objects it can be sure of: lamps, benches, bins,
 hydrants, traffic lights, signs, poles, cabinets, post boxes and bollards that Mapillary has
 located from many street photos (set `FL0WERS_MAPILLARY_TOKEN` or `FL0WERS_MAPILLARY_TOKEN_FILE`
-to a free Mapillary token), skipping any already mapped close by; and lamps along streets the
+to a free Mapillary token, or put it in `%APPDATA%\Fl0wers\mapillary_token.txt` / `~/.config/fl0wers/mapillary_token.txt`, outside any game project), skipping any already mapped close by; and lamps along streets the
 map marks as lit (`lit=yes`). The report counts them separately ("seen in street photos",
 "along lit streets").
 

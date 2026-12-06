@@ -2,8 +2,10 @@
 
 Install: copy init_unreal.py, fl0wers_panel.py and fl0wers.exe into <Project>/Content/Python/
 and restart the editor. Then: top menu Fl0wers > Fetch a real place.
-Optional: a mapillary_token.txt next to them (a Mapillary access token) adds street objects
-seen in street photos (lamps, benches, signs...). Keep that file out of version control.
+Optional: a Mapillary access token in %APPDATA%\Fl0wers\mapillary_token.txt adds street
+objects seen in street photos (lamps, benches, signs...). It lives outside the project on
+purpose, so it is never packaged with the game or committed. These editor files and
+fl0wers.exe are editor-only too: Unreal does not package Content/Python into game builds.
 """
 import os
 import re
@@ -73,11 +75,7 @@ def fetch_and_place(values):
         task.make_dialog(True)
         task.enter_progress_frame(1)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        env = dict(os.environ)
-        tok = os.path.join(HERE, "mapillary_token.txt")  # optional: street objects from photos
-        if os.path.exists(tok):
-            env["FL0WERS_MAPILLARY_TOKEN_FILE"] = tok
-        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags, env=env)
+        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags)
         for line in (r.stdout or "").splitlines():
             unreal.log("[Fl0wers] " + line)
         if r.returncode != 0:
