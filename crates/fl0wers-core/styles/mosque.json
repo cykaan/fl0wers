@@ -1,14 +1,15 @@
 {
-  "id": "mosque",
-  "name": "Mosque (Ottoman)",
-  "aliases": ["ottoman_mosque", "islamic", "place_of_worship"],
-  "about": "Prayer hall without storeys: a row of tall pointed-arch windows, a smaller arched row above on tall walls, an arched portal on the main wall. No balconies or shop fronts.",
-  "bays": {"min": 3.6, "max": 3.6, "margin": 1.0},
-  "windows": {"shape": "pointed_arch", "sills": true},
-  "rows": [
+  "kimlik": "mosque",
+  "ad": "Cami (Osmanlı)",
+  "takma_adlar": ["ottoman_mosque", "islamic", "place_of_worship", "cami"],
+  "aciklama": "Katsız ibadet salonu: uzun sivri kemerli pencere sırası, yüksek duvarlarda üstte daha küçük kemerli bir sıra, ana duvarda kemerli taçkapı. Balkon ve vitrin yok. Kubbe ve minare ayrıca çizilir.",
+  "akslar": {"en_az": 3.6, "en_cok": 3.6, "kenar": 1.0},
+  "pencereler": {"bicim": "sivri_kemer", "denizlik": true},
+  "siralar": [
     {"z0": 1.0, "z1": 3.2, "width": 0.4, "min_width": 0.8, "max_width": 1.4},
     {"z0": 4.6, "z1": 6.0, "width": 0.28, "min_width": 0.6, "max_width": 1.0, "min_wall": 7.0}
   ],
-  "ground": "portal",
-  "balconies": {"chance": 0}
+  "zemin": "tackapi",
+  "balkonlar": {"olasilik": 0},
+  "renkler": ["#e9e4d6:3", "#d8cfbd:2", "#c9b99a"]
 }

@@ -112,6 +112,19 @@ Planned next: a short pipe language
 for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
 `.osm.pbf` input and an Unreal level manifest.
 
+## Style language (Turkish or English)
+
+Building looks live in style files (`crates/fl0wers-core/styles/*.json`; add your own with
+`--style-pack`, agents with `define_style`), no code needed. Besides bay rhythm, window shape,
+ground floor, balconies, jetty (cumba), roof and colours, a style can lay out storeys bay by
+bay (`"katlar": [{"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"}]`), give the
+street front, the back and the sides their own rules (`"cepheler": {"arka": {...}}`), draw
+values per building by weight (`"kirma:3 | besik:1"`, `"#e8dcc4:3"`) and read them from the
+map (`"etiket(roof:shape) | duz"`). Keys and words can be Turkish or English. The street front
+is found by looking out from each wall across open ground for a street within 30 m. The
+apartment, Ottoman house and mosque styles are written this way as examples
+(`fl0wers build --list-styles`; the full format: `define_style` help / `style::FORMAT_HELP`).
+
 ## Trees
 
 Trees come in species: broadleaf (plane, linden, oak, maple...), pine and other conifers in

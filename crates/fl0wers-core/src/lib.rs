@@ -123,11 +123,18 @@ mod tests {
         assert_eq!(st.heights_from_levels, 1);
         assert_eq!(st.roads, 1);
         assert_eq!(st.trees, 1);
-        // 4 levels x 3 m = 12 m tall.
+        // 4 levels x 3 m = 12 m tall (the walls; a tree may stand taller).
+        let top = scene
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("walls"))
+            .filter_map(|p| p.mesh.bounds())
+            .map(|b| b.1[2])
+            .fold(f32::MIN, f32::max);
         assert!(
-            (st.size_m[2] - 12.0).abs() < 0.01,
-            "height {}",
-            st.size_m[2]
+            (top - 12.0).abs() < 0.01,
+            "height {top} (scene {:?})",
+            st.size_m
         );
         let glb = glb::write(&scene);
         assert_eq!(&glb[0..4], b"glTF");

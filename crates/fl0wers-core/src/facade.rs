@@ -6,7 +6,7 @@
 
 use crate::mesh::{self, Mesh};
 use crate::roof::P2;
-use crate::style::{Ground, Shape, Style};
+use crate::style::{Bay, Ground, Shape, Side, Style};
 
 fn door_s(margin: f64, bw: f64, k: usize) -> f64 {
     margin + (k as f64 + 0.5) * bw
@@ -237,6 +237,8 @@ pub struct FacadeInput<'a> {
     pub evidence: &'a [Option<EdgeEvidence>],
     /// Doors stand open (no door leaf; shop fronts keep one bay open), for enterable buildings.
     pub open_doors: bool,
+    /// Per outer-ring edge: does it face a street (seen across open ground)? Empty: unknown.
+    pub fronts: &'a [bool],
 }
 
 /// Small deterministic generator (SplitMix64).
@@ -414,10 +416,33 @@ pub fn build_facade(
             >= 2
     };
     let open_walls: Vec<usize> = (0..outer.len()).filter(|&i| !is_blind(outer, i)).collect();
+    // the main wall: the longest wall facing a street, else the longest open wall
+    let faces_street = |i: usize| inp.fronts.get(i).copied().unwrap_or(false);
     let main_wall = open_walls
         .iter()
         .copied()
-        .max_by(|&a, &b| seg_len(outer, a).total_cmp(&seg_len(outer, b)));
+        .filter(|&i| faces_street(i))
+        .max_by(|&a, &b| seg_len(outer, a).total_cmp(&seg_len(outer, b)))
+        .or_else(|| {
+            open_walls
+                .iter()
+                .copied()
+                .max_by(|&a, &b| seg_len(outer, a).total_cmp(&seg_len(outer, b)))
+        });
+    // front, back or side, for the style's side rules
+    let side_of = |i: usize| -> Side {
+        if faces_street(i) || Some(i) == main_wall {
+            return Side::Front;
+        }
+        if let Some(m) = main_wall {
+            let (_, nm, _) = outward(outer, m);
+            let (_, ni, _) = outward(outer, i);
+            if ni[0] * nm[0] + ni[1] * nm[1] < -0.5 {
+                return Side::Back;
+            }
+        }
+        Side::Side
+    };
     let balcony_wall_2 = main_wall.and_then(|m| {
         // the open wall facing most opposite to the main one
         let (_, nm, _) = outward(outer, m);
@@ -444,6 +469,16 @@ pub fn build_facade(
 
     for (ri, ring) in inp.rings.iter().enumerate() {
         for i in 0..ring.len() {
+            // the style for this wall: the side's own rules where the pack has them
+            let wall_side = if ri == 0 { Some(side_of(i)) } else { None };
+            let st_: &Style = wall_side
+                .and_then(|sd| st_.side_styles.iter().find(|x| x.0 == sd).map(|x| &x.1))
+                .unwrap_or(st_);
+            let rule_for = |f: usize| {
+                st_.floors.iter().find(|r| {
+                    r.floors.covers(f, storeys) && r.side.is_none_or(|sd| Some(sd) == wall_side)
+                })
+            };
             let (u, n, l) = outward(ring, i);
             if l < 2.2 {
                 continue;
@@ -655,9 +690,10 @@ pub fn build_facade(
             let door_bay = bays / 2;
             let shape = st_.shape;
 
-            // entrance or portal in the middle bay of the main wall
+            // entrance or portal in the middle bay of the main wall (unless the style lays
+            // out the ground floor bay by bay)
             let mut taken = usize::MAX;
-            if main && inp.min_z < 0.5 && bw >= 1.4 {
+            if main && inp.min_z < 0.5 && bw >= 1.4 && rule_for(0).is_none() {
                 match st_.ground {
                     Ground::Entrance => {
                         let dz1 = (inp.min_z + 2.2).min(inp.wall_top - 0.4);
@@ -919,12 +955,56 @@ pub fn build_facade(
                     .filter(|j| f >= j.from_storey)
                     .map(|j| j.depth)
                     .unwrap_or(0.0);
+                let rule = rule_for(f);
                 for k in 0..bays {
                     let s = margin + (k as f64 + 0.5) * bw;
                     if ground && k == taken {
                         continue;
                     }
-                    if ground && st_.ground == Ground::Shopfront && ri == 0 {
+                    let forced = rule.map(|r| r.bay(k, bays));
+                    if forced == Some(Bay::Blank) {
+                        continue;
+                    }
+                    if forced == Some(Bay::Door) {
+                        // a door in this bay: a way in on the ground floor, else a tall window
+                        let dhw = (bw * 0.3).clamp(0.45, 0.6);
+                        let d1 = (fz + 2.2).min(top - 0.2) - arch_rise(shape, dhw);
+                        if ground && inp.min_z < 0.5 {
+                            if !inp.open_doors {
+                                window(&mut out.door, base, u, n, s, dhw, fz, d1, shape, 0.05);
+                            }
+                            st.doors += 1;
+                            out.doors_at.push([
+                                base[0] + u[0] * s,
+                                base[1] + u[1] * s,
+                                n[0],
+                                n[1],
+                                dhw,
+                                d1 - inp.min_z,
+                            ]);
+                        } else {
+                            window(
+                                &mut out.glass,
+                                base,
+                                u,
+                                n,
+                                s,
+                                dhw,
+                                fz + 0.05,
+                                d1,
+                                shape,
+                                0.04 + dz,
+                            );
+                            st.windows += 1;
+                        }
+                        continue;
+                    }
+                    let shop_bay = forced == Some(Bay::Shop)
+                        || (forced.is_none()
+                            && ground
+                            && st_.ground == Ground::Shopfront
+                            && ri == 0);
+                    if shop_bay {
                         let hw = (bw * 0.42).min(2.2);
                         pane(
                             &mut out.glass,
@@ -955,8 +1035,16 @@ pub fn build_facade(
                         st.shop_windows += 1;
                         continue;
                     }
-                    let balcony =
-                        !ground && balcony_wall && bw >= 2.2 && (balcony_style > 0.5 || k % 2 == 0);
+                    let balcony = match forced {
+                        Some(Bay::Balcony) => !ground && bw >= 1.6,
+                        Some(_) => false,
+                        None => {
+                            !ground
+                                && balcony_wall
+                                && bw >= 2.2
+                                && (balcony_style > 0.5 || k % 2 == 0)
+                        }
+                    };
                     let hw = (bw * st_.win_width / 2.0).clamp(st_.win_min / 2.0, st_.win_max / 2.0);
                     if balcony {
                         let bhw = (bw * 0.46).min(1.6);
@@ -1034,7 +1122,9 @@ pub fn build_facade(
                         if z1 - z0 < 0.5 {
                             continue;
                         }
-                        let panes: &[(f64, f64)] = if st_.paired {
+                        let paired = forced == Some(Bay::Paired)
+                            || (st_.paired && forced != Some(Bay::Window));
+                        let panes: &[(f64, f64)] = if paired {
                             &[(-0.52, 0.47), (0.52, 0.47)]
                         } else {
                             &[(0.0, 1.0)]
@@ -1111,6 +1201,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &[],
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1169,6 +1260,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &ev,
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1237,6 +1329,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &evs,
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| false, &mut out);
@@ -1262,6 +1355,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &[],
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1295,6 +1389,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &[],
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1337,6 +1432,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &[],
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| false, &mut out);
@@ -1360,6 +1456,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &[],
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         // a neighbour on the east side (x > 10)
@@ -1399,6 +1496,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &ev,
             open_doors: false,
+            fronts: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| false, &mut out);
@@ -1422,6 +1520,7 @@ mod tests {
             detail: Detail::Full,
             evidence: &[],
             open_doors: false,
+            fronts: &[],
         };
         let (mut a, mut b) = (FacadeMeshes::default(), FacadeMeshes::default());
         build_facade(&inp, &|_| false, &mut a);

@@ -284,6 +284,8 @@ impl Default for BuildOptions {
 
 #[derive(Debug, Default, Clone)]
 pub struct Stats {
+    /// Walls found to face a street (fronts).
+    pub street_walls: usize,
     /// Trees by species.
     pub tree_species: BTreeMap<String, usize>,
     /// What the ruin pass added (with --ruin).
@@ -844,6 +846,9 @@ impl Bins {
     }
 }
 
+/// A street segment: ends and half width.
+type StreetSeg = (P2, P2, f64);
+
 /// Build a scene from parsed OSM data.
 pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut st = Stats::default();
@@ -1174,6 +1179,61 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     for (k, n) in &feats.counts {
         st.features.insert(k.to_string(), *n);
     }
+    // Street segments in a 25 m grid, to find which walls face a street (front facades).
+    let mut street_grid: HashMap<(i64, i64), Vec<StreetSeg>> = HashMap::new();
+    for w in &osm.ways {
+        let t = &w.tags;
+        let Some(kind) = t.get("highway") else {
+            continue;
+        };
+        if t.contains_key("area")
+            || matches!(
+                kind.as_str(),
+                "footway"
+                    | "path"
+                    | "cycleway"
+                    | "steps"
+                    | "track"
+                    | "bridleway"
+                    | "corridor"
+                    | "service"
+            )
+        {
+            continue;
+        }
+        let half = road_width(t).unwrap_or(6.0) / 2.0;
+        let Some(line) = pts_of(&w.refs) else {
+            continue;
+        };
+        for sgm in line.windows(2) {
+            let (a, b) = (sgm[0], sgm[1]);
+            let (x0, x1) = (
+                (a[0].min(b[0]) / 25.0).floor() as i64,
+                (a[0].max(b[0]) / 25.0).floor() as i64,
+            );
+            let (y0, y1) = (
+                (a[1].min(b[1]) / 25.0).floor() as i64,
+                (a[1].max(b[1]) / 25.0).floor() as i64,
+            );
+            for gx in x0..=x1 {
+                for gy in y0..=y1 {
+                    street_grid.entry((gx, gy)).or_default().push((a, b, half));
+                }
+            }
+        }
+    }
+    let near_street = |p: P2| -> bool {
+        let k = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        street_grid.get(&k).is_some_and(|v| {
+            v.iter().any(|(a, b, half)| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = (dx * dx + dy * dy).max(1e-9);
+                let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+                let (qx, qy) = (a[0] + dx * t, a[1] + dy * t);
+                ((p[0] - qx).powi(2) + (p[1] - qy).powi(2)).sqrt() <= half + 1.5
+            })
+        })
+    };
     let mut bins = Bins::default();
     for (i, c) in cands.iter().enumerate() {
         if has_parts[i] {
@@ -1270,7 +1330,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 st.heights_dataset_rejected += 1;
             }
         }
-        let sty = choice.as_ref().map(|ch| opts.styles.get(&ch.style));
+        // the style, settled for this building (weighted choices, values from its map tags)
+        let resolved = choice.as_ref().map(|ch| {
+            opts.styles
+                .get(&ch.style)
+                .resolve(facade::seed_of(&c.outer), t)
+        });
+        let sty = resolved.as_ref();
         // storey height and assumed storeys of the chosen style (a factory floor is ~6 m)
         let lh = sty.and_then(|s| s.storey).unwrap_or(lh);
         let def_lv = sty
@@ -1617,6 +1683,34 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 let mut rings: Vec<&[P2]> = vec![&c.outer];
                 rings.extend(c.holes.iter().map(|h| h.as_slice()));
                 let edge_ev = match_evidence(opts.evidence.as_deref(), c.way, &c.outer, &proj);
+                // walls that look across open ground onto a street within 30 m
+                let n_out = c.outer.len();
+                let fronts: Vec<bool> = (0..n_out)
+                    .map(|e| {
+                        let (a, b) = (c.outer[e], c.outer[(e + 1) % n_out]);
+                        let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                        if l < 2.0 {
+                            return false;
+                        }
+                        let nrm = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+                        [0.25, 0.5, 0.75].iter().any(|f| {
+                            let m = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+                            let mut d = 1.0;
+                            while d <= 30.0 {
+                                let p = [m[0] + nrm[0] * d, m[1] + nrm[1] * d];
+                                if blocked(p) {
+                                    return false;
+                                }
+                                if near_street(p) {
+                                    return true;
+                                }
+                                d += 2.0;
+                            }
+                            false
+                        })
+                    })
+                    .collect();
+                st.street_walls += fronts.iter().filter(|x| **x).count();
                 let inp = facade::FacadeInput {
                     rings: &rings,
                     min_z,
@@ -1628,6 +1722,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     detail: opts.facade_detail,
                     evidence: &edge_ev,
                     open_doors: enter,
+                    fronts: &fronts,
                 };
                 let mut fm = FacadeMeshes::default();
                 let fs = facade::build_facade(&inp, &blocked, &mut fm);
@@ -1842,7 +1937,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut trunks: BTreeMap<&'static str, Mesh> = BTreeMap::new();
     let mut crowns: BTreeMap<(crate::trees::Species, usize), Mesh> = BTreeMap::new();
     let mut add_tree = |x: f64, y: f64, t: &Tags, tagged_h: Option<f64>, st: &mut Stats| {
-        let sp = crate::trees::species_for(t, x, y, st.centre[0]);
+        let sp = crate::trees::species_for(t, x, y, st.centre[0], st.centre[1]);
         let pick = ((x * 0.731 + y * 0.377).sin() * 9871.3).fract().abs();
         let dead = pick < dead_share;
         let winter_bare = opts.season == crate::trees::Season::Winter

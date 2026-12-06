@@ -135,7 +135,7 @@ fn hash(x: f64, y: f64, seed: u64) -> f64 {
 
 /// Which species a tree is: from its tags (species, genus, taxon, leaf type), else a mix for
 /// the climate at `lat`, chosen per position so it is stable from build to build.
-pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64) -> Species {
+pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64) -> Species {
     let txt = [
         "species",
         "genus",
@@ -238,7 +238,9 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64) -> Species {
         _ => {}
     }
     // no word on it: a mix for the climate
-    let warm = lat < 38.5; // the Aegean and Mediterranean coasts and south
+    // Mediterranean climate: the south coast and further south, and the Aegean coast; inland
+    // Anatolia (Ankara, Malatya, Konya) is continental. Rough, by position only.
+    let warm = lat < 37.3 || (lat < 39.5 && (-10.0..28.5).contains(&lon)) || lat < 36.0;
     let table: &[(f64, Species)] = if warm {
         &[
             (0.30, Species::Broadleaf),
@@ -657,25 +659,25 @@ mod tests {
         let t =
             |k: &str, v: &str| -> Tags { [(k.to_string(), v.to_string())].into_iter().collect() };
         assert_eq!(
-            species_for(&t("genus", "Platanus"), 0.0, 0.0, 40.0),
+            species_for(&t("genus", "Platanus"), 0.0, 0.0, 40.0, 32.0),
             Species::Broadleaf
         );
         assert_eq!(
-            species_for(&t("species", "Pinus pinea"), 0.0, 0.0, 40.0),
+            species_for(&t("species", "Pinus pinea"), 0.0, 0.0, 40.0, 32.0),
             Species::StonePine
         );
         assert_eq!(
-            species_for(&t("species:tr", "Servi"), 0.0, 0.0, 40.0),
+            species_for(&t("species:tr", "Servi"), 0.0, 0.0, 40.0, 32.0),
             Species::Cypress
         );
         assert_eq!(
-            species_for(&t("leaf_type", "needleleaved"), 1.0, 2.0, 45.0),
+            species_for(&t("leaf_type", "needleleaved"), 1.0, 2.0, 45.0, 32.0),
             Species::Conifer
         );
         // untagged: a mix, and no palms in a cold city
         let mut kinds = std::collections::BTreeSet::new();
         for i in 0..400 {
-            let s = species_for(&Tags::new(), i as f64 * 7.3, i as f64 * 3.1, 39.9);
+            let s = species_for(&Tags::new(), i as f64 * 7.3, i as f64 * 3.1, 39.9, 32.8);
             assert_ne!(s, Species::Palm);
             kinds.insert(s);
         }

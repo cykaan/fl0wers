@@ -98,6 +98,410 @@ pub struct Style {
     pub storey: Option<f64>,
     /// Storeys to assume when the map gives no height.
     pub default_storeys: Option<f64>,
+    /// Per-storey bay patterns ("pencere kapı pencere"), optionally per facade side.
+    pub floors: Vec<FloorRule>,
+    /// Overrides for the street front, the back and the sides (resolved per building).
+    pub side_styles: Vec<(Side, Style)>,
+    /// The pack as written (keys translated to English), for per-building resolution.
+    pub raw: Value,
+    /// The pack has weighted choices or map-tag values to settle per building.
+    pub dynamic: bool,
+}
+
+/// Which way a wall faces relative to the street.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Front,
+    Back,
+    Side,
+}
+
+/// What goes in one bay of one storey.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bay {
+    Window,
+    Paired,
+    Door,
+    Shop,
+    Balcony,
+    Blank,
+}
+
+/// Which storeys a floor rule covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Floors {
+    Exactly(usize),
+    Range(usize, usize),
+    From(usize),
+    Last,
+    All,
+}
+
+impl Floors {
+    pub fn covers(self, f: usize, storeys: usize) -> bool {
+        match self {
+            Floors::Exactly(k) => f == k,
+            Floors::Range(a, b) => f >= a && f <= b,
+            Floors::From(a) => f >= a,
+            Floors::Last => f + 1 == storeys,
+            Floors::All => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FloorRule {
+    pub floors: Floors,
+    /// None: every side.
+    pub side: Option<Side>,
+    pub pattern: Vec<Bay>,
+    /// true: the pattern repeats along the wall; false: it is centred and its end bays
+    /// stretch to fill (so "window door window" keeps the door in the middle).
+    pub repeat: bool,
+}
+
+impl FloorRule {
+    /// The bay at position k of n.
+    pub fn bay(&self, k: usize, n: usize) -> Bay {
+        let p = &self.pattern;
+        if p.is_empty() {
+            return Bay::Window;
+        }
+        if self.repeat {
+            return p[k % p.len()];
+        }
+        let m = p.len();
+        if n <= m {
+            // centred slice of the pattern
+            let off = (m - n) / 2;
+            return p[off + k];
+        }
+        // the middle of the pattern stays in the middle; the end tokens fill outward
+        let half = m / 2;
+        let mid = n / 2;
+        let rel = k as i64 - mid as i64 + half as i64;
+        if rel < 0 {
+            p[0]
+        } else if rel as usize >= m {
+            p[m - 1]
+        } else {
+            p[rel as usize]
+        }
+    }
+}
+
+/// Fold Turkish letters to ASCII and lowercase (so keys and words may be written either way).
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'ı' | 'İ' => 'i',
+            'ş' => 's',
+            'ğ' => 'g',
+            'ü' => 'u',
+            'ö' => 'o',
+            'ç' => 'c',
+            'â' => 'a',
+            'î' => 'i',
+            'û' => 'u',
+            c => c,
+        })
+        .collect()
+}
+
+/// Turkish (and alternative) key names of a style pack, mapped to the English ones.
+fn key_en(k: &str) -> String {
+    let f = fold(k);
+    let e = match f.as_str() {
+        "kimlik" | "kod" => "id",
+        "ad" | "isim" => "name",
+        "takma_adlar" | "diger_adlar" => "aliases",
+        "aciklama" => "about",
+        "bolgeler" | "ulkeler" => "regions",
+        "kat_yuksekligi" => "storey_height",
+        "varsayilan_kat" | "kat_sayisi" => "default_storeys",
+        "araliklar" | "bolmeler" | "akslar" => "bays",
+        "en_az" => "min",
+        "en_cok" => "max",
+        "kenar" | "kenar_payi" => "margin",
+        "pencereler" | "pencere" => "windows",
+        "bicim" | "sekil" => "shape",
+        "genislik" => "width",
+        "en_dar" => "min_width",
+        "en_genis" => "max_width",
+        "alt" | "denizlik_yuksekligi" => "sill",
+        "ust" | "lento" => "head",
+        "denizlik" | "denizlikler" => "sills",
+        "cift" | "ikili" => "paired",
+        "zemin_pencereleri" => "ground_windows",
+        "siralar" | "pencere_siralari" => "rows",
+        "zemin" | "zemin_kat" => "ground",
+        "balkonlar" | "balkon" => "balconies",
+        "olasilik" | "sans" => "chance",
+        "en_az_kat" => "min_storeys",
+        "derinlik" => "depth",
+        "cumba" | "cikma" => "jetty",
+        "kattan" | "hangi_kattan" => "from_storey",
+        "duvarlar" => "walls",
+        "cati" => "roof",
+        "sacak" | "sacak_tasmasi" => "eaves",
+        "testere_cati" | "seddeli_cati" => "sawtooth",
+        "aralik" => "spacing",
+        "yukseklik" => "height",
+        "en_az_alan" => "min_area",
+        "cati_kubbeleri" | "kubbeler" => "roof_domes",
+        "yaricap" => "radius",
+        "avlu" => "courtyard",
+        "renkler" | "boyalar" => "palette",
+        "katlar" => "floors",
+        "dizilim" => "pattern",
+        "tekrar" => "repeat",
+        "cephe" => "side",
+        "cepheler" => "sides",
+        "on" | "on_cephe" | "sokak" => "front",
+        "arka" | "arka_cephe" => "back",
+        "yan" | "yanlar" | "yan_cephe" => "side_walls",
+        other => return other.to_string(),
+    };
+    e.to_string()
+}
+
+/// Turkish words for the fixed values, mapped to the English ones.
+fn word_en(v: &str) -> Option<&'static str> {
+    Some(match fold(v).as_str() {
+        "dikdortgen" | "kare" => "rect",
+        "yuvarlak_kemer" | "kemer" => "round_arch",
+        "sivri_kemer" => "pointed_arch",
+        "giris" | "kapi" => "entrance",
+        "dukkan" | "vitrin" | "dukkanlar" => "shopfront",
+        "tackapi" | "anitsal_kapi" | "portal" => "portal",
+        "pencereler" | "pencere" => "windows",
+        "yukleme" | "kepenk" => "loading",
+        "duz" => "flat",
+        "besik" | "semer" => "gabled",
+        "kirma" => "hipped",
+        "piramit" | "kulah" => "pyramidal",
+        "tek_egimli" | "tek_egim" => "skillion",
+        "kubbe" => "dome",
+        "sogan" | "sogan_kubbe" => "onion",
+        "ana" | "ana_duvar" => "main",
+        "tum_acik" | "butun_acik" => "all_open",
+        "revak" | "revakli" => "arcade",
+        _ => return None,
+    })
+}
+
+/// Translate a style pack's keys (and fixed words in known places) to English.
+fn translate(v: &Value, key: &str) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, x)| {
+                    let ke = key_en(k);
+                    let tx = translate(x, &ke);
+                    (ke, tx)
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(|x| translate(x, key)).collect()),
+        Value::String(s) if matches!(key, "shape" | "ground" | "walls" | "courtyard") => {
+            Value::String(
+                word_en(s)
+                    .map(|w| w.to_string())
+                    .unwrap_or_else(|| s.clone()),
+            )
+        }
+        other => other.clone(),
+    }
+}
+
+fn bay_word(w: &str) -> Option<Bay> {
+    Some(match fold(w).trim_matches(|c: char| c == ',' || c == '-') {
+        "pencere" | "window" | "w" => Bay::Window,
+        "cift_pencere" | "cift" | "paired" | "p" => Bay::Paired,
+        "kapi" | "door" | "giris" | "d" => Bay::Door,
+        "vitrin" | "dukkan" | "shop" | "s" => Bay::Shop,
+        "balkon" | "balcony" | "b" => Bay::Balcony,
+        "duvar" | "bos" | "blank" | "wall" | "x" => Bay::Blank,
+        _ => return None,
+    })
+}
+
+fn side_word(w: &str) -> Option<Side> {
+    Some(match fold(w).as_str() {
+        "front" | "on" | "sokak" => Side::Front,
+        "back" | "arka" => Side::Back,
+        "side" | "side_walls" | "yan" => Side::Side,
+        _ => return None,
+    })
+}
+
+fn floors_word(w: &str) -> Option<Floors> {
+    let f = fold(w);
+    let f = f.trim();
+    Some(match f {
+        "all" | "hepsi" | "tum" | "tumu" => Floors::All,
+        "last" | "son" | "en_ust" | "top" => Floors::Last,
+        "zemin" | "ground" => Floors::Exactly(0),
+        _ => {
+            if let Some(a) = f.strip_suffix('+') {
+                Floors::From(a.trim().parse().ok()?)
+            } else if let Some((a, b)) = f.split_once('-') {
+                Floors::Range(a.trim().parse().ok()?, b.trim().parse().ok()?)
+            } else {
+                Floors::Exactly(f.parse().ok()?)
+            }
+        }
+    })
+}
+
+fn parse_floors(v: &Value, e: &dyn Fn(&str) -> String) -> Result<Vec<FloorRule>, String> {
+    let mut out = Vec::new();
+    for r in v.as_array().into_iter().flatten() {
+        let sel = match r.get("floors") {
+            Some(Value::String(s)) => floors_word(s)
+                .ok_or_else(|| e(&format!("floors '{s}': 0, 1-3, 2+, son/last, hepsi/all")))?,
+            Some(Value::Number(n)) => Floors::Exactly(n.as_u64().unwrap_or(0) as usize),
+            _ => Floors::All,
+        };
+        let side = match r.get("side").and_then(|x| x.as_str()) {
+            Some(s) => Some(
+                side_word(s)
+                    .ok_or_else(|| e(&format!("side '{s}': on/front, arka/back, yan/side")))?,
+            ),
+            None => None,
+        };
+        let (text, repeat) = match (r.get("pattern"), r.get("repeat")) {
+            (Some(Value::String(p)), _) => (p.clone(), false),
+            (_, Some(Value::String(p))) => (p.clone(), true),
+            _ => {
+                return Err(e(
+                    "a floor rule needs \"pattern\" (dizilim) or \"repeat\" (tekrar)",
+                ))
+            }
+        };
+        let mut pattern = Vec::new();
+        for w in text
+            .split(|c: char| c.is_whitespace() || c == '-' || c == ',')
+            .filter(|w| !w.is_empty())
+        {
+            pattern.push(bay_word(w).ok_or_else(|| {
+                e(&format!(
+                    "bay word '{w}': pencere, cift_pencere, kapi, vitrin, balkon, duvar"
+                ))
+            })?);
+        }
+        out.push(FloorRule {
+            floors: sel,
+            side,
+            pattern,
+            repeat,
+        });
+    }
+    Ok(out)
+}
+
+/// Does a pack value hold anything to settle per building (choices or map tags)?
+fn has_dynamic(v: &Value) -> bool {
+    match v {
+        Value::String(s) => is_choice(s) || is_tag_expr(s),
+        Value::Array(a) => a.iter().any(has_dynamic),
+        Value::Object(m) => m.iter().any(|(k, x)| k != "palette" && has_dynamic(x)),
+        _ => false,
+    }
+}
+
+fn is_tag_expr(s: &str) -> bool {
+    let f = fold(s);
+    f.trim_start().starts_with("etiket(") || f.trim_start().starts_with("attr(")
+}
+
+fn is_choice(s: &str) -> bool {
+    s.contains('|') && !is_tag_expr(s)
+}
+
+/// Settle one value: `etiket(roof:shape) | kirma` reads the map tag with a fallback;
+/// `kirma:3 | besik:1` picks one by weight.
+fn settle(v: &Value, tags: &Tags, rng: &mut crate::facade::Rng, key: &str) -> Value {
+    match v {
+        Value::String(s) if is_tag_expr(s) => {
+            let (expr, fallback) = s.split_once('|').unwrap_or((s, ""));
+            let inner = expr
+                .split_once('(')
+                .and_then(|(_, r)| r.rsplit_once(')'))
+                .map(|(k, _)| k.trim())
+                .unwrap_or("");
+            let got = match tags.get(inner) {
+                Some(x) => x.trim().to_string(),
+                // the fallback may itself be a weighted choice: "etiket(k) | kirma:2 | duz:1"
+                None => match settle(&Value::String(fallback.trim().to_string()), tags, rng, key) {
+                    Value::String(x) => x,
+                    other => return other,
+                },
+            };
+            if let Ok(n) = got.trim_end_matches('m').trim().parse::<f64>() {
+                if !matches!(key, "id" | "name" | "shape" | "ground") {
+                    return serde_json::json!(n);
+                }
+            }
+            Value::String(word_en(&got).map(|w| w.to_string()).unwrap_or(got))
+        }
+        Value::String(s) if is_choice(s) => {
+            let opts: Vec<(String, f64)> = s
+                .split('|')
+                .map(|o| {
+                    let o = o.trim();
+                    match o.rsplit_once(':') {
+                        Some((a, w))
+                            if w.trim().parse::<f64>().is_ok() && !a.starts_with('#')
+                                || o.starts_with('#')
+                                    && o.matches(':').count() == 1
+                                    && o.rsplit_once(':')
+                                        .is_some_and(|(_, w)| w.trim().parse::<f64>().is_ok()) =>
+                        {
+                            let (a, w) = o.rsplit_once(':').unwrap();
+                            (
+                                a.trim().to_string(),
+                                w.trim().parse::<f64>().unwrap_or(1.0).max(0.0),
+                            )
+                        }
+                        _ => (o.to_string(), 1.0),
+                    }
+                })
+                .collect();
+            let total: f64 = opts.iter().map(|o| o.1).sum::<f64>().max(1e-9);
+            let mut r = rng.unit() * total;
+            let mut pick = opts[0].0.clone();
+            for (o, w) in &opts {
+                if r < *w {
+                    pick = o.clone();
+                    break;
+                }
+                r -= w;
+            }
+            if let Ok(n) = pick.parse::<f64>() {
+                return serde_json::json!(n);
+            }
+            Value::String(word_en(&pick).map(|w| w.to_string()).unwrap_or(pick))
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|x| settle(x, tags, rng, key)).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, x)| {
+                    let keep = k == "palette";
+                    (
+                        k.clone(),
+                        if keep {
+                            x.clone()
+                        } else {
+                            settle(x, tags, rng, k)
+                        },
+                    )
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,7 +516,33 @@ fn num(v: &Value, k: &str, d: f64) -> f64 {
 }
 
 impl Style {
-    pub fn parse(v: &Value) -> Result<Style, String> {
+    /// Settle a style for one building: weighted choices are drawn (repeatably, from `seed`)
+    /// and `etiket(...)` values read from the building's map tags; facade-side overrides are
+    /// laid over the result.
+    pub fn resolve(&self, seed: u64, tags: &Tags) -> Style {
+        if !self.dynamic {
+            return self.clone();
+        }
+        let mut rng = crate::facade::Rng::new(seed ^ 0x57_11E);
+        let v = settle(&self.raw, tags, &mut rng, "");
+        Style::parse(&v).unwrap_or_else(|_| self.clone())
+    }
+
+    pub fn parse(v0: &Value) -> Result<Style, String> {
+        let translated = translate(v0, "");
+        if has_dynamic(&translated) {
+            // check the pack with one draw (no map tags), keep it to draw per building
+            let mut rng = crate::facade::Rng::new(0);
+            let probe = settle(&translated, &Tags::new(), &mut rng, "");
+            let mut s = Style::parse_static(&probe)?;
+            s.raw = translated;
+            s.dynamic = true;
+            return Ok(s);
+        }
+        Style::parse_static(&translated)
+    }
+
+    fn parse_static(v: &Value) -> Result<Style, String> {
         let id = v
             .get("id")
             .and_then(|x| x.as_str())
@@ -191,12 +621,41 @@ impl Style {
             .into_iter()
             .flatten()
         {
-            let h = c.as_str().unwrap_or("");
-            palette.push(
-                crate::build::parse_colour(h).ok_or_else(|| e(&format!("palette colour '{h}'")))?,
-            );
+            // "#rrggbb" or "#rrggbb:3" (weight: drawn three times as often)
+            let h0 = c.as_str().unwrap_or("");
+            let (h, w) = match h0.rsplit_once(':') {
+                Some((a, w)) => (a, w.trim().parse::<usize>().unwrap_or(1).clamp(1, 20)),
+                None => (h0, 1),
+            };
+            let col =
+                crate::build::parse_colour(h).ok_or_else(|| e(&format!("palette colour '{h}'")))?;
+            for _ in 0..w {
+                palette.push(col);
+            }
         }
+        let floors = parse_floors(v.get("floors").unwrap_or(&null), &e)?;
+        // side overrides: each one is the pack with those fields replaced
+        let mut side_styles = Vec::new();
+        if let Some(Value::Object(sides)) = v.get("sides") {
+            for (k, ov) in sides {
+                let side = side_word(k)
+                    .ok_or_else(|| e(&format!("sides '{k}': on/front, arka/back, yan/side")))?;
+                let mut merged = v.clone();
+                if let (Value::Object(m), Value::Object(o)) = (&mut merged, ov) {
+                    m.remove("sides");
+                    for (kk, vv) in o {
+                        m.insert(kk.clone(), vv.clone());
+                    }
+                }
+                side_styles.push((side, Style::parse_static(&merged)?));
+            }
+        }
+        let dynamic = false;
         let s = Style {
+            floors,
+            side_styles,
+            raw: v.clone(),
+            dynamic,
             paired: win.get("paired").and_then(|x| x.as_bool()).unwrap_or(false),
             ground_windows: gw.map(|g| {
                 (
@@ -321,7 +780,26 @@ pub const FORMAT_HELP: &str = r##"A style pack is a JSON object (or a list of th
   sawtooth        {"spacing", "height", "min_area"}: north-light teeth on large flat roofs
   roof_domes      {"spacing", "radius"}: rows of small domes on a flat roof
   courtyard       "arcade": arched openings round courtyards
-  palette         ["#rrggbb", ...]: wall colours, one picked per building"##;
+  palette         ["#rrggbb", "#rrggbb:3", ...]: wall colours, one picked per building
+                   (":3" = drawn three times as often)
+  floors          [{"floors": "0" | "1-3" | "2+" | "last" | "all", "side": "front"|"back"|"side",
+                    "pattern": "window door window"   (centred; the end bays stretch)
+                    or "repeat": "window balcony"}]  (repeats along the wall)
+                   bay words: window, paired, door, shop, balcony, blank
+  sides           {"front": {...}, "back": {...}, "side": {...}}: any fields above, replaced on
+                   walls facing the street, the opposite walls, and the rest
+  Any value can be drawn per building: "hipped:3 | gabled:1" (weights), or read from the
+  building's map tags with a fallback: "attr(roof:shape) | flat" (fallback may be weighted).
+
+Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
+  kimlik, ad, aciklama, takma_adlar, kat_yuksekligi, varsayilan_kat, akslar {en_az, en_cok,
+  kenar}, pencereler {bicim, genislik, en_dar, en_genis, alt, ust, denizlik, cift},
+  zemin (giris | dukkan | tackapi | pencereler | yukleme), balkonlar {olasilik, en_az_kat,
+  derinlik}, cumba {derinlik, kattan, duvarlar: ana | tum_acik}, cati {bicim: duz | besik |
+  kirma | piramit | tek_egimli | kubbe, sacak}, renkler, katlar [{katlar: 0 | 1+ | son |
+  hepsi, cephe: on | arka | yan, dizilim | tekrar: "pencere kapı pencere"}], cepheler {on,
+  arka, yan}, etiket(roof:shape) | kirma. Bay words: pencere, cift_pencere, kapı, vitrin,
+  balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
 pub const BUILTIN: [&str; 19] = [
@@ -923,5 +1401,56 @@ mod tests {
         assert!(s
             .add_json(r#"{"id":"y","bays":{"min":5,"max":2}}"#)
             .is_err());
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn turkish_pack_with_floors_sides_and_draws() {
+        let pack = r##"{
+            "kimlik": "deneme",
+            "ad": "Deneme evi",
+            "akslar": {"en_az": 2.5, "en_cok": 3.0},
+            "pencereler": {"bicim": "yuvarlak_kemer"},
+            "zemin": "dükkan",
+            "katlar": [
+                {"katlar": "0", "cephe": "ön", "dizilim": "pencere kapı pencere"},
+                {"katlar": "1+", "tekrar": "pencere balkon"}
+            ],
+            "cepheler": {"arka": {"zemin": "pencereler"}},
+            "cati": {"bicim": "etiket(roof:shape) | kırma:1 | düz:1"},
+            "renkler": ["#ffffff:3", "#000000"]
+        }"##;
+        let mut set = StyleSet::default();
+        set.add_json(pack).unwrap();
+        let s = set.get("deneme");
+        assert_eq!(s.shape, Shape::RoundArch);
+        assert_eq!(s.ground, Ground::Shopfront);
+        assert_eq!(s.palette.len(), 4);
+        assert_eq!(s.floors.len(), 2);
+        assert!(s.dynamic);
+        let back = &s.side_styles.iter().find(|x| x.0 == Side::Back).unwrap().1;
+        assert_eq!(back.ground, Ground::Windows);
+        // centred pattern: the door stays in the middle of 7 bays
+        let r = &s.floors[0];
+        let bays: Vec<Bay> = (0..7).map(|k| r.bay(k, 7)).collect();
+        assert_eq!(bays[3], Bay::Door);
+        assert!(bays.iter().filter(|b| **b == Bay::Door).count() == 1);
+        assert_eq!(s.floors[1].bay(3, 6), Bay::Balcony);
+        // the map tag wins; else a weighted draw that stays the same for the same building
+        let tags: Tags = [("roof:shape".to_string(), "gabled".to_string())]
+            .into_iter()
+            .collect();
+        assert_eq!(s.resolve(5, &tags).roof.as_deref(), Some("gabled"));
+        let a = s.resolve(9, &Tags::new()).roof;
+        assert_eq!(a, s.resolve(9, &Tags::new()).roof);
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            seen.insert(s.resolve(seed, &Tags::new()).roof.unwrap_or_default());
+        }
+        assert!(seen.contains("hipped") && seen.contains("flat"), "{seen:?}");
     }
 }

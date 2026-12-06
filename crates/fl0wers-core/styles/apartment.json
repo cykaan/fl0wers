@@ -1,10 +1,18 @@
 {
-  "id": "apartment",
-  "name": "Modern apartment block",
-  "aliases": ["apartments", "modern", "contemporary"],
-  "about": "Concrete-frame apartment block: a window per bay on every storey, an entrance on the street side, railed balconies on the front and back walls.",
-  "bays": {"min": 2.6, "max": 3.5, "margin": 0.9},
-  "windows": {"shape": "rect", "width": 0.6, "min_width": 0.8, "max_width": 1.4, "sill": 0.9, "head": 2.3, "sills": true},
-  "ground": "entrance",
-  "balconies": {"chance": 0.8, "min_storeys": 3, "depth": 1.2}
+  "kimlik": "apartment",
+  "ad": "Apartman (betonarme)",
+  "takma_adlar": ["apartments", "modern", "contemporary", "apartman"],
+  "aciklama": "Betonarme apartman: sokak cephesinde ortada giriş kapısı, üst katlarda pencere-balkon sırası; arka cephede daha sık balkon, yan duvarlarda seyrek pencere. Çatı haritada yazıyorsa o, yoksa çoğunlukla düz, bazen kırma.",
+  "akslar": {"en_az": 2.6, "en_cok": 3.5, "kenar": 0.9},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.6, "en_dar": 0.8, "en_genis": 1.4, "alt": 0.9, "ust": 2.3, "denizlik": true},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.8, "en_az_kat": 3, "derinlik": 1.2},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "pencere balkon"},
+    {"katlar": "1+", "cephe": "arka", "tekrar": "balkon pencere pencere"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "pencere duvar"}
+  ],
+  "cati": {"bicim": "etiket(roof:shape) | duz:3 | kirma:2"},
+  "renkler": ["#e8dcc4:3", "#d9c7a3:2", "#cfd6dc", "#efe6d2:2", "#ddd3c2", "#e3cfa8"]
 }
