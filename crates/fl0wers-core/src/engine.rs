@@ -105,7 +105,13 @@ fn bounds(e: Engine, lo: [f64; 3], hi: [f64; 3]) -> Value {
 }
 
 /// The manifest for one engine. `centre` is the level's centre (lat, lon).
-pub fn manifest(e: Engine, scene: &Scene, centre: [f64; 2], glb_name: &str) -> Value {
+pub fn manifest(
+    e: Engine,
+    scene: &Scene,
+    centre: [f64; 2],
+    ground_base: Option<f64>,
+    glb_name: &str,
+) -> Value {
     let marks = |v: &[Marker]| -> Vec<Value> {
         v.iter()
             .map(|m| json!({"pos": e.point([m.x, m.y, m.z]), "yaw": e.yaw(m.heading), "kind": m.kind, "way": m.way}))
@@ -121,6 +127,7 @@ pub fn manifest(e: Engine, scene: &Scene, centre: [f64; 2], glb_name: &str) -> V
         "about": e.about(),
         "glb": glb_name,
         "centre_latlon": centre,
+        "origin_height_m": ground_base,
         "attribution": scene.attribution,
         "scene_bounds": bounds(e, slo, shi),
         "nodes": scene.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
@@ -176,14 +183,15 @@ pub fn write_package(
     e: Engine,
     scene: &Scene,
     centre: [f64; 2],
+    ground_base: Option<f64>,
     dir: &Path,
 ) -> std::io::Result<Vec<std::path::PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let glb = dir.join("level.glb");
     std::fs::write(&glb, crate::glb::write(scene))?;
     let man = dir.join(format!("fl0wers_{}.json", e.name()));
-    let text =
-        serde_json::to_string_pretty(&manifest(e, scene, centre, "level.glb")).unwrap_or_default();
+    let text = serde_json::to_string_pretty(&manifest(e, scene, centre, ground_base, "level.glb"))
+        .unwrap_or_default();
     std::fs::write(&man, text)?;
     let mut out = vec![glb, man];
     for (rel, body) in e.scripts() {

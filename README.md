@@ -165,6 +165,13 @@ terrain, then downloads, builds and imports it into the open level (about a minu
 UE 5.7 with Kızılay, Ankara: docs/unreal_kizilay_panel.png). The command line does the same:
 `fl0wers build --place "Kızılay, Ankara" --radius 250 --terrain auto --unreal out/`.
 
+**Big maps, square by square:** the menu's "add to map" lays every fetch out on a 500 m grid
+from the map's first point (kept in `Saved/Fl0wers/origin.json`), so places fetched one after
+another line up and never overlap; a request bigger than one square fetches all the squares it
+touches, and fetching a square again replaces only that square. The command line does the
+same with `--origin lat,lon[,height] --tile i,j --tile-size 500`: neighbouring squares share
+their ground edge vertex for vertex. `fl0wers locate "<place>"` prints a place's lat,lon.
+
 `--godot <dir>` and `--unity <dir>` write the same package for Godot 4 (an EditorScript: collision,
 a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers > Import Level;
 needs glTFast or UnityGLTF; markers carry a `Fl0wersMarker` component).

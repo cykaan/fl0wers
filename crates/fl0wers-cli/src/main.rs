@@ -13,6 +13,7 @@ use std::time::Instant;
 const HELP: &str = "fl0wers - build game-level geometry from OpenStreetMap data
 
 USAGE:
+  fl0wers locate <place name>   print the place's lat,lon
   fl0wers build <input.osm> [options]
   fl0wers build --place <name> | --at <lat,lon>  [--radius <m>] [options]
                              download the map for a place (OpenStreetMap) instead of a file
@@ -39,6 +40,10 @@ OPTIONS:
       --gameplay <file.json> write the gameplay layer: walkable grid, cover, loot and spawn points
       --interiors-near <lat,lon,r>  fit out only buildings within r metres of a point
       --save-osm <file.osm>  keep a copy of the downloaded map
+      --origin <lat,lon[,h]> fixed 0,0 point (and ground height there, m above sea level) so
+                             separately built levels line up
+      --tile <i,j>           build square i,j (east, north) of a grid from --origin; squares
+                             meet edge to edge (--tile-size, default 1000 m)
       --interiors-around <m> fit out only buildings within this many metres of the middle
       --shop-file <file>     what shops sell where the map does not say: way id -> shop value
                              (bakery, pharmacy, cafe...; e.g. tools/style-eval/photo_shops.py)
@@ -86,6 +91,17 @@ fn run(args: Vec<String>) -> Result<(), String> {
             return Ok(());
         }
         Some("build") => {}
+        Some("locate") => {
+            // fl0wers locate <place name>: prints lat,lon (for editor tools laying out tiles)
+            let q = args[1..].join(" ");
+            if q.trim().is_empty() {
+                return Err("locate needs a place name".into());
+            }
+            let (lat, lon, name) = osmfetch::geocode(&q)?;
+            println!("{lat:.7},{lon:.7}");
+            eprintln!("{name}");
+            return Ok(());
+        }
         Some(other) => return Err(format!("unknown command '{other}' (try --help)")),
     }
 
@@ -96,6 +112,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut terrain_auto = false;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
+    let mut tile: Option<(i64, i64)> = None;
+    let mut tile_size = 1000.0_f64;
     let mut out: Option<&String> = None;
     let mut preview: Option<&String> = None;
     let mut view = render::View::Iso;
@@ -258,6 +276,32 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--place" => place = Some(need(&mut it, a)?),
             "--save-osm" => save_osm = Some(need(&mut it, a)?),
+            "--origin" => {
+                let v = need(&mut it, a)?;
+                let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if p.len() < 2 || p.len() > 3 {
+                    return Err(format!(
+                        "--origin wants lat,lon or lat,lon,height, got '{v}'"
+                    ));
+                }
+                opts.origin = Some(([p[0], p[1]], p.get(2).copied()));
+            }
+            "--tile" => {
+                let v = need(&mut it, a)?;
+                let p: Vec<i64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if p.len() != 2 {
+                    return Err(format!("--tile wants i,j (east, north), got '{v}'"));
+                }
+                tile = Some((p[0], p[1]));
+            }
+            "--tile-size" => {
+                tile_size = need(&mut it, a)?
+                    .parse()
+                    .map_err(|_| "--tile-size wants metres".to_string())?;
+                if !(100.0..=2000.0).contains(&tile_size) {
+                    return Err("--tile-size must be between 100 and 2000 m".into());
+                }
+            }
             "--at" => {
                 let v = need(&mut it, a)?;
                 let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -308,6 +352,21 @@ fn run(args: Vec<String>) -> Result<(), String> {
     for id in opts.style_all.iter().chain(opts.style_for.values()) {
         if !opts.styles.styles.contains_key(id) {
             return Err(format!("unknown style '{id}' (see --list-styles)"));
+        }
+    }
+    if let Some((i, j)) = tile {
+        // one square of a grid laid out from the origin: neighbours meet edge to edge
+        let (o, _) = opts.origin.ok_or("--tile needs --origin")?;
+        let pr = fl0wers_core::build::Projection::new(o[0], o[1]);
+        let c = pr.latlon(i as f64 * tile_size, j as f64 * tile_size);
+        at = Some((c[0], c[1]));
+        radius = tile_size / 2.0;
+        opts.tile_exact = true;
+        if !json {
+            println!(
+                "tile {i},{j}: {tile_size:.0} m square around {:.5}, {:.5}",
+                c[0], c[1]
+            );
         }
     }
     if let Some(q) = place {
@@ -414,9 +473,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
         std::fs::write(path, text).map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     for (e, dir) in &engines {
-        let files =
-            fl0wers_core::engine::write_package(*e, &scene, st.centre, std::path::Path::new(dir))
-                .map_err(|err| format!("cannot write the {} package in {dir}: {err}", e.name()))?;
+        let files = fl0wers_core::engine::write_package(
+            *e,
+            &scene,
+            st.centre,
+            st.terrain_base,
+            std::path::Path::new(dir),
+        )
+        .map_err(|err| format!("cannot write the {} package in {dir}: {err}", e.name()))?;
         if !json {
             println!(
                 "{} package: {}",

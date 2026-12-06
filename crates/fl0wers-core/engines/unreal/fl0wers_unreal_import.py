@@ -63,11 +63,13 @@ def _warn(msg):
     unreal.log_warning("[Fl0wers] " + msg)
 
 
-def _clear_previous(actors):
+def _clear_previous(actors, tile_tag):
+    """Remove what an earlier import of the same place (tile) put in this level; other
+    places stay, so neighbouring tiles can be added one by one."""
     gone = 0
     for a in actors.get_all_level_actors():
         tags = [str(t) for t in a.get_editor_property("tags")]
-        if TAG in tags:
+        if tile_tag in tags:
             actors.destroy_actor(a)
             gone += 1
     if gone:
@@ -111,10 +113,14 @@ def _try_set(obj, prop, value):
         _warn("could not set %s: %s" % (prop, e))
 
 
-def _tag(actor, folder, label, tags):
+_TILE = {"tag": TAG, "folder": ""}
+
+
+def _tag(actor, folder, label, tags, tile=True):
     actor.set_actor_label(label)
-    actor.set_folder_path("Fl0wers/" + folder)
-    actor.set_editor_property("tags", [unreal.Name(t) for t in [TAG] + tags])
+    actor.set_folder_path("Fl0wers/" + (_TILE["folder"] + "/" if tile and _TILE["folder"] else "") + folder)
+    extra = [_TILE["tag"]] if tile else []
+    actor.set_editor_property("tags", [unreal.Name(t) for t in [TAG] + extra + tags])
 
 
 def _centre(b):
@@ -157,9 +163,11 @@ def main():
     name = re.sub(r"[^A-Za-z0-9_]", "_", os.path.basename(here.rstrip("/\\"))) or "Level"
     dest = "/Game/Fl0wers/" + name
 
+    _TILE["tag"] = "fl0wers_tile_" + name
+    _TILE["folder"] = name
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     with unreal.ScopedEditorTransaction("Fl0wers import"):
-        _clear_previous(actors)
+        _clear_previous(actors, _TILE["tag"])
 
         meshes = _import_glb(glb, dest)
         if not meshes:
@@ -238,15 +246,15 @@ def main():
                     unreal.Vector(0, 0, 5000),
                     unreal.Rotator(roll=0.0, pitch=-45.0, yaw=-30.0),
                 )
-                _tag(sun, "Lighting", "Sun", [])
+                _tag(sun, "Lighting", "Sun", [], tile=False)
                 # The sun drives the sky colour; the sky light keeps re-capturing the sky.
                 _try_set(sun.get_component_by_class(unreal.DirectionalLightComponent), "atmosphere_sun_light", True)
                 sky_light = actors.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 0), _rot(0))
                 _try_set(sky_light.get_component_by_class(unreal.SkyLightComponent), "real_time_capture", True)
-                _tag(sky_light, "Lighting", "SkyLight", [])
-                _tag(actors.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), _rot(0)), "Lighting", "Sky", [])
+                _tag(sky_light, "Lighting", "SkyLight", [], tile=False)
+                _tag(actors.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), _rot(0)), "Lighting", "Sky", [], tile=False)
                 fog = actors.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), _rot(0))
-                _tag(fog, "Lighting", "Fog", [])
+                _tag(fog, "Lighting", "Fog", [], tile=False)
 
     _say(
         "done: %d spawns, %d cover, %d loot, %d rooms. Map data: %s"

@@ -384,8 +384,14 @@ impl Server {
         }
         for e in &engines {
             let dir = out_dir.join(format!("{name}_{}", e.name()));
-            let files = fl0wers_core::engine::write_package(*e, &scene, stats.centre, &dir)
-                .map_err(|err| format!("cannot write the {} package: {err}", e.name()))?;
+            let files = fl0wers_core::engine::write_package(
+                *e,
+                &scene,
+                stats.centre,
+                stats.terrain_base,
+                &dir,
+            )
+            .map_err(|err| format!("cannot write the {} package: {err}", e.name()))?;
             gp_text.push_str(&format!(
                 "\n{} package in {}: {}. {}",
                 e.name(),

@@ -118,6 +118,12 @@ impl Scene {
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
+    /// Fixed (lat, lon) for the scene's 0,0 and, optionally, the ground height there (m above
+    /// sea level) for 0 m: levels built with the same origin line up side by side.
+    pub origin: Option<([f64; 2], Option<f64>)>,
+    /// Treat `clip` as an exact tile: nothing past its edge, ground cut to the square, so
+    /// neighbouring tiles meet without overlap.
+    pub tile_exact: bool,
     /// Street objects seen in photos (lat, lon, tags), added where the map lacks them.
     pub street_objects: Vec<([f64; 2], crate::osm::Tags)>,
     /// Keep only what lies in a square of this half-size (m) around this (lat, lon); used for
@@ -166,6 +172,8 @@ pub struct BuildOptions {
 impl Default for BuildOptions {
     fn default() -> Self {
         Self {
+            origin: None,
+            tile_exact: false,
             street_objects: Vec::new(),
             clip: None,
             default_levels: 3,
@@ -758,14 +766,18 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         lon_s += nd.lon;
     }
     let n = osm.nodes.len().max(1) as f64;
-    let proj = Projection::new(lat_s / n, lon_s / n);
-    st.centre = [lat_s / n, lon_s / n];
+    st.centre = match opts.origin {
+        Some((o, _)) => o,
+        None => [lat_s / n, lon_s / n],
+    };
+    let proj = Projection::new(st.centre[0], st.centre[1]);
 
     // Ground height relative to the scene centre (0 everywhere without terrain data).
-    let base = opts
-        .terrain
-        .as_ref()
-        .and_then(|t| t.height(st.centre[0], st.centre[1]));
+    let base = opts.terrain.as_ref().and_then(|t| {
+        opts.origin
+            .and_then(|o| o.1)
+            .or_else(|| t.height(st.centre[0], st.centre[1]))
+    });
     st.terrain_base = base;
     let outside = std::cell::Cell::new(0usize);
     let gz = |x: f64, y: f64| -> f64 {
@@ -878,7 +890,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     // at its edge (map servers return whole streets, often kilometres long).
     let clip_sq: Option<[f64; 4]> = opts.clip.map(|(c, r)| {
         let [x, y] = proj.xy(c[0], c[1]);
-        let h = r * 1.1;
+        let h = if opts.tile_exact { r } else { r * 1.1 };
         [x - h, y - h, x + h, y + h]
     });
     if let Some(q) = clip_sq {
@@ -1805,12 +1817,20 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
 
     if let Some((lo, hi)) = scene.bounds() {
         let pad = 10.0;
-        let (glo, ghi) = (
-            [lo[0] as f64 - pad, lo[1] as f64 - pad],
-            [hi[0] as f64 + pad, hi[1] as f64 + pad],
-        );
+        let (glo, ghi) = match (opts.tile_exact, clip_sq) {
+            (true, Some(q)) => ([q[0], q[1]], [q[2], q[3]]),
+            _ => (
+                [lo[0] as f64 - pad, lo[1] as f64 - pad],
+                [hi[0] as f64 + pad, hi[1] as f64 + pad],
+            ),
+        };
         let g = if base.is_some() {
-            let step = ((ghi[0] - glo[0]).max(ghi[1] - glo[1]) / 160.0).max(3.0);
+            // tiles use one fixed step so their edges meet vertex for vertex
+            let step = if opts.tile_exact && clip_sq.is_some() {
+                5.0
+            } else {
+                ((ghi[0] - glo[0]).max(ghi[1] - glo[1]) / 160.0).max(3.0)
+            };
             let g = mesh::ground_grid(glo, ghi, step, gz);
             let (a, b) = g
                 .positions
