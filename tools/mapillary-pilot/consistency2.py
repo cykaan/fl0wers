@@ -7,7 +7,7 @@ from align import B
 import run_facades_lite as rf
 from consistency import img, grad, shift
 PPM = 20
-wm = json.load(open('/home/claude/pilot/wallmeasure.json'))
+wm = json.load(open(__import__('os').environ.get('FL0WERS_WALLS', '/home/claude/pilot/wallmeasure.json')))
 res = {'osm': [], 'measured': []}
 for b in B:
     for f in facades(b, 5.0):

@@ -5,6 +5,14 @@ Everything runs on a server; nothing has to be installed on the user's computer.
 
 Pipeline (Malatya pilot paths are hard-coded at the top of each script):
 
+0. `sfm_cluster.py` (new, replaces step 1) – takes Mapillary's own OpenSfM reconstruction
+   (`sfm_cluster` on each image) instead of triangulating our own: converted from its
+   topocentric frame on the WGS84 ellipsoid (not a sphere), cached compressed. Each camera's
+   height above the ground is measured from the cluster points under it (heights are compared
+   only inside one cluster). Pilot: 9 clusters, **464,768 points (was 9,024)**, all 54 cameras
+   placed, camera height median 2.16 m (1.81–3.46 m; 4 implausible ones fall back to their
+   cluster's median). Set `FL0WERS_POINTS` / `FL0WERS_CAMS` to use them in the later steps.
+
 1. `sfm_points.py` – matches SIFT features between neighbouring panoramas of one capture run and
    triangulates them with the camera poses Mapillary computed: a 3D point cloud of the facades
    (pilot: 9,024 points, median ray gap 0.24 m).
@@ -21,7 +29,11 @@ Pipeline (Malatya pilot paths are hard-coded at the top of each script):
 4. `make_evidence.py` – keeps trustworthy walls (level storey rows, window grid completion,
    storey counts) and writes the evidence JSON with `anchored`, `balconies` and `relief`.
 
-Measured results (pilot):
+Measured results with Mapillary's cloud: walls measured **74 (was 11)**; on the walls both
+clouds measure, two photos of the same wall disagree by a median **0.10 m (was 0.35 m)**,
+10/12 pairs within 0.5 m; over all 40 pairs now testable, 0.57 m, 19/40.
+
+Measured results (pilot, own cloud):
 
 | Check | Before | After |
 | --- | --- | --- |

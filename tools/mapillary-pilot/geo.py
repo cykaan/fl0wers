@@ -37,13 +37,20 @@ def rodrigues(r):
     K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
     return np.eye(3) + math.sin(th) * K + (1 - math.cos(th)) * K @ K
 
-def load_cams(path, cam_height=2.3):
+def load_cams(path, cam_height=2.3, heights=None):
+    """Pano cameras. Camera height above the ground: measured per camera from Mapillary's own
+    point cloud when `heights` (mly_cams.json from sfm_cluster.py, or env FL0WERS_CAMS) is
+    given - a fixed 2.3 m is wrong on sloping streets - else `cam_height`."""
+    import os
     meta = json.load(open(path, encoding='utf-8-sig'))
+    heights = heights or os.environ.get('FL0WERS_CAMS')
+    hm = json.load(open(heights)) if heights else {}
     cams = []
     for m in meta:
         lon, lat = m['computed_geometry']['coordinates']
         p = xy(lat, lon)
-        cams.append({'id': m['id'], 'C': np.array([p[0], p[1], cam_height]), 'R': rodrigues(m['computed_rotation']),
+        h = hm.get(m['id'], {}).get('cam_height_m', cam_height)
+        cams.append({'id': m['id'], 'C': np.array([p[0], p[1], h]), 'R': rodrigues(m['computed_rotation']),
                      'compass': m.get('computed_compass_angle'), 't': m['captured_at'], 'creator': m['creator']['username']})
     return cams
 
