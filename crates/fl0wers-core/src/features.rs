@@ -1022,7 +1022,7 @@ pub fn build(
             while y < hi[1] && k < 600 {
                 let mut x = lo[0] + step / 2.0;
                 while x < hi[0] && k < 600 {
-                    let j = ((x * 12.9898 + y * 78.233).sin() * 43758.5453).fract();
+                    let j = crate::seed::unit(crate::seed::key_xy(x, y), "woods");
                     let p = [
                         x + (j - 0.5) * step * 0.6,
                         y + ((j * 7.0).fract() - 0.5) * step * 0.6,

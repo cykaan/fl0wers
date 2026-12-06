@@ -217,12 +217,17 @@ fn clip_over(m: &Mesh, ring: &[P2], cut: &dyn Fn(f64, f64) -> f64) -> (Mesh, boo
 pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
     let k = knobs(r);
     let mut rep = Report::default();
-    let mut rng = Rng::new(r.seed ^ 0x0005_EED0_FA6E);
+    // every object draws from its own stream (see `seed`): one change does not reshuffle the rest
+    let bkey = |way: i64, ring: &[P2]| {
+        crate::seed::key_osm(way, ring.first().copied().unwrap_or([0.0, 0.0]))
+    };
+    let stream = |key: u64, stage: &str| Rng::new(crate::seed::of(key, stage, r.seed));
     let gz = inp.gz;
 
     // ---- 1. collapse: some buildings lose their upper part along a jagged line ----------
     let mut fallen: Vec<(usize, f64)> = Vec::new(); // (building index, cut height above ground)
-    for (i, (_, _, z0, top)) in inp.buildings.iter().enumerate() {
+    for (i, (way, ring, z0, top)) in inp.buildings.iter().enumerate() {
+        let mut rng = stream(bkey(*way, ring), "ruin.collapse");
         if rng.unit() < k.collapse && top - z0 > 4.0 {
             let keep = 0.25 + rng.unit() * 0.45;
             fallen.push((i, (top - z0) * keep));
@@ -250,7 +255,8 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
         // rubble heaps round the foot of each collapsed building
         let mut rubble = Mesh::default();
         for (bi, h) in &fallen {
-            let (_, ring, z0, top) = &inp.buildings[*bi];
+            let (way, ring, z0, top) = &inp.buildings[*bi];
+            let mut rng = stream(bkey(*way, ring), "ruin.rubble");
             let lost = (top - z0 - h).max(1.0);
             let c = crate::roof::centroid(ring);
             let n = (lost * 3.0).clamp(8.0, 60.0) as usize;
@@ -336,7 +342,10 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                         })
                         .count()
                         >= 2;
-                let target = if rng.unit() < k.broken {
+                let p0 = pos[tris[i][0] as usize];
+                let pane_key = crate::seed::key_xy(p0[0] as f64, p0[1] as f64)
+                    ^ crate::seed::mix((p0[2] * 10.0).round() as i64 as u64);
+                let target = if crate::seed::unit(pane_key ^ r.seed, "ruin.pane") < k.broken {
                     &mut broken
                 } else {
                     &mut keep
@@ -363,6 +372,7 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
     // ---- 4. ivy climbing the walls --------------------------------------------------
     let mut ivy = Mesh::default();
     for (bi, (way, ring, z0, top)) in inp.buildings.iter().enumerate() {
+        let mut rng = stream(bkey(*way, ring), "ruin.ivy");
         if rng.unit() >= k.ivy {
             continue;
         }
@@ -448,6 +458,11 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
         if line.len() < 2 {
             continue;
         }
+        let (a, b) = (line[0], line[line.len() - 1]);
+        let mut rng = stream(
+            crate::seed::key_xy(a[0], a[1]) ^ crate::seed::key_xy(b[0], b[1]).rotate_left(17),
+            "ruin.road",
+        );
         let d = mesh::densify(line, 2.0);
         let total: f64 = d
             .windows(2)
@@ -757,6 +772,7 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
             }
         }
         for s in spots {
+            let mut rng = stream(crate::seed::key_xy(s[0] as f64, s[1] as f64), "ruin.growth");
             if rng.unit() < k.growth * 0.6 {
                 let r0 = 0.5 + rng.unit() * 1.2 * k.growth;
                 let h = 0.6 + rng.unit() * 1.4 * k.growth;
@@ -895,5 +911,44 @@ mod tests {
         let (_, again) = run(Preset::Apocalyptic);
         assert_eq!(again.collapsed, apoc.collapsed);
         assert_eq!(again.cars, apoc.cars);
+    }
+
+    #[test]
+    fn same_draws_whatever_the_centre() {
+        // stage seeds are keyed on real positions: moving the scene centre 60 m must not
+        // change which buildings collapse, which get ivy, or which tree species grow
+        let xml = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/ornek_mahalle.osm"
+        ))
+        .unwrap();
+        let run = |origin: Option<([f64; 2], Option<f64>)>| {
+            let o = crate::build::BuildOptions {
+                ruin: Some(Ruin {
+                    preset: Preset::Abandoned,
+                    level: 0.8,
+                    seed: 11,
+                }),
+                origin,
+                ..Default::default()
+            };
+            crate::build_from_osm(&xml, &o).unwrap().1
+        };
+        let a = run(None);
+        let c = a.centre;
+        let b = run(Some(([c[0] + 0.0004, c[1] - 0.0005], None)));
+        let (ra, rb) = (a.ruin.clone().unwrap(), b.ruin.clone().unwrap());
+        assert_eq!(
+            (ra.collapsed, ra.ivy_walls, ra.rubble),
+            (rb.collapsed, rb.ivy_walls, rb.rubble)
+        );
+        assert_eq!(a.tree_species, b.tree_species);
+        let styles = |s: &crate::build::Stats| {
+            s.style_choices
+                .iter()
+                .map(|(w, c)| (*w, c.style.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(styles(&a), styles(&b));
     }
 }

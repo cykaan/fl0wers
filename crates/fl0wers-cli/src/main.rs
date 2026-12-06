@@ -67,6 +67,8 @@ OPTIONS:
                              (see tools/heights/README.md)
       --terrain <file.asc>   real ground heights (ESRI ASCII grid in lat/lon); a file
                              <file>.source.txt next to it, if present, is the data credit
+      --recipe <file>        rebuild from the recipe stored in a Fl0wers .glb (or a .json
+                             holding it); options given here override it
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -88,7 +90,90 @@ fn need<'a>(it: &mut impl Iterator<Item = &'a String>, flag: &str) -> Result<&'a
     it.next().ok_or_else(|| format!("{flag} needs a value"))
 }
 
+/// Flags that only say where to write or how to show the result: left out of the recipe.
+const OUTPUT_FLAGS: &[(&str, bool)] = &[
+    ("-o", true),
+    ("--out", true),
+    ("-p", true),
+    ("--preview", true),
+    ("--view", true),
+    ("--size", true),
+    ("--focus", true),
+    ("--cutaway", true),
+    ("--styles-report", true),
+    ("--save-osm", true),
+    ("--gameplay", true),
+    ("--unreal", true),
+    ("--godot", true),
+    ("--unity", true),
+    ("--recipe", true),
+    ("--json", false),
+    ("--list-styles", false),
+];
+
+/// The build's recipe: the version and every option that shapes the level (not where the
+/// files go). Stored in the .glb; `fl0wers build --recipe <file>` rebuilds from it.
+fn recipe_of(args: &[String]) -> serde_json::Value {
+    let mut keep = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if let Some((_, takes)) = OUTPUT_FLAGS.iter().find(|(f, _)| *f == args[i]) {
+            i += if *takes { 2 } else { 1 };
+            continue;
+        }
+        keep.push(args[i].clone());
+        i += 1;
+    }
+    serde_json::json!({ "fl0wers": env!("CARGO_PKG_VERSION"), "args": keep })
+}
+
+/// `--recipe <file.glb|file.json>`: put the recipe's options first, so options given on the
+/// command line (an output file, a different seed) still win.
+fn with_recipe(args: Vec<String>) -> Result<Vec<String>, String> {
+    let Some(i) = args.iter().position(|a| a == "--recipe") else {
+        return Ok(args);
+    };
+    let path = args
+        .get(i + 1)
+        .ok_or("--recipe needs a .glb or .json file")?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let json: serde_json::Value = if bytes.starts_with(b"glTF") && bytes.len() > 20 {
+        let n = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+        let doc: serde_json::Value = serde_json::from_slice(&bytes[20..(20 + n).min(bytes.len())])
+            .map_err(|e| format!("{path}: bad glTF header: {e}"))?;
+        doc["extras"]["recipe"].clone()
+    } else {
+        let v: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| format!("{path}: not JSON: {e}"))?;
+        if v.get("recipe").is_some() {
+            v["recipe"].clone()
+        } else {
+            v
+        }
+    };
+    let rec: Vec<String> = json["args"]
+        .as_array()
+        .ok_or(format!("{path}: no Fl0wers recipe inside"))?
+        .iter()
+        .filter_map(|a| a.as_str().map(String::from))
+        .collect();
+    if let Some(v) = json["fl0wers"].as_str() {
+        if v != env!("CARGO_PKG_VERSION") {
+            eprintln!(
+                "note: recipe made with fl0wers {v}, this is {}; the result may differ",
+                env!("CARGO_PKG_VERSION")
+            );
+        }
+    }
+    let mut out = vec![args[0].clone()];
+    out.extend(rec);
+    out.extend(args[1..i].iter().cloned());
+    out.extend(args[i + 2..].iter().cloned());
+    Ok(out)
+}
+
 fn run(args: Vec<String>) -> Result<(), String> {
+    let args = with_recipe(args)?;
     let mut it = args.iter();
     match it.next().map(|s| s.as_str()) {
         None | Some("-h" | "--help" | "help") => {
@@ -485,7 +570,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let cache = std::env::temp_dir().join("fl0wers-dem");
         opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
     }
-    let (scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
+    let (mut scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
+    if let serde_json::Value::Object(m) = &mut scene.extras {
+        m.insert("recipe".into(), recipe_of(&args[1..]));
+    }
     let scene = match chunk {
         Some(c) => scene.chunked(c),
         None => scene,

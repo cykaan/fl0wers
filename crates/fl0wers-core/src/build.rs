@@ -52,6 +52,9 @@ pub struct Scene {
     pub gameplay: Option<crate::gameplay::Gameplay>,
     /// Data attribution written into exported files.
     pub attribution: String,
+    /// Written into the .glb's `extras`: where the level is on Earth (centre, ground height
+    /// of z = 0, axes), data sources, and the recipe that rebuilds it.
+    pub extras: serde_json::Value,
 }
 
 impl Scene {
@@ -65,6 +68,7 @@ impl Scene {
             parts: Vec::new(),
             gameplay: self.gameplay.clone(),
             attribution: self.attribution.clone(),
+            extras: self.extras.clone(),
         };
         let key = |v: i64| {
             if v < 0 {
@@ -141,6 +145,7 @@ impl Scene {
             parts: Vec::new(),
             gameplay: None,
             attribution: self.attribution.clone(),
+            extras: self.extras.clone(),
         };
         for p in &self.parts {
             let mut m = Mesh::default();
@@ -392,6 +397,10 @@ impl Projection {
     pub fn xy(&self, lat: f64, lon: f64) -> [f64; 2] {
         [(lon - self.lon0) * self.kx, (lat - self.lat0) * self.ky]
     }
+    /// Anchor `seed` keys to Earth for this build (see `seed::anchor`).
+    pub fn anchor(&self) -> crate::seed::AnchorGuard {
+        crate::seed::anchor(self.lat0, self.lon0, self.kx, self.ky)
+    }
     pub fn latlon(&self, x: f64, y: f64) -> [f64; 2] {
         [self.lat0 + y / self.ky, self.lon0 + x / self.kx]
     }
@@ -552,6 +561,11 @@ fn gets_facade(t: &Tags) -> bool {
             | "chimney"
             | "bridge"
     )
+}
+
+/// Stable seed of one building for one stage (see `seed`).
+fn bseed(c: &Candidate, stage: &str) -> u64 {
+    crate::seed::of(crate::seed::key_osm(c.way, c.outer[0]), stage, 0)
 }
 
 struct Candidate {
@@ -890,7 +904,9 @@ fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
         if r.tags.get("type").map(|s| s.as_str()) != Some("multipolygon") {
             continue;
         }
-        let Some(b) = buffer_for(&r.tags) else { continue };
+        let Some(b) = buffer_for(&r.tags) else {
+            continue;
+        };
         for m in &r.members {
             if m.kind == "way" && m.role == "outer" {
                 if let Some(ring) = ways.get(&m.id).and_then(|w| ring_of(&w.refs)) {
@@ -918,6 +934,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         None => [lat_s / n, lon_s / n],
     };
     let proj = Projection::new(st.centre[0], st.centre[1]);
+    let _anchor = proj.anchor();
 
     // Satellite heights include roofs and tree crowns: clean them off first.
     let terrain: Option<std::sync::Arc<crate::terrain::Terrain>> = match opts.terrain.as_ref() {
@@ -1405,11 +1422,9 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             }
         }
         // the style, settled for this building (weighted choices, values from its map tags)
-        let resolved = choice.as_ref().map(|ch| {
-            opts.styles
-                .get(&ch.style)
-                .resolve(facade::seed_of(&c.outer), t)
-        });
+        let resolved = choice
+            .as_ref()
+            .map(|ch| opts.styles.get(&ch.style).resolve(bseed(c, "style"), t));
         let sty = resolved.as_ref();
         // storey height and assumed storeys of the chosen style (a factory floor is ~6 m)
         let lh = sty.and_then(|s| s.storey).unwrap_or(lh);
@@ -1528,9 +1543,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
             .get("building:colour")
             .and_then(|v| parse_colour(v))
             .or_else(|| {
-                sty.filter(|s| !s.palette.is_empty()).map(|s| {
-                    s.palette[(facade::seed_of(&c.outer) % s.palette.len() as u64) as usize]
-                })
+                sty.filter(|s| !s.palette.is_empty())
+                    .map(|s| s.palette[(bseed(c, "palette") % s.palette.len() as u64) as usize])
             })
             .unwrap_or(if worship { C_STONE } else { C_PLASTER });
         let wall_m = mat(&format!("walls_{}", colour_key(wall_c)), wall_c, 0.9);
@@ -1727,7 +1741,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         let mut room_style = String::new();
 
         if opts.facades {
-            let seed = facade::seed_of(&c.outer);
+            let seed = bseed(c, "facade");
             let lv = levels.unwrap_or((wall_top - min_z) / lh);
             if let (Some(ch), Some(sty)) = (choice, sty) {
                 *st.styles.entry(sty.id.clone()).or_default() += 1;
@@ -1870,7 +1884,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     k
                 } else {
                     st.shops[2] += 1;
-                    crate::interior::any_shop(facade::seed_of(&c.outer) >> 7)
+                    crate::interior::any_shop(bseed(c, "shop") >> 7)
                 }
             });
             if let Some(k) = shop {
@@ -1893,7 +1907,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     wall_top + lift as f64,
                     &door_list,
                     program.unwrap_or("office"),
-                    facade::seed_of(&c.outer),
+                    bseed(c, "interior"),
                     c.way,
                     8,
                 )
@@ -1913,7 +1927,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                         wall_top + lift as f64,
                         &door_list,
                         p,
-                        facade::seed_of(&c.outer),
+                        bseed(c, "interior"),
                         c.way,
                         8,
                     )
@@ -1930,7 +1944,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     wall_top + lift as f64,
                     &door_list,
                     use_style,
-                    facade::seed_of(&c.outer),
+                    bseed(c, "interior"),
                     c.way,
                     8,
                     shop,
@@ -2012,7 +2026,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     let mut crowns: BTreeMap<(crate::trees::Species, usize), Mesh> = BTreeMap::new();
     let mut add_tree = |x: f64, y: f64, t: &Tags, tagged_h: Option<f64>, st: &mut Stats| {
         let sp = crate::trees::species_for(t, x, y, st.centre[0], st.centre[1]);
-        let pick = ((x * 0.731 + y * 0.377).sin() * 9871.3).fract().abs();
+        let pick = crate::seed::unit(crate::seed::key_xy(x, y), "tree.dead");
         let dead = pick < dead_share;
         let winter_bare = opts.season == crate::trees::Season::Winter
             && matches!(
@@ -2283,6 +2297,21 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     if let Some((lo, hi)) = scene.bounds() {
         st.size_m = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
     }
+    // Where this level is on Earth, for lining it up in an engine or GIS.
+    scene.extras = serde_json::json!({
+        "fl0wers": env!("CARGO_PKG_VERSION"),
+        "location": {
+            "lat": st.centre[0],
+            "lon": st.centre[1],
+            "crs": "WGS84; local metres, equirectangular around lat/lon",
+            "ground_msl_m": st.terrain_base,
+            "units": "metres",
+            "axes": "glTF: +x east, +y up, -z north (Fl0wers: x east, y north, z up)",
+            "tile": opts.clip.filter(|_| opts.tile_exact).map(|(c, r)| serde_json::json!({"centre_xy": c, "half_size_m": r})),
+        },
+        "ground_cleaned": st.ground_cleaned.map(|c| serde_json::json!({"masked_share": c.masked, "mean_drop_m": c.mean_drop, "max_drop_m": c.max_drop})),
+        "attribution": scene.attribution,
+    });
     (scene, st)
 }
 

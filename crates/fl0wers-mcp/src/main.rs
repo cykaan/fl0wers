@@ -108,7 +108,7 @@ impl Server {
                 let name = msg["params"]["name"].as_str().unwrap_or("");
                 let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
                 let res = match name {
-                    "build_level" => self.build_level(&args),
+                    "build_level" => with_recipe(&args).and_then(|a| self.build_level(&a)),
                     "render_level" => self.render_level(&args),
                     "list_levels" => Ok(self.list_levels()),
                     "list_styles" => Ok(self.list_styles()),
@@ -353,7 +353,19 @@ impl Server {
 
         // 3. build and write
         let t0 = std::time::Instant::now();
-        let (scene, stats) = build_from_osm(&xml, &o).map_err(|e| e.to_string())?;
+        let (mut scene, stats) = build_from_osm(&xml, &o).map_err(|e| e.to_string())?;
+        if let Value::Object(m) = &mut scene.extras {
+            let mut keep = a.clone();
+            if let Value::Object(k) = &mut keep {
+                for drop in ["name", "out_dir", "recipe", "preview", "view", "size"] {
+                    k.remove(drop);
+                }
+            }
+            m.insert(
+                "recipe".into(),
+                serde_json::json!({"fl0wers": env!("CARGO_PKG_VERSION"), "build_level": keep}),
+            );
+        }
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         if stats.buildings + stats.roads + stats.trees == 0 {
             return Err(format!("no buildings, roads or trees found ({source}); try a larger radius or another place"));
@@ -748,6 +760,37 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
+/// `recipe`: a Fl0wers .glb (or a JSON file) whose stored recipe fills in every option
+/// not given in this call, so the same level can be built again.
+fn with_recipe(a: &Value) -> Result<Value, String> {
+    let Some(path) = a["recipe"].as_str() else {
+        return Ok(a.clone());
+    };
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let doc: Value = if bytes.starts_with(b"glTF") && bytes.len() > 20 {
+        let n = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+        serde_json::from_slice(&bytes[20..(20 + n).min(bytes.len())])
+            .map_err(|e| format!("{path}: bad glTF header: {e}"))?
+    } else {
+        serde_json::from_slice(&bytes).map_err(|e| format!("{path}: not JSON: {e}"))?
+    };
+    let rec = doc["extras"]["recipe"]["build_level"]
+        .as_object()
+        .or_else(|| doc["recipe"]["build_level"].as_object())
+        .ok_or(format!(
+            "{path}: no build_level recipe inside (levels made with the command line keep theirs as command-line options: fl0wers build --recipe)"
+        ))?;
+    let mut out = Value::Object(rec.clone());
+    if let Value::Object(given) = a {
+        for (k, v) in given {
+            if k != "recipe" {
+                out[k.as_str()] = v.clone();
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn tools() -> Value {
     let view = json!({"type": "string", "description": "Preview camera: 'iso' (default), 'top', or 'iso:<bearing>' to look from a compass bearing in degrees (e.g. 'iso:200')."});
     let size = json!({"type": "integer", "minimum": 128, "maximum": 2048, "description": "Preview image size in pixels (default 768)."});
@@ -765,6 +808,7 @@ fn tools() -> Value {
                     "lon": {"type": "number", "description": "Longitude of the centre (WGS84)."},
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
+                    "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},
                     "out_dir": {"type": "string", "description": "Folder for the output files (default ./fl0wers-out)."},
                     "default_levels": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Storeys for buildings without height data (default 3)."},
                     "level_height": {"type": "number", "description": "Metres per storey (default 3.0)."},

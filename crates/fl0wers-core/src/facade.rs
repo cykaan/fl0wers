@@ -261,12 +261,12 @@ impl Rng {
 
 /// Stable seed from a footprint (does not depend on file order).
 pub fn seed_of(ring: &[P2]) -> u64 {
+    // keyed on the outline's real position, so it does not depend on the scene centre
     let c = ring
         .iter()
         .fold([0.0, 0.0], |a, p| [a[0] + p[0], a[1] + p[1]]);
-    let x = (c[0] / ring.len() as f64 * 10.0).round() as i64 as u64;
-    let y = (c[1] / ring.len() as f64 * 10.0).round() as i64 as u64;
-    x.wrapping_mul(0x100_0000_01B3) ^ y.rotate_left(29) ^ (ring.len() as u64).rotate_left(51)
+    let n = ring.len().max(1) as f64;
+    crate::seed::key_xy(c[0] / n, c[1] / n) ^ (ring.len() as u64).rotate_left(51)
 }
 
 type V3 = [f32; 3];

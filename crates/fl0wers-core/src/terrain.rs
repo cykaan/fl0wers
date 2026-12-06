@@ -165,10 +165,12 @@ impl Terrain {
         let lat_mid = (window[0] + window[2]) / 2.0;
         let my = 111_320.0 * self.cell; // metres per cell, north
         let mx = my * lat_mid.to_radians().cos(); // metres per cell, east
-        // grid window (with a margin so the fill has real ground at its edge)
+                                                  // grid window (with a margin so the fill has real ground at its edge)
         let margin = (60.0 / my.min(mx)).ceil() as isize + 2;
         let col = |lon: f64| ((lon - self.xll) / self.cell - 0.5).floor() as isize;
-        let row = |lat: f64| ((self.yll + nr as f64 * self.cell - lat) / self.cell - 0.5).floor() as isize;
+        let row = |lat: f64| {
+            ((self.yll + nr as f64 * self.cell - lat) / self.cell - 0.5).floor() as isize
+        };
         let c0 = (col(window[1]) - margin).clamp(0, nc as isize - 1) as usize;
         let c1 = (col(window[3]) + margin + 1).clamp(0, nc as isize - 1) as usize;
         let r0 = (row(window[2]) - margin).clamp(0, nr as isize - 1) as usize;
@@ -193,9 +195,13 @@ impl Terrain {
             let (la0, lo0) = (m.ring[0][0], m.ring[0][1]);
             let ky = 111_320.0;
             let kx = ky * la0.to_radians().cos();
-            let pts: Vec<(f64, f64)> =
-                m.ring.iter().map(|p| ((p[1] - lo0) * kx, (p[0] - la0) * ky)).collect();
-            let (mut lamin, mut lamax, mut lomin, mut lomax) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+            let pts: Vec<(f64, f64)> = m
+                .ring
+                .iter()
+                .map(|p| ((p[1] - lo0) * kx, (p[0] - la0) * ky))
+                .collect();
+            let (mut lamin, mut lamax, mut lomin, mut lomax) =
+                (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
             for p in &m.ring {
                 lamin = lamin.min(p[0]);
                 lamax = lamax.max(p[0]);
@@ -217,7 +223,8 @@ impl Terrain {
                     }
                     let (la, lo) = centre_of(r, c);
                     let q = ((lo - lo0) * kx, (la - la0) * ky);
-                    if inside(&pts, q) || (m.buffer_m > 0.0 && dist_to_ring(&pts, q) <= m.buffer_m) {
+                    if inside(&pts, q) || (m.buffer_m > 0.0 && dist_to_ring(&pts, q) <= m.buffer_m)
+                    {
                         mask[i] = true;
                     }
                 }
@@ -409,16 +416,39 @@ mod tests {
                 }
             }
         }
-        let mut t = Terrain { ncols: n, nrows: n, xll: 30.0, yll: 40.0, cell, data, nodata: -9999.0, source: String::new() };
+        let mut t = Terrain {
+            ncols: n,
+            nrows: n,
+            xll: 30.0,
+            yll: 40.0,
+            cell,
+            data,
+            nodata: -9999.0,
+            source: String::new(),
+        };
         let before = t.clone();
         // building outline over the bump (cells 28..33 -> lon/lat edges)
         let lo = |c: f64| 30.0 + c * cell;
         let la = |r: f64| 40.0 + (n as f64 - r) * cell;
-        let ring = vec![[la(28.0), lo(28.0)], [la(28.0), lo(33.0)], [la(33.0), lo(33.0)], [la(33.0), lo(28.0)]];
-        let st = t.clean_surface(&[MaskRing { ring, buffer_m: 12.0 }], [40.0, 30.0, 40.006, 30.006]);
+        let ring = vec![
+            [la(28.0), lo(28.0)],
+            [la(28.0), lo(33.0)],
+            [la(33.0), lo(33.0)],
+            [la(33.0), lo(28.0)],
+        ];
+        let st = t.clean_surface(
+            &[MaskRing {
+                ring,
+                buffer_m: 12.0,
+            }],
+            [40.0, 30.0, 40.006, 30.006],
+        );
         assert!(st.masked > 0.0 && st.max_drop > 14.0, "{st:?}");
         let mid = t.data[30 * n + 30];
-        assert!((mid - (100.0 + 3.0)).abs() < 0.6, "ground under the building {mid}");
+        assert!(
+            (mid - (100.0 + 3.0)).abs() < 0.6,
+            "ground under the building {mid}"
+        );
         for (a, b) in t.data.iter().zip(&before.data) {
             assert!(a <= b);
         }

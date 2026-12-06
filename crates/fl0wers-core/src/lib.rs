@@ -19,6 +19,7 @@ pub mod osm;
 pub mod render;
 pub mod roof;
 pub mod ruin;
+pub mod seed;
 pub mod style;
 pub mod terrain;
 pub mod trees;

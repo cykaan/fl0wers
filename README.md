@@ -180,6 +180,27 @@ to a free Mapillary token, or put it in `%APPDATA%\Fl0wers\mapillary_token.txt` 
 map marks as lit (`lit=yes`). The report counts them separately ("seen in street photos",
 "along lit streets").
 
+## Same recipe, same level
+
+Every random choice (style draws, tree shapes, which buildings fall in a ruin) takes its seed
+from the object's OSM id or real position plus the name of the stage, never from the scene
+centre or from a shared stream. The same building gets the same draw in any area or tile,
+and changing one stage (say `--ruin-seed`) leaves the rest of the city as it was.
+
+Each `.glb` carries its recipe and location in the glTF `extras`: the options it was built
+with, the centre (WGS84), the sea-level height of z = 0, the axes and the data credits.
+`fl0wers build --recipe old.glb -o new.glb` builds it again (byte-identical with the same
+version and map data; options given on the command line win, e.g. `--ruin-seed 8`). The MCP
+`build_level` tool takes `recipe` the same way.
+
+## Ground under buildings and woods
+
+Satellite height grids (Copernicus GLO-30, SRTM) measure roofs and tree crowns, so towns and
+woods sit on a swollen ground. Fl0wers masks buildings (with a 12 m margin, since a 30 m pixel
+smears a roof) and woods, and rebuilds the ground there from the terrain around them (an
+opening filter, then a smooth fill); the ground only ever goes down. The report says how much
+was lowered. `--keep-surface` keeps the raw grid.
+
 ## Game engines (Unreal first)
 
 `--unreal <dir>` (agents: `"engine": "unreal"`) writes a folder you can hand to Unreal Engine 5:

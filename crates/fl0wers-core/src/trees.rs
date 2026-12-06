@@ -128,6 +128,11 @@ pub fn leaf_colour(sp: Species, season: Season, pick: f64) -> [f32; 3] {
     c
 }
 
+/// 0..1 for a tree at (x, y): keyed on its real position (stable across areas and tiles).
+fn phash(x: f64, y: f64, salt: u64) -> f64 {
+    crate::seed::unit(crate::seed::key_xy(x, y) ^ salt.rotate_left(40), "tree")
+}
+
 fn hash(x: f64, y: f64, seed: u64) -> f64 {
     let s = (x * 12.9898 + y * 78.233 + seed as f64 * 0.618).sin() * 43758.5453;
     s - s.floor()
@@ -215,7 +220,7 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64) -> Species {
     ]) {
         return Species::Broadleaf;
     }
-    let r = hash(x, y, 7);
+    let r = phash(x, y, 7);
     match t.get("leaf_type").map(|s| s.as_str()) {
         Some("needleleaved") => {
             return if lat < 41.5 && r < 0.3 {
@@ -272,7 +277,7 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64) -> Species {
 
 /// Height for a tree of this species here: the tag if any, else typical, varied by position.
 pub fn height_for(sp: Species, tagged: Option<f64>, x: f64, y: f64) -> f64 {
-    tagged.unwrap_or_else(|| sp.height() * (0.75 + 0.5 * hash(x, y, 3)))
+    tagged.unwrap_or_else(|| sp.height() * (0.75 + 0.5 * phash(x, y, 3)))
 }
 
 fn v(x: f64, y: f64, z: f64) -> [f32; 3] {
@@ -398,7 +403,7 @@ fn cone(m: &mut Mesh, x: f64, y: f64, z0: f64, z1: f64, r: f64, n: usize, twist:
 /// One tree: (trunk mesh, crown mesh). `bare` drops the leaves (winter, dead).
 pub fn tree(sp: Species, x: f64, y: f64, z: f64, h: f64, bare: bool) -> (Mesh, Mesh) {
     let (mut trunk, mut crown) = (Mesh::default(), Mesh::default());
-    let r = hash(x, y, 5);
+    let r = phash(x, y, 5);
     let tw = r * std::f64::consts::TAU;
     let tr = (0.08 + h * 0.018).min(0.45);
     match sp {
@@ -426,7 +431,7 @@ pub fn tree(sp: Species, x: f64, y: f64, z: f64, h: f64, bare: bool) -> (Mesh, M
         }
         Species::StonePine => {
             // a bare, slightly leaning trunk and a flat umbrella on top
-            let lean = [(r - 0.5) * h * 0.12, (hash(y, x, 2) - 0.5) * h * 0.12];
+            let lean = [(r - 0.5) * h * 0.12, (phash(x, y, 2) - 0.5) * h * 0.12];
             let top = [x + lean[0], y + lean[1], z + h * 0.72];
             limb(&mut trunk, [x, y, z], top, tr * 1.1, tr * 0.7, 6);
             if !bare {
@@ -547,7 +552,7 @@ pub fn tree(sp: Species, x: f64, y: f64, z: f64, h: f64, bare: bool) -> (Mesh, M
         }
         Species::Palm => {
             // a slim curved trunk in three pieces
-            let bend = [(r - 0.5) * 1.2, (hash(y, x, 9) - 0.5) * 1.2];
+            let bend = [(r - 0.5) * 1.2, (phash(x, y, 9) - 0.5) * 1.2];
             let mut prev = [x, y, z];
             for k in 1..=3 {
                 let f = k as f64 / 3.0;

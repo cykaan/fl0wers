@@ -119,6 +119,10 @@ pub fn write(scene: &Scene) -> Vec<u8> {
         "bufferViews": buffer_views,
         "buffers": [{"byteLength": bin.len()}]
     });
+    let mut doc = doc;
+    if !scene.extras.is_null() {
+        doc["extras"] = scene.extras.clone();
+    }
     let mut js = serde_json::to_vec(&doc).expect("json");
     pad4(&mut js, b' ');
 
