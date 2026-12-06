@@ -86,6 +86,8 @@ OPTIONS:
       --pcg <file.json>      also write the level as data for procedural tools (Unreal PCG and
                              the like): footprints, heights, styles, street fronts, road centre
                              lines with class and width, trees (engine packages get it too)
+      --noncommercial        allow data that forbids commercial use (e.g. GlobalBuildingAtlas
+                             heights, CC BY-NC); the level is marked non-commercial
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -324,6 +326,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut canopy = false;
     let mut settled: Option<&String> = None;
     let mut pcg_out: Option<&String> = None;
+    let mut allow_nc = false;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -572,6 +575,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
+            "--noncommercial" => allow_nc = true,
             "--pcg" => {
                 pcg_out = Some(need(&mut it, a)?);
                 opts.pcg = true;
@@ -697,6 +701,18 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
         let cache = std::env::temp_dir().join("fl0wers-dem");
         opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
+    }
+    if let Some(h) = opts.heights.as_ref().filter(|h| h.noncommercial()) {
+        if !allow_nc {
+            return Err(format!(
+                "the heights file is licensed {} (no commercial use). Add --noncommercial to use it anyway; the level is then marked non-commercial and must not go into a product that is sold",
+                h.licence
+            ));
+        }
+        eprintln!(
+            "WARNING: building heights licensed {} - this level is for non-commercial use only",
+            h.licence
+        );
     }
     if let Some(src) = settled {
         let bbox = match opts.clip {

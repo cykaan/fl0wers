@@ -223,6 +223,20 @@ pub fn parse(text: &str) -> Result<Evidence, String> {
 pub struct Heights {
     pub source: String,
     pub by_way: BTreeMap<i64, f64>,
+    /// The data licence as the file states it ("licence" field).
+    pub licence: String,
+}
+
+impl Heights {
+    /// The licence forbids commercial use (CC BY-NC and the like): such data must be asked
+    /// for explicitly and is marked in the exported level.
+    pub fn noncommercial(&self) -> bool {
+        let l = self
+            .licence
+            .to_ascii_lowercase()
+            .replace(['-', '_', ' '], "");
+        l.contains("bync") || l.contains("noncommercial")
+    }
 }
 
 impl Evidence {
@@ -249,6 +263,12 @@ pub fn parse_heights(text: &str) -> Result<Heights, String> {
     let mut h = Heights {
         source: v
             .get("source")
+            .and_then(|s| s.as_str())
+            .unwrap_or("")
+            .to_string(),
+        licence: v
+            .get("licence")
+            .or_else(|| v.get("license"))
             .and_then(|s| s.as_str())
             .unwrap_or("")
             .to_string(),
@@ -282,6 +302,18 @@ mod tests {
         assert_eq!(ev.facades[0].storeys[0].1, vec![0.2, 0.5]); // 1.7 dropped
         assert_eq!(ev.levels.get(&7), Some(&4.0));
         assert!(ev.photographers.contains("x"));
+    }
+
+    #[test]
+    fn noncommercial_heights_are_recognised() {
+        let h = super::parse_heights(
+            r#"{"source":"GBA","licence":"CC BY-NC 4.0","buildings":{"5":12.0}}"#,
+        )
+        .unwrap();
+        assert!(h.noncommercial());
+        let h =
+            super::parse_heights(r#"{"source":"x","licence":"CC BY 4.0","buildings":{}}"#).unwrap();
+        assert!(!h.noncommercial());
     }
 
     #[test]

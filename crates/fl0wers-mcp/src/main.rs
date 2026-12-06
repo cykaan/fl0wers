@@ -341,7 +341,14 @@ impl Server {
         }
         if let Some(p) = a["heights_path"].as_str() {
             let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))?;
-            o.heights = Some(Arc::new(fl0wers_core::evidence::parse_heights(&text)?));
+            let h = fl0wers_core::evidence::parse_heights(&text)?;
+            if h.noncommercial() && a["allow_noncommercial"].as_bool() != Some(true) {
+                return Err(format!(
+                    "the heights file is licensed {} (no commercial use); set allow_noncommercial to use it anyway (the level is then marked non-commercial)",
+                    h.licence
+                ));
+            }
+            o.heights = Some(Arc::new(h));
         }
         if a["settled"].as_bool() == Some(true) {
             let bbox = match o.clip {
@@ -865,6 +872,7 @@ fn tools() -> Value {
                     "facade_detail": {"type": "string", "enum": ["full", "low"], "description": "'low' keeps only panes and balcony slabs (about a third of the triangles)."},
                     "guess_roofs": {"type": "boolean", "description": "Guess roof shapes where the map has none (default true)."},
                     "style_pack_paths": {"type": "array", "items": {"type": "string"}, "description": "Extra building style packs (JSON files like styles/*.json in the repo); they add or replace styles by id."},
+                    "allow_noncommercial": {"type": "boolean", "description": "Allow a heights file whose licence forbids commercial use (e.g. GlobalBuildingAtlas, CC BY-NC). The level is then marked non-commercial. Default false."},
                     "heights_path": {"type": "string", "description": "Building heights from another dataset ({\"source\", \"buildings\": {way id: metres}}; see tools/heights/ms_heights.py), used where the map has none."},
                     "terrain": {"type": "string", "enum": ["auto", "flat"], "description": "'auto': real ground from Copernicus GLO-30 (30 m), downloaded and cached in out_dir/dem (a tile is ~25 MB). Default flat."},
                     "terrain_path": {"type": "string", "description": "ESRI ASCII height grid (.asc, lat/lon cells) for real ground; see tools/dem/make_asc.py."},

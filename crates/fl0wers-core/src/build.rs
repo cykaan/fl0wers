@@ -2439,6 +2439,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                 &h.source
             }
         ));
+        if h.noncommercial() {
+            scene
+                .attribution
+                .push_str(&format!(" ({}; NON-COMMERCIAL USE ONLY)", h.licence));
+        }
     }
     if let Some(e) = opts.evidence.as_ref().filter(|_| st.walls_from_photo > 0) {
         let names: Vec<&str> = e.photographers.iter().map(|s| s.as_str()).collect();
@@ -2506,6 +2511,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         },
         "ground_cleaned": st.ground_cleaned.map(|c| serde_json::json!({"masked_share": c.masked, "mean_drop_m": c.mean_drop, "max_drop_m": c.max_drop})),
         "attribution": scene.attribution,
+        "noncommercial": opts.heights.as_ref().is_some_and(|h| h.noncommercial() && st.heights_from_dataset > 0),
         "photo_credits": opts.evidence.as_ref().filter(|_| st.walls_from_photo > 0).map(|e| e.credits()),
     });
     (scene, st)
