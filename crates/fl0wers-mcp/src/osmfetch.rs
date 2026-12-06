@@ -48,6 +48,17 @@ pub fn agent() -> ureq::Agent {
 }
 
 fn get(agent: &ureq::Agent, url: &str) -> Result<String, String> {
+    let body = get_text(agent, url)?;
+    if !body.contains("<osm") {
+        return Err(format!(
+            "unexpected answer: {}",
+            body.chars().take(200).collect::<String>()
+        ));
+    }
+    Ok(body)
+}
+
+fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
     let mut resp = agent.get(url).call().map_err(|e| e.to_string())?;
     let body = resp
         .body_mut()
@@ -55,12 +66,6 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<String, String> {
         .limit(200 * 1024 * 1024)
         .read_to_string()
         .map_err(|e| e.to_string())?;
-    if !body.contains("<osm") {
-        return Err(format!(
-            "unexpected answer: {}",
-            body.chars().take(200).collect::<String>()
-        ));
-    }
     Ok(body)
 }
 
@@ -108,7 +113,7 @@ pub fn geocode(q: &str) -> Result<(f64, f64, String), String> {
         "https://nominatim.openstreetmap.org/search?format=json&limit=1&q={}",
         enc(q)
     );
-    let text = get(&agent(), &url).map_err(|e| format!("place search failed: {e}"))?;
+    let text = get_text(&agent(), &url).map_err(|e| format!("place search failed: {e}"))?;
     let v: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("place search: {e}"))?;
     let hit = v.get(0).ok_or(format!("no place found for '{q}'"))?;
