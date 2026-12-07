@@ -1,0 +1,22 @@
+name: Bug / Hata
+description: Something is drawn wrong or a command fails / Bir şey yanlış çiziliyor ya da komut hata veriyor
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened / Ne oldu
+      description: A picture helps a lot / Bir görsel çok yardımcı olur
+    validations: {required: true}
+  - type: input
+    attributes:
+      label: Place / Yer
+      description: Place name or lat,lon and radius, e.g. "Kızılay, Ankara" 300 m
+    validations: {required: true}
+  - type: input
+    attributes:
+      label: Command / Komut
+      description: The fl0wers command or MCP call you ran
+  - type: input
+    attributes:
+      label: Version and system / Sürüm ve sistem
+      description: e.g. fl0wers 0.1.0, Windows 11, Unreal 5.7

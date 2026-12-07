@@ -1,0 +1,9 @@
+name: Building style / Bina stili
+description: Ask for (or offer) a building style from your region / Bölgenizden bir bina stili isteyin ya da önerin
+labels: [style]
+body:
+  - type: textarea
+    attributes:
+      label: Style / Stil
+      description: What the buildings look like, where they are, a few photos or Mapillary links
+    validations: {required: true}
