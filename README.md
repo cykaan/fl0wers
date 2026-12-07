@@ -1,11 +1,46 @@
 # Fl0wers
 
-**A tiny headless engine that builds game levels from real map data, made for AI agents.**
+**Real places, game-ready, in seconds.** Fl0wers turns OpenStreetMap data into game levels:
+buildings at their real footprints and heights with windows, balconies, shop fronts and roofs,
+roads, bridges, trees, street furniture and real terrain. It writes `.glb` files that Unreal,
+Unity, Godot and Blender open, and ready-made packages for Unreal (with an editor menu),
+Godot and Unity. It is a small headless program in Rust, made to be driven by people and by AI
+agents alike. No GPU, no editor needed.
 
-Fl0wers reads OpenStreetMap data and turns it into game-ready geometry in milliseconds:
-buildings at their real footprints and heights, roads, trees at their real positions.
-It exports binary glTF (`.glb`) that Unreal, Unity, Godot and Blender can import, and a
-preview image so an agent can check its own work. No GPU, no network, no editor.
+![Nine tiles of Ankara streamed as one World Partition level in Unreal Engine 5.7](docs/unreal_open_world_ankara.png)
+
+*Ankara, nine 500 m tiles built by Fl0wers and opened as one World Partition level in Unreal Engine 5.7.*
+
+## Quick start
+
+1. Download `fl0wers` for your system from the [Releases](../../releases) page (or build it:
+   `cargo install --git https://github.com/cykaan/fl0wers fl0wers-cli`).
+2. Build a place:
+
+   ```sh
+   fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto -o kizilay.glb -p kizilay.png
+   ```
+
+3. Open `kizilay.glb` in any 3D tool, or make an Unreal package instead:
+   `fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto --unreal kizilay_ue`
+   and run its `fl0wers_unreal_import.py` in the Unreal editor (Tools > Execute Python Script),
+   or install the Fl0wers editor menu (see [Game engines](#game-engines-unreal-first)).
+
+Useful extras: `--canopy` (real trees from a 1 m canopy map), `--settled auto` (district age as a
+style hint), `--ruin abandoned` (aged and post-apocalyptic cities), `--season autumn`,
+`--tile i,j` for seamless 500 m tiles. `fl0wers --help` lists everything.
+
+**Street photos (optional).** Fl0wers can place lamps, signs and benches that Mapillary located
+from street photos. Get a free token at https://www.mapillary.com/dashboard/developers and put it
+in `~/.config/fl0wers/mapillary_token.txt` (Windows: `%APPDATA%\Fl0wers\mapillary_token.txt`)
+or the `FL0WERS_MAPILLARY_TOKEN` environment variable. Keep it outside any project you share.
+
+**Contributing.** Fl0wers is built in the open and contributions are welcome: building styles
+from your region, engine integrations, fixes, test places. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Licence: AGPL-3.0-or-later (the engine scripts placed in game projects are MIT); the levels it
+makes are yours, with their data credits.
+
+## Gallery
 
 ![Sample neighbourhood](docs/ornek_mahalle.png)
 
