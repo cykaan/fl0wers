@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cut a Copernicus GLO-30 tile (or any lat/lon GeoTIFF DEM) to an ESRI ASCII grid that
 `fl0wers build --terrain` reads.
 

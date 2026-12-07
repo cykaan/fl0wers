@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Aged, abandoned and post-apocalyptic versions of a level: dirt and faded colours, broken
 //! windows, ivy on walls, collapsed buildings with rubble, cracked and potholed roads with
 //! weeds, abandoned cars and minibuses (dolmuş), burnt wrecks, barricades, litter and

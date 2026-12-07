@@ -3,3 +3,5 @@ target/
 *.png
 !docs/*.png
 mapillary_token.txt
+__pycache__/
+*.pyc

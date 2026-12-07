@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Register each Mapillary panorama to the OSM map.
 
 GPS and computed poses are off by a few metres / degrees. Building corners are vertical

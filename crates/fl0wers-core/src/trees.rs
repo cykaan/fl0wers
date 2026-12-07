@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Tree species: shape, size and colour by what the map says (species, genus, leaf type),
 //! the climate (latitude) and a little chance, so a park is a mix rather than a row of cones.
 //! Each species is its own scene node (`trees_<species>`), plus trunks, so a game can swap in

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Turn OSM data into a scene: buildings (real footprints, parts, courtyards, roof
 //! shapes, colours), roads, trees and ground.
 

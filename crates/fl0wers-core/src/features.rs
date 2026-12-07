@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Everything on the map that is not a building, road or single tree: bridges and footbridges
 //! (decks, railings, pillars, stairs, ramps), railways, walls and fences, kiosks, bus shelters,
 //! benches, street lamps, signals, fountains, monuments, poles and masts, and ground covers

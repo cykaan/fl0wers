@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! When a place was first built up: DLR's World Settlement Footprint Evolution (30 m,
 //! yearly 1985-2015, CC BY 4.0). A pixel holds the first year it was seen built up;
 //! 1985 means "1985 or earlier". It cannot date a single building, but it tells an old

@@ -326,16 +326,24 @@ OpenStreetMap data is © OpenStreetMap contributors and licensed under the ODbL.
 Levels you build from OSM data carry that attribution requirement. Copernicus DEM GLO-30 is
 free to use with its credit line (written next to the grid by `make_asc.py` and into the `.glb`).
 Mapillary photos are CC BY-SA 4.0 (credit the photographers; the evidence file lists them).
+Credits for the pictures and map extracts in this repository: [docs/CREDITS.md](docs/CREDITS.md).
 
 ## License
 
-Licensed under either of
+Copyright (C) 2026 Kaan (github.com/cykaan).
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
+Fl0wers is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License as published by the Free Software Foundation, either version 3 of
+the License, or (at your option) any later version ([LICENSE](LICENSE)). It is distributed
+WITHOUT ANY WARRANTY. If you run a modified Fl0wers for others, including over a network, you
+must offer them its source code.
 
-at your option.
+The levels, models and data files Fl0wers builds for you are not covered by this licence (they
+carry their own data credits, see above). Contributions are accepted under the
+[Contributor License Agreement](CLA.md); see [CONTRIBUTING.md](CONTRIBUTING.md). The Fl0wers
+name and logo are not licensed with the code ([TRADEMARKS.md](TRADEMARKS.md)).
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for
-inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed
-as above, without any additional terms or conditions.
+Exception: the small engine scripts Fl0wers writes into game projects (the Unreal importer
+and editor panel, the Godot and Unity importers, in `crates/fl0wers-core/engines/`) are under
+the MIT licence ([engines/LICENSE-MIT](crates/fl0wers-core/engines/LICENSE-MIT)), so they can
+live in any game project, open or closed.

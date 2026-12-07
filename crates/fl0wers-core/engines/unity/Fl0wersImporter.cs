@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Fl0wers -> Unity level import (editor only).
 //
 // 1. Install a glTF importer: Unity glTFast (com.unity.cloud.gltfast) or UnityGLTF.

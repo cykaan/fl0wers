@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Phase 5 on modern Turkey: can the photo tell a building's kind where the map gives one?
 
 usage: photo_holdout.py <fl0wers> <area.osm>=<crops_dir> ...

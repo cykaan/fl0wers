@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Run a balcony detector on the evaluation walls and draw its boxes for checking.
 usage: balcony_eval.py yoloe|<weights.pt> <out_dir> idx,idx,..."""
 import sys, json, os

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Real tree positions and heights from a canopy height map (Meta / WRI Global Canopy
 //! Height, about 1 m per pixel, CC BY 4.0). OpenStreetMap has few single trees; the map
 //! adds the missing ones and gives every tree its measured height.

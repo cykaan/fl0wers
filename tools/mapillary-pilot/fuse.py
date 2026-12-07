@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fuse up to three photos of one wall into one clean texture (after Arnis' fuse step).
 
 All views are already rectified onto the same wall rectangle (same size, same pixels per

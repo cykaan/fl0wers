@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 @tool
 extends EditorScript
 ## Fl0wers -> Godot 4 level import.

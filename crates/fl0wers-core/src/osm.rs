@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Minimal OpenStreetMap XML (.osm) reader.
 //!
 //! Reads nodes, ways and their tags. Only what the level builder needs:

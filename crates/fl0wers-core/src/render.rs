@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Tiny CPU preview renderer: orthographic, flat Lambert shading, z-buffer,
 //! edge outlines and 2x supersampling. No GPU needed.
 

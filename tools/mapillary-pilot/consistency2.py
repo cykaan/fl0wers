@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cross-view agreement on walls with a photo-measured plane vs the OSM plane (raw poses)."""
 import sys, json, itertools
 sys.path.insert(0, '/home/claude/scripts/pilot')

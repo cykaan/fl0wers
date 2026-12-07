@@ -6,7 +6,7 @@ default-members = ["crates/fl0wers-core", "crates/fl0wers-cli", "crates/fl0wers-
 [workspace.package]
 version = "0.8.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "AGPL-3.0-or-later"
 repository = "https://github.com/cykaan/fl0wers"
 description = "Fl0wers: a tiny headless engine that builds game levels from real map data, made for AI agents."
 

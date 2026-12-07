@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """How well do two different panoramas agree on where a wall's texture is?
 Rectify the same OSM wall from two cameras; if poses are right, the two front-on images
 line up (cross-correlation peak at 0 m shift). Measured for raw poses and aligned poses."""

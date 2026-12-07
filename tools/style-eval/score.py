@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Score Fl0wers' style choices against the hand labels.
 usage: score.py <labels.json> <area>=<styles_report.json> ..."""
 import sys, json, collections

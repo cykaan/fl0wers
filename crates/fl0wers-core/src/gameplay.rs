@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Gameplay layer: what a game needs on top of the geometry. A walkability grid (where people
 //! can stand, roads, ground too steep), cover points along building walls, loot points at
 //! doors (by kind of building), and spawn points spread over the open ground.

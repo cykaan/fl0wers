@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Building heights (and use, construction epoch) from GHS-OBAT (EU JRC 2024, CC BY 4.0,
 commercial use allowed) for an OSM file, as a heights file for `fl0wers build --heights`.
 

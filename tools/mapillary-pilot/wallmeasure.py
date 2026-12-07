@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Measure every OSM wall against the photo point cloud:
   depth   - how far the real facade plane is from the OSM line (along the outward normal)
   turn    - the real wall's angle vs the map (depth changing steadily along the wall)

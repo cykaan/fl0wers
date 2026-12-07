@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Unreal runs this file at editor start-up when it sits in <Project>/Content/Python/.
 # It adds a "Fl0wers" menu to the editor's top bar.
 import unreal

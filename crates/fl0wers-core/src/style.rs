@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Building styles as data, and the decision which style each building gets.
 //!
 //! A style pack is a small JSON file (see `styles/*.json`): bay rhythm, window shape and

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Real ground elevation from a height grid (ESRI ASCII grid, `.asc`, lat/lon cells).
 //!
 //! Any DEM can be cut to this format (GDAL: `gdal_translate -of AAIGrid`); the repo's

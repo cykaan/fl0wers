@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Train a small facade detector (window, door, balcony, shop) on the CMP facade database.
 usage: python train.py <epochs> <run-name> [imgsz]"""
 import sys

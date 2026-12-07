@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Turn raw facade detections into evidence Fl0wers can use:
 - keep only trustworthy facades (>= 2 storeys with >= 3 windows each),
 - complete the window grid (columns seen on >= 2 storeys are applied to every storey),

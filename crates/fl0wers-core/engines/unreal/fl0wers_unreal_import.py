@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Fl0wers -> Unreal Engine 5 level import.
 
 Run inside the Unreal Editor (Python Editor Script Plugin on, the default in UE5):

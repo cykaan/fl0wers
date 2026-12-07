@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Shared helpers: OSM buildings in local metres, Mapillary pano cameras, facade rectification."""
 import json, math, xml.etree.ElementTree as ET
 import numpy as np

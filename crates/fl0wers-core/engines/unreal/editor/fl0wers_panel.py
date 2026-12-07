@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 r"""Fl0wers panel for the Unreal Editor: type a place, get the level in the open map.
 
 Install: copy init_unreal.py, fl0wers_panel.py and fl0wers.exe into <Project>/Content/Python/

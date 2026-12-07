@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Labelling sheets from ordinary (perspective) street photos.
 
 usage: label_persp.py <area.osm> <meta.json> <img_dir> <out_dir> [--loose]

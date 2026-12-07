@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Triangle meshes and the small set of primitives the level builder needs.
 //!
 //! Coordinates are metres, Z-up, X east, Y north (converted to glTF Y-up on export).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 using UnityEngine;
 
 /// A Fl0wers gameplay point: a spawn, cover, loot or room marker placed by the importer.
