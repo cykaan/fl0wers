@@ -16,3 +16,8 @@ README), engine integrations, test areas from your own city, bug reports with a 
   access tokens or keys.
 - **Third-party code:** say where it comes from and under which licence; it has to be
   compatible with the AGPL-3.0.
+- **Paths:** CI fails when a file contains a path from someone's own computer (a home or user
+  folder); check with `python3 scripts/check_local_paths.py`. / Dosyalarda kişisel bilgisayar
+  yolları olmamalı.
+- **AI tools:** contributions made with AI help are welcome; you sign the CLA for them in your
+  own name. / Yapay zekâ yardımıyla yapılan katkılar kabul edilir; CLA'yı gönderen imzalar.

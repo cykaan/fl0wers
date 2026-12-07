@@ -24,7 +24,11 @@ the like) that is meant to be included in it.
 3. **What you confirm.** Each Contribution is your own original work, or you have the right
    to submit it under this agreement (if your employer has rights to your work, you have its
    permission). You will say clearly, in the Contribution, which parts come from someone else
-   and under what licence. You do not have to support your Contribution.
+   and under what licence. You do not have to support your Contribution. Contributions made
+   with the help of AI tools are welcome: you sign this agreement in your own name for them
+   and confirm that you have the right to submit them. / Yapay zekâ yardımıyla hazırlanan
+   katkılar kabul edilir; gönderen kişi CLA'yı kendi adına imzalar ve katkıyı gönderme hakkı
+   olduğunu onaylar.
 
 4. **Your own rights.** You keep the copyright in your Contributions and may use them in any
    way you like. We are not obliged to include any Contribution.

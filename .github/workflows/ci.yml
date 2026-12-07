@@ -4,6 +4,12 @@ on:
     branches: [main]
   pull_request:
 jobs:
+  local-paths:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tracked files for paths from a personal computer
+        run: python3 scripts/check_local_paths.py
   test:
     runs-on: ubuntu-latest
     steps:
