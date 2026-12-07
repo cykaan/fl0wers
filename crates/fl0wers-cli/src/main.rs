@@ -89,6 +89,8 @@ OPTIONS:
                              lines with class and width, trees (engine packages get it too)
       --noncommercial        allow data that forbids commercial use (e.g. GlobalBuildingAtlas
                              heights, CC BY-NC); the level is marked non-commercial
+      --quiet                no 'Made with Fl0wers' credit note after the build (or set
+                             FL0WERS_NO_CREDIT=1)
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --json                  print the report as JSON
@@ -172,6 +174,7 @@ fn openings_cmd(args: &[String]) -> Result<(), String> {
         let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
+        let _ = enc.add_text_chunk("Software".into(), fl0wers_core::render::SOFTWARE.into());
         enc.write_header()
             .and_then(|mut wr| wr.write_image_data(&img))
             .map_err(|e| e.to_string())?;
@@ -208,6 +211,25 @@ fn decode_rgb(bytes: &[u8]) -> Result<(Vec<u8>, usize, usize), String> {
     Ok((rgb, w, h))
 }
 
+/// The one-line, polite request for a credit shown to people after a build (never in
+/// --json output or MCP answers). Off with --quiet or FL0WERS_NO_CREDIT=1. Turkish when the
+/// system (or FL0WERS_LANG) is Turkish, English otherwise.
+fn credit_note() -> Option<&'static str> {
+    if std::env::var("FL0WERS_NO_CREDIT").is_ok_and(|v| !v.is_empty() && v != "0") {
+        return None;
+    }
+    let lang = std::env::var("FL0WERS_LANG")
+        .ok()
+        .or_else(sys_locale::get_locale)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    Some(if lang.starts_with("tr") {
+        "Fl0wers ile yaptıysan 'Made with Fl0wers' yazarsan seviniriz 🙂"
+    } else {
+        "Made something with Fl0wers? A 'Made with Fl0wers' credit is appreciated."
+    })
+}
+
 /// Flags that only say where to write or how to show the result: left out of the recipe.
 const OUTPUT_FLAGS: &[(&str, bool)] = &[
     ("-o", true),
@@ -227,6 +249,7 @@ const OUTPUT_FLAGS: &[(&str, bool)] = &[
     ("--recipe", true),
     ("--pcg", true),
     ("--json", false),
+    ("--quiet", false),
     ("--list-styles", false),
 ];
 
@@ -328,6 +351,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut settled: Option<&String> = None;
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
+    let mut quiet = false;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -577,6 +601,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
             "--noncommercial" => allow_nc = true,
+            "--quiet" => quiet = true,
             "--pcg" => {
                 pcg_out = Some(need(&mut it, a)?);
                 opts.pcg = true;
@@ -841,7 +866,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         });
         let cut = cutaway.map(|z| scene.cutaway(z));
         let rgb = render::render_focus(cut.as_ref().unwrap_or(&scene), view, size, f);
-        std::fs::write(path, render::to_png(&rgb, size))
+        std::fs::write(path, render::to_png(&rgb, size, &scene.attribution))
             .map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     let total = t0.elapsed();
@@ -862,6 +887,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
             t_build.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, st.buildings, st.roads, st.road_km, st.trees,
             st.tris, st.size_m[0], st.size_m[1], st.size_m[2]
         );
+        if !quiet {
+            if let Some(note) = credit_note() {
+                println!("{note}");
+            }
+        }
         println!(
             "heights: {} from height tag, {} from building:levels, {} from another dataset ({} dropped as too tall for the style), {} default{}",
             st.heights_from_tag,

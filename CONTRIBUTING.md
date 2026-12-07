@@ -5,7 +5,10 @@ README), engine integrations, test areas from your own city, bug reports with a 
 
 - **Licence:** Fl0wers is licensed under the GNU Affero General Public License v3.0 or later
   (see LICENSE). Every pull request needs agreement to the [CLA](CLA.md) (a tick in the pull
-  request is enough).
+  request is enough). Why: the CLA keeps the project open under the AGPL and lets it also be
+  offered under a commercial licence when needed; the copyright of your contribution stays
+  with you. / CLA, projenin AGPL altında açık kalmasını ve gerektiğinde ticari lisansla da
+  sunulabilmesini sağlar; katkınızın telif hakkı sizde kalır.
 - **Before sending code:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
   and `cargo test --workspace` should pass.
 - **Data:** do not add data whose licence forbids commercial use to the default path; such data

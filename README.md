@@ -363,6 +363,76 @@ free to use with its credit line (written next to the grid by `make_asc.py` and 
 Mapillary photos are CC BY-SA 4.0 (credit the photographers; the evidence file lists them).
 Credits for the pictures and map extracts in this repository: [docs/CREDITS.md](docs/CREDITS.md).
 
+## Kredi / Credit
+
+**TR.** Fl0wers ile yaptığınız seviyeler, modeller ve görseller sizindir. Fl0wers'a kredi vermek
+zorunlu değil ama rica ediyoruz: oyununuzun jeneriğinde, videonuzun açıklamasında ya da
+sayfanızda "Made with Fl0wers" yazarsanız çok seviniriz. **Harita verisinin kredisi ise
+zorunludur:** OpenStreetMap verisi kullanan her seviyede "© OpenStreetMap contributors"
+yazmalıdır (ve kullandıysanız Copernicus, Mapillary gibi diğer kaynakların kredileri; Fl0wers
+bunları her dosyaya ve rapora yazar).
+
+**EN.** The levels, models and pictures you make with Fl0wers are yours. A credit to Fl0wers is
+not required but is kindly asked for: "Made with Fl0wers" in your game's credits, your video's
+description or your page makes us very happy. **The map data credit is required:** any level
+built from OpenStreetMap data must say "© OpenStreetMap contributors" (plus the other sources
+you used, such as Copernicus or Mapillary; Fl0wers writes them into every file and report).
+
+Example credit line / Örnek kredi satırı:
+
+```
+Level built with Fl0wers — github.com/cykaan/fl0wers · Map data © OpenStreetMap contributors
+```
+
+Badge / Rozet ([light](assets/made-with-fl0wers.svg), [dark](assets/made-with-fl0wers-dark.svg),
+PNG: [light](assets/made-with-fl0wers.png), [dark](assets/made-with-fl0wers-dark.png)):
+
+[![Made with Fl0wers](assets/made-with-fl0wers.svg)](https://github.com/cykaan/fl0wers)
+
+Markdown:
+
+```markdown
+[![Made with Fl0wers](https://raw.githubusercontent.com/cykaan/fl0wers/main/assets/made-with-fl0wers.svg)](https://github.com/cykaan/fl0wers)
+```
+
+HTML (light and dark page):
+
+```html
+<a href="https://github.com/cykaan/fl0wers">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/cykaan/fl0wers/main/assets/made-with-fl0wers-dark.svg">
+    <img alt="Made with Fl0wers" src="https://raw.githubusercontent.com/cykaan/fl0wers/main/assets/made-with-fl0wers.svg" height="28">
+  </picture>
+</a>
+```
+
+Fl0wers also signs its own files, without changing what you see: `.glb` files carry
+`asset.generator = "fl0wers <version>"` and the data credits; preview `.png` files carry
+"Software: Fl0wers <version>" and the data credits in their text fields; levels imported into
+Unreal, Godot or Unity carry "Made with Fl0wers <version>" as an actor tag, metadata on the
+"Fl0wers" node, or a `Fl0wersMarker` (category `credit`) on the "Fl0wers" object — visible in
+the editor, never in the game. After a build the command line shows a one-line credit request;
+`--quiet` or `FL0WERS_NO_CREDIT=1` turns it off (it never appears in `--json` output or MCP
+answers).
+
+## Ticari lisans / Commercial licensing
+
+**TR.** Fl0wers, AGPL-3.0-or-later ile herkese ücretsizdir. Fl0wers'ı (ya da değiştirilmiş bir
+sürümünü) kaynak kodunu açmadan kapalı bir ürünün veya hizmetin içinde kullanmak isterseniz ayrı
+bir ticari lisans alabilirsiniz. İletişim: github.com/cykaan veya x.com/themightybok.
+
+Fl0wers ile yaptığınız seviyeler sizindir; onları ticari oyunlarda kullanmak için ticari lisans
+**gerekmez** (yalnız harita veri kredileri, ör. OpenStreetMap, zorunludur). Oyun projelerine
+yazılan motor betikleri MIT'dir.
+
+**EN.** Fl0wers is free for everyone under AGPL-3.0-or-later. If you want to use Fl0wers (or a
+modified version) inside a closed product or service without releasing your source code, a
+separate commercial license is available. Contact: github.com/cykaan or x.com/themightybok.
+
+The levels you make with Fl0wers are yours; using them in commercial games does **not** need a
+commercial license (only the map data credits, such as OpenStreetMap, are required). The engine
+scripts written into game projects are MIT.
+
 ## License
 
 Copyright (C) 2026 Kaan (github.com/cykaan).

@@ -22,7 +22,7 @@ public static class Fl0wersImporter
     [System.Serializable] class Room { public float[] centre; public string kind; public long way; }
     [System.Serializable] class Manifest
     {
-        public string glb; public string attribution;
+        public string glb; public string attribution; public string fl0wers;
         public Box ground_bounds;
         public List<Mark> spawns; public List<Mark> cover; public List<Mark> loot; public List<Room> rooms;
     }
@@ -52,6 +52,9 @@ public static class Fl0wersImporter
         if (old != null) Undo.DestroyObjectImmediate(old);
         var top = new GameObject("Fl0wers");
         Undo.RegisterCreatedObjectUndo(top, "Fl0wers import");
+        var credit = top.AddComponent<Fl0wersMarker>();
+        credit.category = "credit";
+        credit.madeWith = "Made with Fl0wers " + man.fl0wers;
 
         var level = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         level.name = "Level";

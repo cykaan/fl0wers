@@ -35,6 +35,11 @@ level = unreal._SUB.level
 kinds = collections.Counter(a.cls.__name__ for a in level)
 assert len(level) == first, "second run doubled the actors"
 assert kinds["PlayerStart"] > 0 and kinds["NavMeshBoundsVolume"] == 1, kinds
+# every Fl0wers actor carries the credit tag (editor only)
+def _tags(a):
+    return [str(t) for t in (a.get_editor_property("tags") or [])]
+fl = [a for a in level if "fl0wers" in _tags(a)]
+assert fl and all(any(t.startswith("Made with Fl0wers ") for t in _tags(a)) for a in fl), "credit tag missing"
 warns = [m for k, m in unreal.LOG if k == "warn"]
 if os.environ.get("STUB_MIRROR") == "1":
     assert any("mirrored" in w for w in warns), warns

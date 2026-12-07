@@ -496,7 +496,11 @@ impl Server {
         }
         let view = parse_view(a["view"].as_str().unwrap_or("iso"))?;
         let size = size_of(a)?;
-        let png = render::to_png(&render::render_focus(&scene, view, size, None), size);
+        let png = render::to_png(
+            &render::render_focus(&scene, view, size, None),
+            size,
+            &scene.attribution,
+        );
         let png_path = out_dir.join(format!("{name}.png"));
         std::fs::write(&png_path, &png)
             .map_err(|e| format!("cannot write {}: {e}", png_path.display()))?;
@@ -545,7 +549,11 @@ impl Server {
             }
             _ => None,
         };
-        let png = render::to_png(&render::render_focus(&lv.scene, view, size, focus), size);
+        let png = render::to_png(
+            &render::render_focus(&lv.scene, view, size, focus),
+            size,
+            &lv.scene.attribution,
+        );
         Ok(json!([
             {"type": "text", "text": format!("Level '{name}' ({})", lv.glb.display())},
             {"type": "image", "data": base64(&png), "mimeType": "image/png"}
@@ -630,6 +638,7 @@ impl Server {
         let png = render::to_png(
             &render::render_focus(&scene, view, size, Some(([0.0, 14.0], 46.0))),
             size,
+            &scene.attribution,
         );
         Ok(json!([
             {"type": "text", "text": format!(

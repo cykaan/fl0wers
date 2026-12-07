@@ -224,15 +224,55 @@ fn downsample(c: &[[f32; 3]], w: usize, ss: u32) -> Vec<u8> {
     px
 }
 
-/// Encode an RGB8 image as PNG bytes.
-pub fn to_png(rgb: &[u8], size: u32) -> Vec<u8> {
+/// What every Fl0wers picture says it was made with (PNG "Software" text field).
+pub const SOFTWARE: &str = concat!("Fl0wers ", env!("CARGO_PKG_VERSION"));
+
+/// Encode an RGB8 image as PNG bytes, signed in the file's text fields (not in the picture):
+/// "Software" = Fl0wers and its version, "Copyright" = the data credits (when given).
+pub fn to_png(rgb: &[u8], size: u32, credits: &str) -> Vec<u8> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, size, size);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
+        let _ = enc.add_text_chunk("Software".into(), SOFTWARE.into());
+        if !credits.is_empty() {
+            // tEXt is Latin-1 only; anything else goes in a UTF-8 iTXt field
+            if credits.chars().all(|c| (c as u32) < 256) {
+                let _ = enc.add_text_chunk("Copyright".into(), credits.into());
+            } else {
+                let _ = enc.add_itxt_chunk("Copyright".into(), credits.into());
+            }
+        }
         let mut wr = enc.write_header().expect("png header");
         wr.write_image_data(rgb).expect("png data");
     }
     out
+}
+
+#[cfg(test)]
+mod png_tests {
+    #[test]
+    fn preview_png_is_signed_in_its_text_fields() {
+        let png = super::to_png(
+            &[0u8; 3 * 4 * 4],
+            4,
+            "Map data (c) OpenStreetMap contributors, ODbL; İstanbul",
+        );
+        let dec = png::Decoder::new(std::io::Cursor::new(png));
+        let r = dec.read_info().unwrap();
+        let info = r.info();
+        let soft = info
+            .uncompressed_latin1_text
+            .iter()
+            .find(|t| t.keyword == "Software")
+            .unwrap();
+        assert!(soft.text.starts_with("Fl0wers "));
+        let c = info
+            .utf8_text
+            .iter()
+            .find(|t| t.keyword == "Copyright")
+            .unwrap();
+        assert!(c.get_text().unwrap().contains("OpenStreetMap"));
+    }
 }

@@ -39,6 +39,8 @@ func build(root: Node, dir: String) -> void:
 
 	var top := Node3D.new()
 	top.name = "Fl0wers"
+	# credit, kept as metadata (seen in the editor's inspector, never drawn in the game)
+	top.set_meta("made_with", "Made with Fl0wers " + str(man.get("fl0wers", "")))
 	root.add_child(top)
 	top.owner = root
 

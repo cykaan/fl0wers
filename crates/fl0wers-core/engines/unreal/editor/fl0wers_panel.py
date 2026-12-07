@@ -122,10 +122,38 @@ def save_origin(o):
         json.dump(o, f, indent=1)
 
 
+def _user_dir():
+    """Fl0wers' folder for this user, outside every project (same as the Mapillary token)."""
+    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "Fl0wers" if os.environ.get("APPDATA") else "fl0wers")
+
+
+def _credit_once():
+    """A small 'Made with Fl0wers' request, added to the first 'ready' message only. Once it
+    has been shown (and the dialog closed) it never comes back."""
+    flag = os.path.join(_user_dir(), "credit_note_seen")
+    if os.path.exists(flag):
+        return ""
+    try:
+        os.makedirs(_user_dir(), exist_ok=True)
+        open(flag, "w").close()
+    except OSError:
+        pass
+    return ("\n\nMade with Fl0wers — oyununda ya da videonda kredi verirsen seviniriz 🙂"
+            "\n(A 'Made with Fl0wers' credit is appreciated. Bu not bir daha gösterilmez.)")
+
+
+def _env():
+    """fl0wers.exe without its command-line credit note (the panel has its own, once)."""
+    e = dict(os.environ)
+    e["FL0WERS_NO_CREDIT"] = "1"
+    return e
+
+
 def _run(args):
     unreal.log("[Fl0wers] " + " ".join(args))
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags)
+    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags, env=_env())
     for line in (r.stdout or "").splitlines():
         unreal.log("[Fl0wers] " + line)
     if r.returncode != 0:
@@ -229,7 +257,7 @@ def fetch_and_place(values):
         task.make_dialog(True)
         task.enter_progress_frame(1)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags)
+        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=flags, env=_env())
         for line in (r.stdout or "").splitlines():
             unreal.log("[Fl0wers] " + line)
         if r.returncode != 0:
@@ -262,7 +290,7 @@ def open_panel():
         else:
             out = fetch_and_place(values)
             msg = "Hazır. Bölüm 'Fl0wers' klasöründe.\nDosyalar: " + out
-        unreal.EditorDialog.show_message("Fl0wers", msg, unreal.AppMsgType.OK)
+        unreal.EditorDialog.show_message("Fl0wers", msg + _credit_once(), unreal.AppMsgType.OK)
     except Exception as e:
         unreal.log_error("[Fl0wers] %s" % e)
         unreal.EditorDialog.show_message("Fl0wers", "Olmadı:\n%s" % e, unreal.AppMsgType.OK)

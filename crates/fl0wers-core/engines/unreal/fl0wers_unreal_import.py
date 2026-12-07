@@ -35,6 +35,8 @@ ADD_LIGHTS_IF_MISSING = True
 WALKABLE_COLLISION = True  # per-polygon collision on imported meshes
 PLAYER_START_LIFT_CM = 100.0  # PlayerStart capsule centre above the ground
 TAG = "fl0wers"
+# Credit carried by every imported actor as an actor tag (seen in the editor, never in the game).
+_MADE_WITH = {"tag": "Made with Fl0wers"}
 # Above this many points of one kind, they stay in fl0wers_unreal.json only (thousands of
 # actors added at once can stall the editor and the GPU); game code can read them from there.
 MAX_MARKERS_PER_KIND = 600
@@ -141,7 +143,7 @@ def _tag(actor, folder, label, tags, tile=True):
     actor.set_actor_label(label)
     actor.set_folder_path("Fl0wers/" + (_TILE["folder"] + "/" if tile and _TILE["folder"] else "") + folder)
     extra = [_TILE["tag"]] if tile else []
-    actor.set_editor_property("tags", [unreal.Name(t) for t in [TAG] + extra + tags])
+    actor.set_editor_property("tags", [unreal.Name(t) for t in [TAG, _MADE_WITH["tag"]] + extra + tags])
 
 
 def _centre(b):
@@ -258,6 +260,7 @@ def main():
     man_path = os.path.join(here, "fl0wers_unreal.json")
     with open(man_path, "r", encoding="utf-8") as f:
         man = json.load(f)
+    _MADE_WITH["tag"] = "Made with Fl0wers %s" % man.get("fl0wers", "")
     glb = os.path.join(here, man.get("glb", "level.glb"))
     name = re.sub(r"[^A-Za-z0-9_]", "_", os.path.basename(here.rstrip("/\\"))) or "Level"
     dest = "/Game/Fl0wers/" + name

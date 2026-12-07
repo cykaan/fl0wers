@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="176" height="28" viewBox="0 0 176 28" role="img" aria-label="Made with Fl0wers">
+  <title>Made with Fl0wers</title>
+  <rect x="0.5" y="0.5" width="175" height="27" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <path d="M14 18 C14 22 13 24 11 26" stroke="#30363d" stroke-width="1.4" fill="none"/>
+  <circle cx="14.00" cy="9.80" r="3.4" fill="#ff79b0"/><circle cx="17.99" cy="12.70" r="3.4" fill="#ff79b0"/><circle cx="16.47" cy="17.40" r="3.4" fill="#ff79b0"/><circle cx="11.53" cy="17.40" r="3.4" fill="#ff79b0"/><circle cx="10.01" cy="12.70" r="3.4" fill="#ff79b0"/>
+  <circle cx="14" cy="14" r="2.6" fill="#ffd54f"/>
+  <text x="28" y="18.5" font-family="Verdana, 'DejaVu Sans', Arial, sans-serif" font-size="12" fill="#e6edf3">Made with <tspan font-weight="bold" fill="#ff79b0">Fl0wers</tspan></text>
+</svg>
