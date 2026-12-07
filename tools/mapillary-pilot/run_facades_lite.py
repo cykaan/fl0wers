@@ -2,19 +2,22 @@
 """Pilot: for every OSM facade in the area, pick the best Mapillary panorama, rectify the
 wall, detect windows / doors / storefronts / balconies, and summarise per storey.
 Writes facade_evidence.json and contact sheets for checking."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math, collections
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from PIL import Image, ImageDraw
 from geo import load_buildings, load_cams, rectify, facades, project
 
 PPM = 40  # pixels per metre in rectified images
 LEVEL_H = 3.0
-PANO_DIR = '/mnt/user-data/uploads/fl0wers-foto/pano/'
-OUT = '/home/claude/pilot/'
+PANO_DIR = paths.PANO + '/'
+OUT = paths.PILOT + '/'
 
 B = load_buildings(OUT + 'pilot.osm')
-cams = load_cams('/mnt/user-data/uploads/fl0wers-foto/pano_meta.json')
+cams = load_cams(paths.META)
 
 def seg_intersect(p, q, a, b):
     d1, d2 = q - p, b - a

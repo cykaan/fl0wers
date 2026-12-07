@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Rectify frontal walls from the western-district panoramas (evaluation set for balconies)."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from PIL import Image
 from geo import load_buildings, load_cams, rectify, facades

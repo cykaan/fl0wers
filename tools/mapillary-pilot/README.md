@@ -1,5 +1,13 @@
 # Mapillary facade pilot (research tool, not part of the Fl0wers binary)
 
+> **Research tools.** These scripts are the street-photo research pipeline behind
+> `--evidence`: they work, but are not polished programs. Folders and files come from
+> environment variables (see `paths.py`): `FL0WERS_PILOT_DIR`, `FL0WERS_PANO_DIR`,
+> `FL0WERS_PANO_META`, `MAPILLARY_TOKEN_FILE` and others. Get your own Mapillary token at
+> https://www.mapillary.com/dashboard/developers and keep it in a file outside the repository.
+> The `train/` scripts use Ultralytics YOLO (AGPL-3.0) for research only; the engine's main
+> path does not depend on them.
+
 Turns street-level panoramas into facade evidence that `fl0wers build --facade-evidence` reads.
 Everything runs on a server; nothing has to be installed on the user's computer.
 

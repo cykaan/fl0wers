@@ -2,9 +2,12 @@
 """CMP facade database (CC BY-SA, Tylecek & Sara 2013) -> YOLO boxes for 4 classes.
 Boxes come from the pixel label maps (connected regions per class): the XML boxes in the
 mirror we can reach do not line up with the images."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import paths
 import glob, re, os, random, shutil
 from PIL import Image
-SRC = '/tmp/cmpdl/t/base'; DST = '/home/claude/train/cmp'
+SRC = '/tmp/cmpdl/t/base'; DST = os.path.join(paths.TRAIN, 'cmp')
 KEEP = {'window': 0, 'door': 1, 'balcony': 2, 'shop': 3}
 files = sorted(glob.glob(SRC + '/*.xml')); random.Random(7).shuffle(files)
 split = {f: ('val' if i < 58 else 'train') for i, f in enumerate(files)}

@@ -5,13 +5,16 @@
   relief  - parts of the facade that stand out from (or sit back in) the main plane:
             bay windows (cumba), projecting entrance blocks, set-back top floors
 Only walls with enough, tightly clustered points get a measurement."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from align import B
 from geo import facades
 import os
-P = np.load(os.environ.get('FL0WERS_POINTS', '/home/claude/pilot/points.npy')); P = P[(P[:, 2] > 0.4) & (P[:, 2] < 35)]
+P = np.load(os.environ.get('FL0WERS_POINTS', paths.p('points.npy'))); P = P[(P[:, 2] > 0.4) & (P[:, 2] < 35)]
 BIN = 1.5; STEP = 0.45; MIN_PTS = 6
 out = {}
 for b in B:
@@ -62,7 +65,7 @@ for b in B:
                 i = j + 1
         out[f"{b['id']}:{f['i']}"] = dict(depth=round(depth_mid, 2), turn_deg=round(math.degrees(math.atan(t)), 1), mad=round(mad, 2),
                                          n=int(core.sum()), len=round(f['len'], 2), relief=relief)
-json.dump(out, open(os.environ.get('FL0WERS_WALLS_OUT', '/home/claude/pilot/wallmeasure.json'), 'w'), indent=1)
+json.dump(out, open(os.environ.get('FL0WERS_WALLS_OUT', paths.p('wallmeasure.json')), 'w'), indent=1)
 ds = np.array([v['depth'] for v in out.values()])
 print(len(out), 'walls measured; |depth| median %.2f m' % np.median(np.abs(ds)))
 for k, v in out.items():

@@ -8,19 +8,22 @@ corner onto a strong vertical edge in the photo. Then sequence neighbours are sm
 (GPS bias changes slowly along a drive).
 
 Writes aligned.json: {pano_id: {dx, dy, dyaw_deg, score0, score1, n_corners}}"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math, collections
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from PIL import Image, ImageFilter
 from geo import load_buildings, load_cams, rodrigues
 
-PANO_DIR = '/mnt/user-data/uploads/fl0wers-foto/pano/'
-OUT = '/home/claude/pilot/'
+PANO_DIR = paths.PANO + '/'
+OUT = paths.PILOT + '/'
 W, H = 2048, 1024
 
 B = load_buildings(OUT + 'pilot.osm')
-meta = {m['id']: m for m in json.load(open('/mnt/user-data/uploads/fl0wers-foto/pano_meta.json', encoding='utf-8-sig'))}
-cams = load_cams('/mnt/user-data/uploads/fl0wers-foto/pano_meta.json')
+meta = {m['id']: m for m in json.load(open(paths.META, encoding='utf-8-sig'))}
+cams = load_cams(paths.META)
 
 EDGES = []  # all building edges for occlusion tests
 for bi, b in enumerate(B):

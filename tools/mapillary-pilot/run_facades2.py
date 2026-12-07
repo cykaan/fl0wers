@@ -2,22 +2,25 @@
 """Pilot: for every OSM facade in the area, pick the best Mapillary panorama, rectify the
 wall, detect windows / doors / storefronts / balconies, and summarise per storey.
 Writes facade_evidence.json and contact sheets for checking."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math, collections
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from PIL import Image, ImageDraw
 from geo import load_buildings, load_cams, rectify, facades, project
 
 PPM = 40  # pixels per metre in rectified images
 LEVEL_H = 3.0
-PANO_DIR = '/mnt/user-data/uploads/fl0wers-foto/pano/'
-OUT = '/home/claude/pilot/'
+PANO_DIR = paths.PANO + '/'
+OUT = paths.PILOT + '/'
 
 B = load_buildings(OUT + 'pilot.osm')
-cams = load_cams('/mnt/user-data/uploads/fl0wers-foto/pano_meta.json')
+cams = load_cams(paths.META)
 # real wall planes measured from the photo point cloud (wallmeasure.py); offset along the outward normal
 WM = json.load(open(OUT + 'wallmeasure.json')) if len(sys.argv) < 3 else {}
-BALCONY_WEIGHTS = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/train/runs/cmp30/weights/best.pt'
+BALCONY_WEIGHTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(paths.TRAIN, 'runs/cmp30/weights/best.pt')
 
 def grad_x(img):
     a = np.asarray(img.convert('L'), np.float32)
@@ -93,13 +96,13 @@ def best_views(bld, f, k=2):
 
 # ---------------- detector ----------------
 from ultralytics import YOLOE
-model = YOLOE('/home/claude/models/yoloe-11l-seg.pt')
+model = YOLOE(os.path.join(paths.MODELS, 'yoloe-11l-seg.pt'))
 CLASSES = ['building window', 'balcony railing', 'entrance door', 'storefront', 'glass enclosed balcony']
 model.set_classes(CLASSES, model.get_text_pe(CLASSES))
 
 from ultralytics import YOLO
 balc_model = YOLO(BALCONY_WEIGHTS)
-GLAZE = YOLOE('/home/claude/models/yoloe-11l-seg.pt')
+GLAZE = YOLOE(os.path.join(paths.MODELS, 'yoloe-11l-seg.pt'))
 GL_CL = ['glass enclosed balcony', 'open balcony with railing']
 GLAZE.set_classes(GL_CL, GLAZE.get_text_pe(GL_CL))
 

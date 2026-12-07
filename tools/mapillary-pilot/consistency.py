@@ -2,8 +2,11 @@
 """How well do two different panoramas agree on where a wall's texture is?
 Rectify the same OSM wall from two cameras; if poses are right, the two front-on images
 line up (cross-correlation peak at 0 m shift). Measured for raw poses and aligned poses."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math, itertools
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from PIL import Image
 from geo import facades
@@ -11,7 +14,7 @@ from align import cams, B, PANO_DIR, yaw_matrix
 import run_facades_lite as rf
 
 PPM = 20
-al = json.load(open('/home/claude/pilot/aligned.json'))
+al = json.load(open(paths.p('aligned.json')))
 imgs = {}
 def img(cid):
     if cid not in imgs: imgs[cid] = Image.open(PANO_DIR + cid + '.jpg').convert('RGB').resize((4096, 2048))
@@ -51,6 +54,6 @@ def main():
         a = np.array([(x[2], abs(x[3])) for x in out[mode]])
         good = a[a[:, 0] > 0.15]
         print(mode, 'pairs', len(a), 'confident', len(good), 'median |shift| %.2f m' % np.median(good[:, 1]), 'within 0.5 m: %d/%d' % ((good[:, 1] <= 0.5).sum(), len(good)))
-    json.dump(out, open('/home/claude/pilot/consistency.json', 'w'))
+    json.dump(out, open(paths.p('consistency.json'), 'w'))
 if __name__ == "__main__":
     main()

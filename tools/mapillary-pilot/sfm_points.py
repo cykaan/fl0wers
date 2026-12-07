@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Triangulate facade points from neighbouring panoramas (SIFT matches + Mapillary poses).
 Output: points.npz with world xyz, the image pair, and per-pair epipolar residuals."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np, cv2
 from align import cams, meta, PANO_DIR
 W, H = 3072, 1536
@@ -50,5 +53,5 @@ for i in range(len(order)):
         for p in P[ok]:
             allP.append((p[0], p[1], p[2], i, j))
         print(c1['id'], c2['id'], 'base %.1f m, matches %d, kept %d' % (base, len(good), ok.sum()), flush=True)
-np.save('/home/claude/pilot/points.npy', np.array(allP))
-json.dump(pairs_info, open('/home/claude/pilot/pairs.json', 'w'), indent=1)
+np.save(paths.p('points.npy'), np.array(allP))
+json.dump(pairs_info, open(paths.p('pairs.json'), 'w'), indent=1)

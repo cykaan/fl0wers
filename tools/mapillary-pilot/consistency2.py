@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Cross-view agreement on walls with a photo-measured plane vs the OSM plane (raw poses)."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, itertools
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from geo import facades, rectify
 from align import B
 import run_facades_lite as rf
 from consistency import img, grad, shift
 PPM = 20
-wm = json.load(open(__import__('os').environ.get('FL0WERS_WALLS', '/home/claude/pilot/wallmeasure.json')))
+wm = json.load(open(__import__('os').environ.get('FL0WERS_WALLS', paths.p('wallmeasure.json'))))
 res = {'osm': [], 'measured': []}
 for b in B:
     for f in facades(b, 5.0):

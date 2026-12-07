@@ -4,12 +4,15 @@
 - complete the window grid (columns seen on >= 2 storeys are applied to every storey),
 - estimate storey count per building from the highest window row,
 - store wall endpoints in lat/lon so Fl0wers can match its own wall segments."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, math
-sys.path.insert(0, '/home/claude/scripts/pilot')
+sys.path.insert(0, paths.SCRIPTS)
 import numpy as np
 from geo import load_buildings, facades, LAT0, LON0, KX, KY
 
-OUT = '/home/claude/pilot/'
+OUT = paths.PILOT + '/'
 ev = json.load(open(OUT + (sys.argv[1] if len(sys.argv) > 1 else 'facade_evidence.json')))
 B = {b['id']: b for b in load_buildings(OUT + 'pilot.osm')}
 

@@ -1,16 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Run a balcony detector on the evaluation walls and draw its boxes for checking.
 usage: balcony_eval.py yoloe|<weights.pt> <out_dir> idx,idx,..."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import sys, json, os
 import numpy as np
 from PIL import Image, ImageDraw
 PPM = 40
 mode, out_dir, idxs = sys.argv[1], sys.argv[2], [int(i) for i in sys.argv[3].split(',')]
 os.makedirs(out_dir, exist_ok=True)
-walls = json.load(open('/home/claude/data/eval/walls.json'))
+walls = json.load(open(os.path.join(paths.EVAL, 'walls.json')))
 if mode == 'yoloe':
     from ultralytics import YOLOE
-    model = YOLOE('/home/claude/models/yoloe-11l-seg.pt')
+    model = YOLOE(os.path.join(paths.MODELS, 'yoloe-11l-seg.pt'))
     CL = ['balcony railing', 'glass enclosed balcony', 'building window']
     model.set_classes(CL, model.get_text_pe(CL)); BAL = {0: 'open', 1: 'glazed'}; CONF = 0.05; IMGSZ = 1024
 else:
@@ -27,7 +30,7 @@ def tiles(W, H):
     return t
 res = {}
 for i in idxs:
-    w = walls[i]; im = Image.open(f"/home/claude/data/eval/{w['key']}.jpg").convert('RGB'); arr = np.asarray(im)[:, :, ::-1]
+    w = walls[i]; im = Image.open(os.path.join(paths.EVAL, f"{w['key']}.jpg")).convert('RGB'); arr = np.asarray(im)[:, :, ::-1]
     H, W = arr.shape[:2]; boxes = []
     for tx0, ty0, tx1, ty1 in tiles(W, H):
         r = model.predict(np.ascontiguousarray(arr[ty0:ty1, tx0:tx1]), conf=CONF, imgsz=IMGSZ, verbose=False)[0]

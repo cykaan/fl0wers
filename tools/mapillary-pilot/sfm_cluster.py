@@ -12,6 +12,9 @@ ground of the nearest camera) and mly_cams.json (camera centre, measured height 
 ground, rotation) for every pilot panorama found in a cluster.
 Usage: python3 sfm_cluster.py <pano_meta.json> <cache dir> <out dir>   (token: secrets file)
 """
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths
 import json, math, os, sys, zlib, ssl, urllib.request
 import numpy as np
 
@@ -62,7 +65,7 @@ def fetch(url, ctx):
 
 def main(meta_path, cache, out):
     os.makedirs(cache, exist_ok=True); os.makedirs(out, exist_ok=True)
-    token = open(os.environ.get('MAPILLARY_TOKEN_FILE', '/home/claude/secrets/mapillary_token')).read().strip()
+    token = open(os.environ.get('MAPILLARY_TOKEN_FILE', paths.TOKEN_FILE)).read().strip()
     ctx = ssl.create_default_context(cafile=os.path.expanduser('~/.ccr/ca-bundle.crt'))
     meta = json.load(open(meta_path, encoding='utf-8-sig'))
     want = {m['id'] for m in meta}
