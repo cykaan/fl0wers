@@ -1134,13 +1134,90 @@ pub fn build(
         }
     }
 
-    for (p, t, size) in points {
-        if !in_clip(p) {
+    // Street objects mapped on the road line itself (a bus stop is often a node of the
+    // street, a lamp or sign may be off by a metre or two) are moved to the kerb: just
+    // outside the carriageway, on the side they were on (right of the travel direction
+    // when right on the centre line), and shelters turn their back to the road.
+    let mut carriage: Vec<(P2, P2, f64)> = Vec::new();
+    let mut cgrid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for w in &osm.ways {
+        let t = &w.tags;
+        if !t.contains_key("highway")
+            || is_foot(t)
+            || is(t, "highway", &["pedestrian"])
+            || t.contains_key("tunnel")
+            || is(t, "area", &["yes"])
+        {
             continue;
         }
+        let Some(line) = line_of(&w.refs) else {
+            continue;
+        };
+        let half = width_of(t) / 2.0;
+        for s in line.windows(2) {
+            let i = carriage.len();
+            carriage.push((s[0], s[1], half));
+            let (x0, x1) = (s[0][0].min(s[1][0]) - half, s[0][0].max(s[1][0]) + half);
+            let (y0, y1) = (s[0][1].min(s[1][1]) - half, s[0][1].max(s[1][1]) + half);
+            for gx in (x0 / 25.0).floor() as i64..=(x1 / 25.0).floor() as i64 {
+                for gy in (y0 / 25.0).floor() as i64..=(y1 / 25.0).floor() as i64 {
+                    cgrid.entry((gx, gy)).or_default().push(i);
+                }
+            }
+        }
+    }
+    // Returns the moved point and, when it was moved, the outward direction (unit vector
+    // pointing away from the road).
+    let to_kerb = |p: P2| -> (P2, Option<P2>) {
+        let mut q = p;
+        let mut away = None;
+        for _ in 0..3 {
+            let key = ((q[0] / 25.0).floor() as i64, (q[1] / 25.0).floor() as i64);
+            let mut worst: Option<(f64, P2, P2, f64)> = None; // (overlap, foot, dir, half)
+            for &i in cgrid.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                let (a, b, half) = carriage[i];
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = dx * dx + dy * dy;
+                if l2 < 1e-6 {
+                    continue;
+                }
+                let t = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+                let foot = [a[0] + t * dx, a[1] + t * dy];
+                let d = (q[0] - foot[0]).hypot(q[1] - foot[1]);
+                let over = half + 0.5 - d;
+                if over > 0.0 && worst.is_none_or(|w| over > w.0) {
+                    let l = l2.sqrt();
+                    worst = Some((over, foot, [dx / l, dy / l], half));
+                }
+            }
+            let Some((_, foot, dir, half)) = worst else {
+                break;
+            };
+            let (vx, vy) = (q[0] - foot[0], q[1] - foot[1]);
+            let d = vx.hypot(vy);
+            // on the centre line: the right-hand side of the way's direction
+            let n = if d > 0.3 {
+                [vx / d, vy / d]
+            } else {
+                [dir[1], -dir[0]]
+            };
+            q = [foot[0] + n[0] * (half + 1.2), foot[1] + n[1] * (half + 1.2)];
+            away = Some(n);
+        }
+        (q, away)
+    };
+    for (p0, t, size) in points {
+        if !in_clip(p0) {
+            continue;
+        }
+        let movable =
+            size.is_none() && !is(t, "barrier", &["bollard"]) && !t.contains_key("bridge");
+        let (p, away) = if movable { to_kerb(p0) } else { (p0, None) };
         let g = gz(p[0], p[1]);
         let yaw = num(t, "direction")
             .map(|d| (90.0 - d).to_radians())
+            // facing the road: the object's back (+y side) away from the carriageway
+            .or(away.map(|n| (-n[0]).atan2(n[1])))
             .unwrap_or(0.0);
         macro_rules! put {
             ($bin:expr, $mat:expr, $col:expr) => {
@@ -1628,6 +1705,48 @@ mod tests {
             .bounds()
             .unwrap();
         assert!(b.1[2] > 4.5, "{b:?}");
+    }
+
+    #[test]
+    fn bus_stop_on_the_road_line_goes_to_the_kerb() {
+        // a primary road (11 m wide) running east, with the bus stop mapped on its centre line
+        let xml = r#"<osm>
+<node id="1" lat="39.9200" lon="32.8500"/><node id="3" lat="39.9200" lon="32.8505"><tag k="highway" v="bus_stop"/><tag k="shelter" v="yes"/></node>
+<node id="2" lat="39.9200" lon="32.8510"/>
+<node id="4" lat="39.92003" lon="32.8502"><tag k="amenity" v="bench"/></node>
+<way id="100"><nd ref="1"/><nd ref="3"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+</osm>"#;
+        let (scene, st) = crate::build_from_osm(xml, &Default::default()).unwrap();
+        let k = 111_195.0;
+        let road_y = (39.9200 - st.centre[0]) * k;
+        for name in ["bus_shelters", "benches"] {
+            let b = scene
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .mesh
+                .bounds()
+                .unwrap();
+            let near = (b.0[1] as f64 - road_y)
+                .abs()
+                .min((b.1[1] as f64 - road_y).abs());
+            let crosses = (b.0[1] as f64) < road_y && (b.1[1] as f64) > road_y;
+            assert!(
+                !crosses && near > 5.5,
+                "{name} at {b:?}, road at y {road_y}"
+            );
+        }
+        // driving east, the right-hand kerb is the south side
+        let b = scene
+            .parts
+            .iter()
+            .find(|p| p.name == "bus_shelters")
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
+        assert!((b.1[1] as f64) < road_y, "{b:?}");
     }
 
     #[test]
