@@ -16,6 +16,7 @@ pub mod features;
 pub mod footprints;
 pub mod gameplay;
 pub mod glb;
+pub mod heightgrid;
 pub mod interior;
 pub mod mesh;
 pub mod openings;

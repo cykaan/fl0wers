@@ -7,6 +7,9 @@ mod chmfetch;
 #[path = "../../fl0wers-mcp/src/dem.rs"]
 #[allow(dead_code)]
 mod dem;
+#[path = "../../fl0wers-mcp/src/gemfetch.rs"]
+#[allow(dead_code)]
+mod gemfetch;
 #[path = "../../fl0wers-mcp/src/msfetch.rs"]
 #[allow(dead_code)]
 mod msfetch;
@@ -88,6 +91,9 @@ OPTIONS:
                              add the buildings the map lacks from satellite footprints:
                              auto = Microsoft Global ML Building Footprints (ODbL, cached),
                              or a GeoJSON-lines file (.gz allowed); the map's buildings win
+      --height-grid auto|off building heights where the map has none from Google's GEM-15
+                             (15 m surface minus terrain, CC BY 4.0, commercial use allowed;
+                             only the tiles over the area are read, cached)
       --canopy               add the trees the map lacks and give every tree its real height,
                              from Meta/WRI's 1 m canopy height map (a few MB per km², cached)
       --settled auto|<file.tif>
@@ -534,6 +540,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut terrain_auto = false;
     let mut canopy = false;
     let mut footprints: Option<&String> = None;
+    let mut height_grid = false;
     let mut settled: Option<&String> = None;
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
@@ -790,6 +797,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
             "--footprints" => footprints = Some(need(&mut it, a)?),
+            "--height-grid" => {
+                height_grid = match need(&mut it, a)?.as_str() {
+                    "auto" | "gem15" | "on" => true,
+                    "off" => false,
+                    v => return Err(format!("--height-grid must be auto or off, got '{v}'")),
+                }
+            }
             "--noncommercial" => allow_nc = true,
             "--quiet" => quiet = true,
             "--props" => {
@@ -1016,6 +1030,22 @@ fn run(args: Vec<String>) -> Result<(), String> {
             Err(e) => eprintln!("note: {e}; buildings from the map only"),
         }
     }
+    if height_grid {
+        let bbox = match opts.clip {
+            Some((c, r)) => {
+                let (dla, dlo) = (
+                    r * 1.05 / 111_195.0,
+                    r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
+                );
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            None => dem::osm_bbox(&xml).ok_or("height grid: the map has no nodes")?,
+        };
+        match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
+            Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
+            Err(e) => eprintln!("note: {e}; heights from the map and guesses only"),
+        }
+    }
     if canopy {
         // the requested area (not every node: long ways reach far)
         let bbox = match opts.clip {
@@ -1148,10 +1178,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
         }
         println!(
-            "heights: {} from height tag, {} from building:levels, {} from another dataset ({} dropped as too tall for the style), {} default{}",
+            "heights: {} from height tag, {} from building:levels, {} from another dataset, {} from the height grid ({} dropped as too tall for the style), {} default{}",
             st.heights_from_tag,
             st.heights_from_levels,
             st.heights_from_dataset,
+            st.heights_from_grid,
             st.heights_dataset_rejected,
             st.heights_default,
             if st.skipped_buildings > 0 {

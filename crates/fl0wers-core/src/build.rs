@@ -288,6 +288,9 @@ pub struct BuildOptions {
     /// Building outlines from outside the map (satellite footprints), added where the map
     /// has no building.
     pub footprints: Option<std::sync::Arc<ExtraFootprints>>,
+    /// Surface-minus-terrain heights (e.g. GEM-15) for buildings with no height on the map
+    /// and none in `heights`.
+    pub height_grid: Option<std::sync::Arc<crate::heightgrid::HeightGrid>>,
 }
 
 /// Footprints to add where the map has no building, with their source.
@@ -332,6 +335,7 @@ impl Default for BuildOptions {
             settled: None,
             props: None,
             footprints: None,
+            height_grid: None,
         }
     }
 }
@@ -404,6 +408,8 @@ pub struct Stats {
     pub heights_from_photo: usize,
     /// Heights taken from another dataset (`--heights`).
     pub heights_from_dataset: usize,
+    /// Heights read from the height grid (`BuildOptions::height_grid`).
+    pub heights_from_grid: usize,
     /// Dataset heights dropped because they contradict a low-rise style.
     pub heights_dataset_rejected: usize,
     pub roads: usize,
@@ -1495,6 +1501,15 @@ fn build_map(
         } else {
             None
         };
+        // then the height grid (GEM-15 and the like)
+        let mut grid_height = false;
+        if ds_height.is_none() && levels.is_none() && parse_num(t, "height").is_none() {
+            if let Some(g) = opts.height_grid.as_ref() {
+                let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
+                ds_height = g.height_for(&ring);
+                grid_height = ds_height.is_some();
+            }
+        }
         let area = mesh::signed_area(&c.outer).abs();
 
         // Style: decided before the roof and colours, which it may set.
@@ -1656,6 +1671,8 @@ fn build_map(
         let wall_top = if let Some(h) = tag_h.or(ds_height) {
             if tag_h.is_some() {
                 st.heights_from_tag += 1;
+            } else if grid_height {
+                st.heights_from_grid += 1;
             } else {
                 st.heights_from_dataset += 1;
             }
@@ -2507,6 +2524,15 @@ fn build_map(
         .filter(|_| st.trees_from_canopy + st.tree_heights_from_canopy > 0)
     {
         scene.attribution.push_str(&format!("; {}", c.source));
+    }
+    if let Some(g) = opts
+        .height_grid
+        .as_ref()
+        .filter(|_| st.heights_from_grid > 0)
+    {
+        scene
+            .attribution
+            .push_str(&format!("; building heights: {}", g.source));
     }
     if let Some(h) = opts
         .heights
