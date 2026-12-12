@@ -10,6 +10,9 @@ mod dem;
 #[path = "../../fl0wers-mcp/src/osmfetch.rs"]
 #[allow(dead_code)]
 mod osmfetch;
+#[path = "../../fl0wers-mcp/src/wdfetch.rs"]
+#[allow(dead_code)]
+mod wdfetch;
 #[path = "../../fl0wers-mcp/src/wsffetch.rs"]
 #[allow(dead_code)]
 mod wsffetch;
@@ -103,6 +106,13 @@ OPTIONS:
                              before the built-in one
       --forma-tr <path>      Forma-TR's `sculta` program (or its folder) to make props in the
                              sizes the map gives (else FL0WERS_FORMA_TR, else sculta on PATH)
+      --heykel-ayari <file.json>  (--statues) statue settings: pose (ayakta, selam, oturan,
+                             atli, grup, bust, yok), height, pedestal, steps and material per
+                             statue, by OSM id, Wikidata id or name; wins over the map
+      --heykel-wikidata      (--statues-wikidata) also read each statue's kind, height and
+                             material from Wikidata (CC0; cached)
+      --heykel-listesi <file.json>  (--statues-list) write the statues found and how each is
+                             drawn, as a settings file to correct and pass back
       --json                  print the report as JSON
   -h, --help                  show this help
   -V, --version               show version
@@ -264,6 +274,10 @@ const OUTPUT_FLAGS: &[(&str, bool)] = &[
     // machine-specific paths: never stored in a level
     ("--forma-tr", true),
     ("--props-dir", true),
+    ("--heykel-ayari", true),
+    ("--statues", true),
+    ("--heykel-listesi", true),
+    ("--statues-list", true),
 ];
 
 /// The build's recipe: the version and every option that shapes the level (not where the
@@ -541,6 +555,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut quiet = false;
     let mut props_on = true;
     let mut props_dir: Option<&String> = None;
+    let mut statue_file: Option<&String> = None;
+    let mut statue_wikidata = false;
+    let mut statue_list: Option<&String> = None;
     let mut forma_tr: Option<&String> = None;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
@@ -800,6 +817,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
             }
             "--props-dir" => props_dir = Some(need(&mut it, a)?),
+            "--heykel-ayari" | "--statues" => statue_file = Some(need(&mut it, a)?),
+            "--heykel-wikidata" | "--statues-wikidata" => statue_wikidata = true,
+            "--heykel-listesi" | "--statues-list" => statue_list = Some(need(&mut it, a)?),
             "--forma-tr" => forma_tr = Some(need(&mut it, a)?),
             "--pcg" => {
                 pcg_out = Some(need(&mut it, a)?);
@@ -984,7 +1004,39 @@ fn run(args: Vec<String>) -> Result<(), String> {
             Err(e) => eprintln!("note: {e}; trees from the map only"),
         }
     }
+    // statues: the settings file, and what Wikidata says about each
+    if let Some(props) = opts.props.as_mut().and_then(std::sync::Arc::get_mut) {
+        if let Some(f) = statue_file {
+            let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+            props.statues = fl0wers_core::statue::Settings::parse(&text)?;
+        }
+        if statue_wikidata {
+            let osm = fl0wers_core::osm::parse(&xml).map_err(|e| e.to_string())?;
+            let mut ids: Vec<String> = osm
+                .nodes
+                .values()
+                .map(|n| &n.tags)
+                .chain(osm.ways.iter().map(|w| &w.tags))
+                .filter(|t| {
+                    t.contains_key("historic")
+                        || t.contains_key("memorial")
+                        || t.get("tourism").is_some_and(|v| v == "artwork")
+                })
+                .filter_map(|t| t.get("wikidata").cloned())
+                .collect();
+            ids.sort();
+            ids.dedup();
+            match wdfetch::facts_for(&ids, &std::env::temp_dir().join("fl0wers-wikidata")) {
+                Ok(f) => props.statues.wikidata = f,
+                Err(e) => eprintln!("note: Wikidata: {e}; statues from the map only"),
+            }
+        }
+    }
     let (mut scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
+    if let (Some(f), Some(r)) = (statue_list, st.props.as_ref()) {
+        std::fs::write(f, fl0wers_core::statue::Settings::template(&r.statues))
+            .map_err(|e| format!("{f}: {e}"))?;
+    }
     if let serde_json::Value::Object(m) = &mut scene.extras {
         m.insert("recipe".into(), recipe_of(&args[1..]));
     }

@@ -35,6 +35,31 @@ use std::time::{Duration, Instant};
 const BUILTIN_TOML: &str = include_str!("../../../props/props.toml");
 const BUILTIN_FILES: &[(&str, &str, &[u8])] = &[
     (
+        "hayvan.sculta",
+        include_str!("../../../props/hayvan.sculta"),
+        include_bytes!("../../../props/hayvan.glb"),
+    ),
+    (
+        "heykel_selam.sculta",
+        include_str!("../../../props/heykel_selam.sculta"),
+        include_bytes!("../../../props/heykel_selam.glb"),
+    ),
+    (
+        "heykel_oturan.sculta",
+        include_str!("../../../props/heykel_oturan.sculta"),
+        include_bytes!("../../../props/heykel_oturan.glb"),
+    ),
+    (
+        "atli_heykel.sculta",
+        include_str!("../../../props/atli_heykel.sculta"),
+        include_bytes!("../../../props/atli_heykel.glb"),
+    ),
+    (
+        "heykel_grubu.sculta",
+        include_str!("../../../props/heykel_grubu.sculta"),
+        include_bytes!("../../../props/heykel_grubu.glb"),
+    ),
+    (
         "atm.sculta",
         include_str!("../../../props/atm.sculta"),
         include_bytes!("../../../props/atm.glb"),
@@ -806,6 +831,8 @@ pub struct Props {
     pub cache: PathBuf,
     /// Time limit for one `sculta` run.
     pub timeout: Duration,
+    /// How statues are drawn: the statue settings file and Wikidata facts.
+    pub statues: crate::statue::Settings,
 }
 
 impl Props {
@@ -818,6 +845,7 @@ impl Props {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("fl0wers-props")),
             timeout: Duration::from_secs(10),
+            statues: Default::default(),
         }
     }
 }
@@ -932,6 +960,8 @@ pub struct Report {
     pub ready_instead: usize,
     /// Copies moved a little to keep clear of another prop or a building.
     pub moved: usize,
+    /// Statues placed: (OSM object, name, how it is drawn).
+    pub statues: Vec<(String, String, crate::statue::Statue)>,
     /// Skipped objects by reason (e.g. `forma-tr not found`).
     pub skipped: BTreeMap<String, usize>,
     /// Problems worth a line (first few).
@@ -1163,9 +1193,29 @@ impl<'a> Placer<'a> {
     /// Place a prop for this object if a rule fits and a model is available. True: the
     /// object is taken (the street-object pass does not draw it).
     pub fn place(&mut self, s: Spot) -> bool {
+        // a statue: its pose, size and material as extra tags for the library
+        let statue = self.props.statues.describe(s.tags, &s.osm);
+        let with_statue: Tags;
+        let s = match &statue {
+            Some(st) if st.pose == crate::statue::Pose::Nothing => return true,
+            Some(st) => {
+                let mut t = s.tags.clone();
+                t.extend(st.tags());
+                with_statue = t;
+                Spot {
+                    tags: &with_statue,
+                    ..s
+                }
+            }
+            None => s,
+        };
         let Some(rule) = self.props.library.rule_for(s.tags) else {
             return false;
         };
+        if let Some(st) = statue {
+            let name = s.tags.get("name").cloned().unwrap_or_default();
+            self.report.statues.push((s.osm.clone(), name, st));
+        }
         let values = rule.values(s.tags, s.size);
         let key = (rule.name.clone(), cache_key(&rule.source.text, &values));
         let entry = match self.known.get(&key) {
@@ -1334,7 +1384,14 @@ mod tests {
     #[test]
     fn builtin_library_maps_tags_to_props() {
         let lib = Library::builtin();
-        let name = |kv: &[(&str, &str)]| lib.rule_for(&tags(kv)).map(|r| r.name.clone());
+        // as the placer does: statues get their pose tags first
+        let name = |kv: &[(&str, &str)]| {
+            let mut t = tags(kv);
+            if let Some(st) = crate::statue::Settings::default().describe(&t, "node/1") {
+                t.extend(st.tags());
+            }
+            lib.rule_for(&t).map(|r| r.name.clone())
+        };
         assert_eq!(name(&[("amenity", "fountain")]).as_deref(), Some("cesme"));
         assert_eq!(name(&[("amenity", "atm")]).as_deref(), Some("atm"));
         assert_eq!(
@@ -1391,6 +1448,19 @@ mod tests {
         assert_eq!(
             name(&[("historic", "memorial"), ("memorial", "statue")]).as_deref(),
             Some("heykel")
+        );
+        assert_eq!(
+            name(&[
+                ("historic", "memorial"),
+                ("memorial", "statue"),
+                ("name", "Atlı Atatürk Anıtı")
+            ])
+            .as_deref(),
+            Some("atli_heykel")
+        );
+        assert_eq!(
+            name(&[("tourism", "artwork"), ("name", "Boğa Heykeli")]).as_deref(),
+            Some("hayvan")
         );
         assert_eq!(
             name(&[("tourism", "artwork"), ("artwork_type", "statue")]).as_deref(),
@@ -1556,6 +1626,7 @@ mod tests {
             sculta: None,
             cache: std::env::temp_dir().join("fl0wers-props-test-none"),
             timeout: Duration::from_secs(1),
+            statues: Default::default(),
         };
         // ground slopes up to the east: 0.1 m per metre
         let ground = |x: f64, _y: f64| 100.0 + 0.1 * x;
@@ -1620,6 +1691,7 @@ mod tests {
             sculta: None,
             cache: std::env::temp_dir().join("fl0wers-props-test-none"),
             timeout: Duration::from_secs(1),
+            statues: Default::default(),
         };
         let ground = |_: f64, _: f64| 0.0;
         let mut pl = Placer::new(&props, &ground);
@@ -1668,6 +1740,7 @@ mod tests {
             sculta: None,
             cache: std::env::temp_dir().join("fl0wers-props-test-none"),
             timeout: Duration::from_secs(1),
+            statues: Default::default(),
         }
     }
 
@@ -1856,6 +1929,7 @@ mod tests {
             sculta: Some(sculta),
             cache: cache.clone(),
             timeout: Duration::from_secs(20),
+            statues: Default::default(),
         };
         let rule = props
             .library

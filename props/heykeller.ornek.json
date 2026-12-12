@@ -1,0 +1,9 @@
+{
+  "heykeller": [
+    {"ad": "Ankara Zafer Anıtı", "poz": "atli", "boy": 9.5, "kaide": 4.5, "malzeme": "bronz", "kaide_ton": "orta", "basamak": true},
+    {"wikidata": "Q1143790", "poz": "grup", "figur": 5, "boy": 11, "kaide": 4, "malzeme": "bronz", "kaide_ton": "mermer"},
+    {"ad": "Kadıköy Boğa Heykeli", "poz": "hayvan", "boy": 2.2, "kaide": 0.4, "malzeme": "patina"},
+    {"osm": "node/11189697552", "poz": "grup", "figur": 2},
+    {"ad": "Heykel Girişi", "poz": "yok"}
+  ]
+}

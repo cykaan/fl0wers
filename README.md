@@ -262,6 +262,23 @@ hangi betiğe gittiğini söyler.
   mesh'i paylaşan düğümler olarak alır. Manifestteki `props` listesi konum ve dönüşleri motor
   birimleriyle verir.
 
+**Heykeller aslına benzer.** Fl0wers her heykelin pozunu (ayakta, kolu kalkık, oturan, atlı,
+grup, büst, hayvan, figür olmayan yontu), boyunu, kaidesini, figür sayısını ve malzemesini
+(bronz, patinalı bronz, taş, mermer, beton, altın, çelik) haritadaki etiketlerden ve addan
+bulur ("Atlı Atatürk Heykeli" atlı, "Atatürk ve İnönü Heykeli" ikili grup, "Boğa Heykeli" hayvan).
+`--heykel-wikidata` Wikidata'dan (CC0) heykelin türünü, boyunu ve malzemesini de okur.
+`--heykel-ayari <dosya.json>` her heykel için düzeltme verir (OSM kimliği, Wikidata kimliği ya da
+ada göre; örnek: `props/heykeller.ornek.json`), haritadan önce gelir; `"poz": "yok"` o nesneye
+heykel koymaz. `--heykel-listesi <dosya.json>` bulunan heykelleri ve her birinin neden öyle
+çizildiğini aynı biçimde yazar: düzeltip `--heykel-ayari` ile geri vermek yeter. Modeller
+heykelin genel biçimini verir (poz, oran, kaide, malzeme); yüz ve kıyafet gibi ayrıntılar,
+heykeltıraşın eserini kopyalamamak için çizilmez.
+
+**Statues look like the real ones** in pose, size, pedestal, number of figures and material, from
+the map's tags and name, Wikidata (`--heykel-wikidata` / `--statues-wikidata`) and a settings file
+(`--heykel-ayari` / `--statues`, see `props/heykeller.ornek.json`); `--heykel-listesi` /
+`--statues-list` writes what was found, ready to correct. Faces and clothing are not modelled.
+
 **Kendi prop'unu eklemek:** bir klasöre betiğini (`bank.sculta`, değişkenleri `uzunluk` gibi
 skaler isimlerle kullanır, değer atamaz) ve bir `props.toml` koy:
 

@@ -15,37 +15,74 @@
 #
 # Fl0wers library of props: OSM tags -> Forma-TR (sculta) script. The first matching rule wins.
 
-[[prop]]
-name = "heykel"
-match = { tourism = "artwork", artwork_type = "statue" }
-script = "heykel.sculta"
-params = { boy = "height" }
-default = { boy = 4.0 }
-range = { boy = [2.0, 15.0] }
+# ---- Heykeller / statues -------------------------------------------------------------
+# Fl0wers önce heykelin pozunu, boyunu, kaidesini ve malzemesini bulur (harita etiketleri, ad,
+# Wikidata ve --heykel-ayari dosyası; bkz. crates/fl0wers-core/src/statue.rs) ve bunları
+# fl0wers:heykel:* etiketleri olarak verir; aşağıdaki kurallar poza göre betiği seçer.
 
 [[prop]]
 name = "heykel"
-match = { historic = "memorial", memorial = "statue" }
+match = { "fl0wers:heykel" = "ayakta" }
 script = "heykel.sculta"
-params = { boy = "height" }
-default = { boy = 4.0 }
-range = { boy = [2.0, 15.0] }
+params = { boy = "fl0wers:heykel:boy", kaide = "fl0wers:heykel:kaide", basamak = "fl0wers:heykel:basamak", kaide_en = "fl0wers:heykel:kaide_en", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton" }
+default = { boy = 6.0, kaide = 0.4, basamak = 0.0, kaide_en = 0.45, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.3 }
+range = { boy = [1.2, 60.0], kaide = [0.05, 0.75], basamak = [0.0, 1.0], kaide_en = [0.2, 2.0], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0] }
+
+[[prop]]
+name = "heykel_selam"
+match = { "fl0wers:heykel" = "selam" }
+script = "heykel_selam.sculta"
+params = { boy = "fl0wers:heykel:boy", kaide = "fl0wers:heykel:kaide", basamak = "fl0wers:heykel:basamak", kaide_en = "fl0wers:heykel:kaide_en", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton" }
+default = { boy = 7.0, kaide = 0.4, basamak = 0.0, kaide_en = 0.45, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.3 }
+range = { boy = [1.2, 60.0], kaide = [0.05, 0.75], basamak = [0.0, 1.0], kaide_en = [0.2, 2.0], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0] }
+
+[[prop]]
+name = "heykel_oturan"
+match = { "fl0wers:heykel" = "oturan" }
+script = "heykel_oturan.sculta"
+params = { boy = "fl0wers:heykel:boy", kaide = "fl0wers:heykel:kaide", basamak = "fl0wers:heykel:basamak", kaide_en = "fl0wers:heykel:kaide_en", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton" }
+default = { boy = 5.0, kaide = 0.35, basamak = 0.0, kaide_en = 0.45, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.3 }
+range = { boy = [1.2, 60.0], kaide = [0.05, 0.75], basamak = [0.0, 1.0], kaide_en = [0.2, 2.0], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0] }
+
+[[prop]]
+name = "atli_heykel"
+match = { "fl0wers:heykel" = "atli" }
+script = "atli_heykel.sculta"
+params = { boy = "fl0wers:heykel:boy", kaide = "fl0wers:heykel:kaide", basamak = "fl0wers:heykel:basamak", kaide_en = "fl0wers:heykel:kaide_en", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton" }
+default = { boy = 8.0, kaide = 0.38, basamak = 1.0, kaide_en = 0.45, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.3 }
+range = { boy = [1.2, 60.0], kaide = [0.05, 0.75], basamak = [0.0, 1.0], kaide_en = [0.2, 2.0], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0] }
+
+[[prop]]
+name = "heykel_grubu"
+match = { "fl0wers:heykel" = "grup" }
+script = "heykel_grubu.sculta"
+params = { boy = "fl0wers:heykel:boy", kaide = "fl0wers:heykel:kaide", basamak = "fl0wers:heykel:basamak", kaide_en = "fl0wers:heykel:kaide_en", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton", figur = "fl0wers:heykel:figur" }
+default = { boy = 9.0, kaide = 0.35, basamak = 1.0, kaide_en = 0.45, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.3, figur = 3.0 }
+range = { boy = [1.2, 60.0], kaide = [0.05, 0.75], basamak = [0.0, 1.0], kaide_en = [0.2, 2.0], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0], figur = [2.0, 5.0] }
+
+[[prop]]
+name = "hayvan"
+match = { "fl0wers:heykel" = "hayvan" }
+script = "hayvan.sculta"
+params = { boy = "fl0wers:heykel:boy", kaide = "fl0wers:heykel:kaide", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton" }
+default = { boy = 2.4, kaide = 0.2, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.3 }
+range = { boy = [0.8, 12.0], kaide = [0.05, 0.6], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0] }
+
+[[prop]]
+name = "yontu"
+match = { "fl0wers:heykel" = "yontu" }
+script = "yontu.sculta"
+params = { boy = "fl0wers:heykel:boy" }
+default = { boy = 3.5 }
+range = { boy = [1.0, 30.0] }
 
 [[prop]]
 name = "bust"
-match = { historic = "memorial", memorial = "bust" }
+match = { "fl0wers:heykel" = "bust" }
 script = "bust.sculta"
-params = { boy = "height" }
-default = { boy = 2.6 }
-range = { boy = [1.5, 6.0] }
-
-[[prop]]
-name = "bust"
-match = { tourism = "artwork", artwork_type = "bust" }
-script = "bust.sculta"
-params = { boy = "height" }
-default = { boy = 2.6 }
-range = { boy = [1.5, 6.0] }
+params = { boy = "fl0wers:heykel:boy", cr = "fl0wers:heykel:cr", cg = "fl0wers:heykel:cg", cb = "fl0wers:heykel:cb", metal = "fl0wers:heykel:metal", ton = "fl0wers:heykel:ton" }
+default = { boy = 2.6, cr = 0.36, cg = 0.27, cb = 0.17, metal = 0.85, ton = 0.6 }
+range = { boy = [1.5, 6.0], cr = [0.0, 1.0], cg = [0.0, 1.0], cb = [0.0, 1.0], metal = [0.0, 1.0], ton = [0.0, 1.0] }
 
 [[prop]]
 name = "yontu"
