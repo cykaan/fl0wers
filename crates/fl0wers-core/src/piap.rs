@@ -504,6 +504,68 @@ pub fn export(
         }
         r
     };
+    // ---- wall colours: with the city's palette (settings `renkler.duvar`) each building
+    // takes one of its colours, the same in the far mesh and in the game's facade kit
+    let palette: Vec<[f64; 3]> = settings["renkler"]["duvar"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    let c = c.as_array()?;
+                    Some([
+                        c.first()?.as_f64()?,
+                        c.get(1)?.as_f64()?,
+                        c.get(2)?.as_f64()?,
+                    ])
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut paint: Vec<Option<usize>> = vec![None; buildings.len()];
+    // footprints by 25 m cell, to find whose wall a triangle is
+    let mut walls_of: Vec<(Vec<P>, usize)> = Vec::new();
+    let mut wgrid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    if !palette.is_empty() {
+        for (bi, b) in buildings.iter().enumerate() {
+            let ring = ring_of(b);
+            if ring.len() < 3 {
+                continue;
+            }
+            let n = ring.len() as f64;
+            let c = [
+                ring.iter().map(|p| p[0]).sum::<f64>() / n,
+                ring.iter().map(|p| p[1]).sum::<f64>() / n,
+            ];
+            let key = crate::seed::key_xy(c[0] + mid[0], c[1] + mid[1]);
+            let k = ((crate::seed::unit(key, "piap-renk") * palette.len() as f64) as usize)
+                .min(palette.len() - 1);
+            paint[bi] = Some(k);
+            let (x0, y0, x1, y1) = ring
+                .iter()
+                .fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |a, p| {
+                    (a.0.min(p[0]), a.1.min(p[1]), a.2.max(p[0]), a.3.max(p[1]))
+                });
+            let i = walls_of.len();
+            for gx in (x0 / 25.0).floor() as i64..=(x1 / 25.0).floor() as i64 {
+                for gy in (y0 / 25.0).floor() as i64..=(y1 / 25.0).floor() as i64 {
+                    wgrid.entry((gx, gy)).or_default().push(i);
+                }
+            }
+            walls_of.push((ring, k));
+        }
+    }
+    let paint_at = |p: P| -> Option<usize> {
+        let key = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        wgrid
+            .get(&key)?
+            .iter()
+            .map(|&i| &walls_of[i])
+            .find_map(|(r, k)| {
+                (inside(p, r)
+                    || (0..r.len()).any(|j| seg_dist(p, r[j], r[(j + 1) % r.len()]) < 0.5))
+                .then_some(*k)
+            })
+    };
     for (bi, b) in buildings.iter().enumerate() {
         if !dmg.on || b["part"].as_bool() == Some(true) && b["min_z"].as_f64().unwrap_or(0.0) > 0.5
         {
@@ -619,6 +681,8 @@ pub fn export(
     // tile -> section -> (verts cm, normals, indices)
     // verts (cm), normals, indices, and the index of each vertex already written (shared
     // corners are written once: about half the file)
+    // a triangle: (position, normal) at each corner
+    type Tri = [([f32; 3], [f32; 3]); 3];
     type Sec = (
         Vec<[f32; 3]>,
         Vec<[i8; 3]>,
@@ -631,6 +695,8 @@ pub fn export(
                         m: &crate::mesh::Mesh,
                         sections: &mut Vec<(String, [f64; 3])>| {
         let name = section_for(material, colour);
+        let painted_walls =
+            name.starts_with("duvar_walls") && name != "duvar_walls_ruin" && !palette.is_empty();
         let flat = matches!(
             name.as_str(),
             "yol"
@@ -654,7 +720,7 @@ pub fn export(
         });
         // big triangles (flat ground, squares) are split until they fit a tile cell and can
         // be cut at the area's edge
-        let mut stack: Vec<[([f32; 3], [f32; 3]); 3]> = Vec::new();
+        let mut stack: Vec<(usize, Tri)> = Vec::new();
         for t in m.indices.chunks_exact(3) {
             let v = [t[0] as usize, t[1] as usize, t[2] as usize];
             if !flat && !ruined.is_empty() {
@@ -666,13 +732,40 @@ pub fn export(
                     continue;
                 }
             }
-            stack.push(v.map(|i| {
-                (
-                    m.positions[i],
-                    m.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]),
-                )
-            }));
-            while let Some(tri) = stack.pop() {
+            if painted_walls {
+                let c = local([
+                    v.iter().map(|i| m.positions[*i][0] as f64).sum::<f64>() / 3.0,
+                    v.iter().map(|i| m.positions[*i][1] as f64).sum::<f64>() / 3.0,
+                ]);
+                if let Some(k) = paint_at(c) {
+                    let pname = format!("duvar{k}");
+                    let si = *sec_index.entry(pname.clone()).or_insert_with(|| {
+                        sections.push((pname, palette[k]));
+                        sections.len() - 1
+                    });
+                    stack.push((
+                        si,
+                        v.map(|i| {
+                            (
+                                m.positions[i],
+                                m.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]),
+                            )
+                        }),
+                    ));
+                }
+            }
+            if stack.is_empty() {
+                stack.push((
+                    si,
+                    v.map(|i| {
+                        (
+                            m.positions[i],
+                            m.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]),
+                        )
+                    }),
+                ));
+            }
+            while let Some((si, tri)) = stack.pop() {
                 let len = |a: usize, b: usize| {
                     let (p, q) = (tri[a].0, tri[b].0);
                     ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt()
@@ -699,8 +792,8 @@ pub fn export(
                         ]
                     };
                     let mp = (mid(tri[a].0, tri[b].0), tri[a].1);
-                    stack.push([tri[a], mp, tri[c]]);
-                    stack.push([mp, tri[b], tri[c]]);
+                    stack.push((si, [tri[a], mp, tri[c]]));
+                    stack.push((si, [mp, tri[b], tri[c]]));
                     continue;
                 }
                 let c = local([
@@ -930,6 +1023,9 @@ pub fn export(
             });
         let wc = b["wall_colour"].as_array();
         let col = |k: usize| -> u8 {
+            if let Some(p) = paint[bi] {
+                return (palette[p][k] * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
             let v = wc
                 .and_then(|a| a.get(k))
                 .and_then(|v| v.as_f64())

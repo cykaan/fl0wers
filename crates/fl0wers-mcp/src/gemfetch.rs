@@ -463,7 +463,14 @@ mod replay {
                 }
             }
         };
-        let bbox = [38.3485, 38.3033, 38.3575, 38.3147];
+        // FL0WERS_GEM_BBOX=s,w,n,e picks the area (default: a square in Malatya)
+        let bbox: [f64; 4] = std::env::var("FL0WERS_GEM_BBOX")
+            .ok()
+            .and_then(|v| {
+                let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                (p.len() == 4).then(|| [p[0], p[1], p[2], p[3]])
+            })
+            .unwrap_or([38.3485, 38.3033, 38.3575, 38.3147]);
         let r = super::grid_with(bbox, &get);
         std::fs::write(dir.join("need.txt"), need.borrow().join("\n")).unwrap();
         let g = r.unwrap();
