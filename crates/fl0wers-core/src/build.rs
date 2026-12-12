@@ -2744,8 +2744,10 @@ mod tests {
             data: vec![1990, 1990, 2010, 1990, 1990, 2010],
             source: String::new(),
         };
-        let mut o = BuildOptions::default();
-        o.settled = Some(std::sync::Arc::new(g));
+        let mut o = BuildOptions {
+            settled: Some(std::sync::Arc::new(g)),
+            ..Default::default()
+        };
         assert_eq!(build(&osm, &o).1.buildings, 2);
         o.built_by = Some(2004);
         let (_, st) = build(&osm, &o);
