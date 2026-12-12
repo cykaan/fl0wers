@@ -415,9 +415,18 @@ fn props_line(r: &fl0wers_core::props::Report) -> Option<String> {
             )
         });
     }
+    if r.moved > 0 {
+        out.push_str(&if tr {
+            format!(" | {} tanesi çakışmasın diye biraz kaydırıldı", r.moved)
+        } else {
+            format!(" | {} moved a little to keep clear", r.moved)
+        });
+    }
     for (why, n) in &r.skipped {
         let why = if tr && why == "forma-tr not found" {
             "forma-tr bulunamadı".to_string()
+        } else if tr && why == "no room" {
+            "yer yok, başka bir şeyle çakışıyordu".to_string()
         } else {
             why.clone()
         };

@@ -250,6 +250,10 @@ hangi betiğe gittiğini söyler.
 - Bina çizgisinin içinde işaretlenmiş nesneler (bankanın ATM'si, kafenin masaları, taksi durağı)
   binanın en yakın yola bakan duvarının 1,2 m önüne alınır ve yola döner; `indoor`, `level`
   (0 dışı) ya da `location=indoor` etiketliler yerinde kalır.
+- Nesneler üst üste gelmez: bir prop başka bir prop'a ya da bina duvarına değiyorsa en yakın boş
+  yere biraz kaydırılır, yer yoksa konmaz; basit şekiller (bank, lamba) prop'ların altına
+  çizilmez. Haritada parçalarıyla 3B çizilmiş bir anıt ya da saat kulesine ikinci bir model
+  konmaz.
 - Model tabanı araziye (ayak izinin en alçak noktasına) oturur; yönü OSM `direction`
   etiketinden, yoksa yol kenarındaki nesnelerde yola bakacak şekilde. Malzemeler ve renkler
   modelden olduğu gibi gelir; ışık ve kamera düğümleri yok sayılır.
@@ -285,6 +289,9 @@ gives (cached; 10 s limit per run). Without it the ready-made models are used; a
 is skipped ("prop skipped: forma-tr not found") and the object keeps its simple shape. Things mapped
 inside a building outline (a bank's ATM, a café's tables) are moved 1.2 m out in front of the
 wall facing the nearest road (not when tagged indoor, a non-zero level or location=indoor).
+Nothing is drawn on top of anything else: a prop that would touch another
+prop or a wall moves to the nearest free spot (or is left out), simple shapes keep clear of
+props, and a landmark the map already models in building parts gets no second model.
 Models sit on the lowest ground under them, turn by OSM `direction` (or face the road), keep their own
 materials, and are written as one mesh with many instances (an HISM per model in Unreal). Add
 your own with `--props-dir` (a `props.toml` and scripts, as above).

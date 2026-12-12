@@ -1294,8 +1294,69 @@ pub fn build(
         }
         best.map(|b| (b.1, b.2))
     };
+    // Ground taken by walls: buildings and the parts a landmark is modelled from in the map
+    // (İzmir's clock tower is drawn in parts there, fountains and all).
+    let mut walls: Vec<Vec<P2>> = Vec::new();
+    let mut sgrid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for w in &osm.ways {
+        if w.refs.len() < 4
+            || w.refs.first() != w.refs.last()
+            || !(is_building(&w.tags) || w.tags.contains_key("building:part"))
+            || is(&w.tags, "building", &["roof", "no"])
+            || w.tags.contains_key("min_height") && num(&w.tags, "min_height").unwrap_or(0.0) > 2.5
+        {
+            continue;
+        }
+        let Some(r) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        let i = walls.len();
+        let (x0, x1) = r
+            .iter()
+            .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+        let (y0, y1) = r
+            .iter()
+            .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+        for gx in (x0 / 25.0).floor() as i64..=(x1 / 25.0).floor() as i64 {
+            for gy in (y0 / 25.0).floor() as i64..=(y1 / 25.0).floor() as i64 {
+                sgrid.entry((gx, gy)).or_default().push(i);
+            }
+        }
+        walls.push(r);
+    }
+    let near_solid = |p: P2, r: f64| -> Option<usize> {
+        let reach = (r / 25.0).ceil() as i64 + 1;
+        let (cx, cy) = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        for gx in cx - reach..=cx + reach {
+            for gy in cy - reach..=cy + reach {
+                for &i in sgrid.get(&(gx, gy)).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    let ring = &walls[i];
+                    if inside(ring, p)
+                        || (0..ring.len())
+                            .any(|k| seg_d(p, ring[k], ring[(k + 1) % ring.len()]) < r)
+                    {
+                        return Some(i);
+                    }
+                }
+            }
+        }
+        None
+    };
+    // a prop may lean a little into a wall's line (its footprint is a rough disc)
+    let blocked = |p: P2, r: f64| near_solid(p, r * 0.6).is_some();
+    let room = crate::props::Room::new(&blocked);
+    // Pass 1: props, so the simple shapes of pass 2 can keep clear of them.
+    let mut simple: Vec<(P2, Option<P2>, &Tags, Option<f64>)> = Vec::new();
     for (p0, t, size, osm_id) in points {
         if !in_clip(p0) {
+            continue;
+        }
+        // a landmark the map already models in 3D (building parts) is not drawn again
+        let landmark = is(t, "historic", &["monument", "memorial"])
+            || is(t, "tourism", &["artwork"])
+            || is(t, "amenity", &["fountain", "drinking_water"])
+            || is(t, "man_made", &["tower"]);
+        if landmark && !t.contains_key("building") && near_solid(p0, 0.0).is_some() {
             continue;
         }
         let movable =
@@ -1318,7 +1379,15 @@ pub fn build(
             size,
             away,
             osm: osm_id,
+            room: Some(&room),
         }) {
+            continue;
+        }
+        simple.push((p, away, t, size));
+    }
+    // Pass 2: the simple shapes, except where a prop already stands.
+    for (p, away, t, size) in simple {
+        if room.crowded(p, 0.4, 0.0) {
             continue;
         }
         let g = gz(p[0], p[1]);

@@ -930,6 +930,8 @@ pub struct Report {
     pub ready: usize,
     /// Copies drawn at the ready-made size though the map gave other values.
     pub ready_instead: usize,
+    /// Copies moved a little to keep clear of another prop or a building.
+    pub moved: usize,
     /// Skipped objects by reason (e.g. `forma-tr not found`).
     pub skipped: BTreeMap<String, usize>,
     /// Problems worth a line (first few).
@@ -1053,6 +1055,85 @@ pub struct Spot<'a> {
     /// For street objects moved to the kerb: the way pointing away from the road.
     pub away: Option<[f64; 2]>,
     pub osm: String,
+    /// Where there is room: props keep clear of each other and of buildings.
+    pub room: Option<&'a Room<'a>>,
+}
+
+/// The ground already taken: discs of placed props, and walls that nothing may stand in.
+pub struct Room<'a> {
+    taken: std::cell::RefCell<Taken>,
+    /// True where a disc (middle, radius) would stand in a building.
+    solid: &'a dyn Fn([f64; 2], f64) -> bool,
+}
+
+const ROOM_CELL: f64 = 8.0;
+
+/// Placed discs (middle, radius) and a grid of them by 8 m cell.
+type Taken = (Vec<([f64; 2], f64)>, HashMap<(i64, i64), Vec<usize>>);
+
+impl<'a> Room<'a> {
+    pub fn new(solid: &'a dyn Fn([f64; 2], f64) -> bool) -> Self {
+        Room {
+            taken: Default::default(),
+            solid,
+        }
+    }
+
+    /// A disc of radius `r` at `p` would touch a placed prop (`slack` metres may overlap).
+    pub fn crowded(&self, p: [f64; 2], r: f64, slack: f64) -> bool {
+        let t = self.taken.borrow();
+        let reach = ((r + 12.0) / ROOM_CELL).ceil() as i64;
+        let (cx, cy) = (
+            (p[0] / ROOM_CELL).floor() as i64,
+            (p[1] / ROOM_CELL).floor() as i64,
+        );
+        for gx in cx - reach..=cx + reach {
+            for gy in cy - reach..=cy + reach {
+                for &i in t.1.get(&(gx, gy)).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    let (q, rq) = t.0[i];
+                    if (p[0] - q[0]).hypot(p[1] - q[1]) < r + rq - slack {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Room for a disc: clear of placed props and of buildings.
+    pub fn free(&self, p: [f64; 2], r: f64) -> bool {
+        !self.crowded(p, r, 0.0) && !(self.solid)(p, r)
+    }
+
+    pub fn take(&self, p: [f64; 2], r: f64) {
+        let mut t = self.taken.borrow_mut();
+        let i = t.0.len();
+        t.0.push((p, r.min(12.0)));
+        let key = (
+            (p[0] / ROOM_CELL).floor() as i64,
+            (p[1] / ROOM_CELL).floor() as i64,
+        );
+        t.1.entry(key).or_default().push(i);
+    }
+
+    /// The free spot nearest `p` for a disc of radius `r`: `p` itself, else rings around it
+    /// out to about two widths away; None when there is no room.
+    pub fn spot_for(&self, p: [f64; 2], r: f64) -> Option<[f64; 2]> {
+        if self.free(p, r) {
+            return Some(p);
+        }
+        for k in 1..=6 {
+            let d = r * 0.5 * k as f64 + 0.3 * k as f64;
+            for a in 0..12 {
+                let ang = a as f64 * std::f64::consts::TAU / 12.0;
+                let q = [p[0] + d * ang.cos(), p[1] + d * ang.sin()];
+                if self.free(q, r) {
+                    return Some(q);
+                }
+            }
+        }
+        None
+    }
 }
 
 /// Collects props while the street-object pass runs.
@@ -1152,8 +1233,35 @@ impl<'a> Placer<'a> {
             .map(|h| (180.0 - h).to_radians())
             .or(s.away.map(|n| (-n[0]).atan2(n[1])))
             .unwrap_or(0.0);
-        // base on the lowest ground under the footprint, so it never floats on a slope
+        // keep clear of other props and of buildings: move a little, or leave it out
         let set = &self.sets[i];
+        let mut at = s.p;
+        if let (Some(room), Some((lo, hi))) = (s.room, set.bounds()) {
+            let r = [lo[0], lo[1], hi[0], hi[1]]
+                .iter()
+                .map(|v| v.abs() as f64)
+                .fold(0.3, f64::max)
+                * 0.85;
+            match room.spot_for(s.p, r) {
+                Some(q) => {
+                    if q != s.p {
+                        self.report.moved += 1;
+                    }
+                    room.take(q, r);
+                    at = q;
+                }
+                None => {
+                    *self
+                        .report
+                        .skipped
+                        .entry("no room".to_string())
+                        .or_default() += 1;
+                    return true;
+                }
+            }
+        }
+        let s = Spot { p: at, ..s };
+        // base on the lowest ground under the footprint, so it never floats on a slope
         let mut z = (self.ground)(s.p[0], s.p[1]);
         if let Some((lo, hi)) = set.bounds() {
             let probe = PropInstance {
@@ -1203,6 +1311,24 @@ mod tests {
         kv.iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn room_keeps_props_apart_and_out_of_walls() {
+        // a wall along x = 5 (everything with x > 5 is a building)
+        let wall = |p: [f64; 2], r: f64| p[0] + r > 5.0;
+        let room = Room::new(&wall);
+        // the first fountain stands where it is mapped
+        assert_eq!(room.spot_for([0.0, 0.0], 2.0), Some([0.0, 0.0]));
+        room.take([0.0, 0.0], 2.0);
+        // a second one mapped on top of it moves just clear of it, not into the wall
+        let q = room.spot_for([0.5, 0.0], 1.0).unwrap();
+        assert!(q[0].hypot(q[1]) >= 3.0 - 1e-9 && q[0] + 1.0 <= 5.0, "{q:?}");
+        room.take(q, 1.0);
+        assert!(room.crowded(q, 0.4, 0.0) && !room.crowded([0.0, 20.0], 0.4, 0.0));
+        // boxed in: no room at all
+        let shut = |_: [f64; 2], _: f64| true;
+        assert_eq!(Room::new(&shut).spot_for([0.0, 0.0], 1.0), None);
     }
 
     #[test]
@@ -1440,6 +1566,7 @@ mod tests {
             tags: &t,
             size: None,
             away: None,
+            room: None,
             osm: "node/1".into()
         }));
         let t2 = tags(&[("amenity", "bench")]);
@@ -1448,6 +1575,7 @@ mod tests {
             tags: &t2,
             size: None,
             away: None,
+            room: None,
             osm: "node/2".into()
         }));
         let (sets, rep) = pl.finish();
@@ -1502,6 +1630,7 @@ mod tests {
             tags: &big,
             size: None,
             away: None,
+            room: None,
             osm: "node/1".into()
         }));
         assert!(!pl.place(Spot {
@@ -1509,6 +1638,7 @@ mod tests {
             tags: &bench,
             size: None,
             away: None,
+            room: None,
             osm: "node/2".into()
         }));
         let (sets, rep) = pl.finish();
@@ -1539,6 +1669,34 @@ mod tests {
             cache: std::env::temp_dir().join("fl0wers-props-test-none"),
             timeout: Duration::from_secs(1),
         }
+    }
+
+    #[test]
+    fn props_do_not_overlap_and_landmarks_modelled_in_parts_are_not_drawn_twice() {
+        // two fountains mapped a metre apart, and a clock tower whose outline the map also
+        // models as a building part
+        let xml = r#"<osm>
+<node id="1" lat="39.9200" lon="32.8500"><tag k="amenity" v="fountain"/></node>
+<node id="2" lat="39.92001" lon="32.85001"><tag k="amenity" v="fountain"/></node>
+<node id="11" lat="39.9210" lon="32.8510"/><node id="12" lat="39.9210" lon="32.85105"/>
+<node id="13" lat="39.92104" lon="32.85105"/><node id="14" lat="39.92104" lon="32.8510"/>
+<way id="200"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="building:part" v="yes"/><tag k="height" v="18"/></way>
+<node id="20" lat="39.92102" lon="32.851025"><tag k="historic" v="monument"/><tag k="name" v="Saat Kulesi"/></node>
+<node id="30" lat="39.91960" lon="32.84950"/><node id="31" lat="39.92120" lon="32.85120"/>
+<way id="102"><nd ref="30"/><nd ref="31"/><tag k="highway" v="footway"/></way>
+</osm>"#;
+        let opts = crate::BuildOptions {
+            props: Some(Arc::new(offline())),
+            ..Default::default()
+        };
+        let (scene, _) = crate::build_from_osm(xml, &opts).unwrap();
+        let set = |n: &str| scene.props.iter().find(|s| s.rule == n);
+        let f = &set("cesme").unwrap().instances;
+        assert_eq!(f.len(), 2);
+        let d = (f[0].pos[0] - f[1].pos[0]).hypot(f[0].pos[1] - f[1].pos[1]);
+        assert!(d > 2.5, "fountains {d} m apart");
+        // the clock tower is the map's own building part, not a second model on top of it
+        assert!(set("saat_kulesi").is_none());
     }
 
     #[test]
