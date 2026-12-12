@@ -61,6 +61,36 @@ Offices in Kızılay and Levent look like their neighbours in every way the map 
 size, same shopping-street land use, similar storeys), so most are drawn as shops with flats
 above.
 
+### Offices (December 2026)
+
+Rules added: an `office=*` (not `government`) or `building:office=yes` tag on the building
+outline means an office anywhere; in a commercial zone a 5–7 storey building is an office only
+with a footprint of 500 m² or more among four or more big neighbours (other mid-rise blocks
+stay shops below, flats above).
+
+Three office districts were added to measure this (`data/ofis_maslak`, `ofis_levent`,
+`ofis_cukurambar`, 900 m around a point, OSM 12.12.2026). Tagged offices are rare in Turkey:
+across 4,182 buildings, 17 outlines carry `office=*`, 12 are `building=office` and none
+`building:office=yes`. `FL0WERS_KEEP_TAGS="office building:office" FL0WERS_TAG_TRUTH=1`
+keeps those tags and scores the tagged buildings as offices.
+
+| | main | these rules |
+| --- | --- | --- |
+| 7 earlier areas, all | 915/1063 = 86% (harmful 10) | 925/1063 = 87% (harmful 4) |
+| 7 earlier areas, apartment | 125/166 = 75% | 123/166 = 74% |
+| 7 earlier areas, office | 7/51 = 14% | 16/51 = 31% |
+| 3 office areas, office (tags erased) | 3/12 = 25% | 5/12 = 42% |
+| 3 office areas, office (tags kept) | 5/26 = 19% | 16/26 = 62% |
+
+The Phase 3 target (80% in every area) is still not met: without tags, most offices look
+like shops-with-flats in the map.
+
+```sh
+for f in data/ofis_*.osm.gz; do gunzip -k $f; done
+FL0WERS_KEEP_TAGS="office building:office" FL0WERS_TAG_TRUTH=1 \
+  python holdout.py fl0wers data/ofis_maslak.osm data/ofis_levent.osm data/ofis_cukurambar.osm
+```
+
 ## Phase 5: style from street photos (`photo_style.py`)
 
 Each labelled building's photo crop (clean crops saved by `label_persp.py` / `label_sheets.py` as
