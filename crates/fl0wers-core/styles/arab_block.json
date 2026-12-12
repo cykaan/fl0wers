@@ -1,0 +1,21 @@
+{
+  "kimlik": "arab_block",
+  "ad": "Levant/Irak apartmanı (betonarme, taş kaplama)",
+  "takma_adlar": ["levant_apartment", "arab_apartment", "levant_block", "iraqi_block"],
+  "aciklama": "Suriye, Irak, Ürdün, Lübnan ve Filistin şehirlerinin üç-sekiz katlı betonarme apartmanı: kum ve kireçtaşı renginde sıva ya da taş kaplama, düz çatı, dolu korkuluklu küçük balkonlar, sokak cephesinde ortada giriş. Pencereler dikdörtgen ve küçük, güneşe karşı az.",
+  "bolgeler": ["SY", "IQ", "JO", "LB", "IL", "PS", "SA", "KW", "AE", "QA", "BH", "OM", "YE", "EG"],
+  "kat_yuksekligi": 3.0,
+  "varsayilan_kat": 4,
+  "akslar": {"en_az": 2.8, "en_cok": 3.6, "kenar": 0.8},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.45, "en_dar": 0.7, "en_genis": 1.2, "alt": 1.0, "ust": 2.2, "denizlik": false},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.6, "en_az_kat": 3, "derinlik": 1.0},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "pencere balkon pencere"},
+    {"katlar": "hepsi", "cephe": "arka", "tekrar": "pencere duvar"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "duvar pencere duvar"}
+  ],
+  "cati": {"bicim": "etiket(roof:shape) | duz"},
+  "renkler": ["#e2d3b0:3", "#d8c59a:3", "#ece2c8:2", "#cdb98e:2", "#e9dfcf", "#c9bfae"]
+}

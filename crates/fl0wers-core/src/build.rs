@@ -1300,6 +1300,7 @@ fn build_map(
     // Context for choosing styles: the country, and landmarks of a historic quarter
     // (named Ottoman monuments, historic or heritage objects, notable places of worship, museums).
     let turkey = style::in_turkey(st.centre[0], st.centre[1]);
+    let country = style::country(st.centre[0], st.centre[1]);
     let mut landmarks: Vec<P2> = Vec::new();
     for nd in osm.nodes.values() {
         if style::is_landmark(&nd.tags) {
@@ -1585,6 +1586,7 @@ fn build_map(
                     neighbours: nb_n,
                     neighbour_area: nb_a,
                     turkey,
+                    country,
                     landmarks: near,
                     area,
                     is_part: c.is_part,

@@ -1,0 +1,21 @@
+{
+  "kimlik": "caucasus_house",
+  "ad": "Kafkas evi (ahşap balkonlu)",
+  "takma_adlar": ["tbilisi_house", "georgian_house", "caucasian_house"],
+  "aciklama": "Tiflis, Batum, Gence ve Kuzey Kafkasya'nın iki-üç katlı tuğla ya da taş evi: sokağa ve avluya bakan uzun ahşap balkonlar (galeri), kırma saç çatı, pastel sıva.",
+  "bolgeler": ["GE", "AM", "AZ", "RU"],
+  "kat_yuksekligi": 3.3,
+  "varsayilan_kat": 2,
+  "akslar": {"en_az": 2.2, "en_cok": 3.0, "kenar": 0.7},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.5, "en_dar": 0.7, "en_genis": 1.1, "alt": 0.8, "ust": 2.6, "denizlik": true},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.7, "en_az_kat": 2, "derinlik": 1.4},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "balkon balkon pencere"},
+    {"katlar": "1+", "cephe": "arka", "tekrar": "balkon"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "pencere duvar"}
+  ],
+  "cati": {"bicim": "etiket(roof:shape) | kirma:3 | besik:1", "sacak": 0.5},
+  "renkler": ["#d9c7a8:2", "#c7b3a0:2", "#b9c4c2", "#d8b9a0", "#e4dccb:2", "#a8b4a0"]
+}

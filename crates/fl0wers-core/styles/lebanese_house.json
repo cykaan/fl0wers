@@ -1,0 +1,21 @@
+{
+  "kimlik": "lebanese_house",
+  "ad": "Lübnan evi (üç kemerli, kiremit çatı)",
+  "takma_adlar": ["central_hall_house", "lebanese", "triple_arch_house"],
+  "aciklama": "Lübnan ve Doğu Akdeniz kıyısının 19.-20. yüzyıl evi: sarımsı kumtaşı, ön cephenin ortasında üçlü kemerli pencere, iki yanda kemerli tek pencereler, kırma kırmızı kiremit çatı, iki-üç kat.",
+  "bolgeler": ["LB", "SY", "IL", "PS"],
+  "kat_yuksekligi": 3.6,
+  "varsayilan_kat": 2,
+  "akslar": {"en_az": 2.0, "en_cok": 2.6, "kenar": 0.9},
+  "pencereler": {"bicim": "round_arch", "genislik": 0.55, "en_dar": 0.7, "en_genis": 1.1, "alt": 0.8, "ust": 2.9, "denizlik": true},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.2, "en_az_kat": 2, "derinlik": 0.9},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere duvar kapı duvar pencere"},
+    {"katlar": "1+", "cephe": "on", "dizilim": "pencere duvar cift_pencere cift_pencere cift_pencere duvar pencere"},
+    {"katlar": "hepsi", "cephe": "arka", "tekrar": "pencere duvar"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "pencere duvar"}
+  ],
+  "cati": {"bicim": "etiket(roof:shape) | kirma:4 | duz:1", "sacak": 0.4},
+  "renkler": ["#dcc394:3", "#e4cfa3:2", "#d2b483:2", "#ead9b6"]
+}
