@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Küçük, elle yazılmış örnek meydan (gerçek bir yer değil): prop'ları denemek için.
+     A small hand-written square (not a real place) for trying props. -->
+<osm version="0.6" generator="fl0wers example">
+<node id="1" lat="39.92000" lon="32.85000"><tag k="amenity" v="fountain"/><tag k="diameter" v="6"/></node>
+<node id="2" lat="39.92012" lon="32.85022"><tag k="tourism" v="artwork"/><tag k="artwork_type" v="statue"/><tag k="direction" v="SW"/></node>
+<node id="3" lat="39.91988" lon="32.85030"><tag k="shop" v="kiosk"/></node>
+<node id="4" lat="39.91992" lon="32.84975"><tag k="amenity" v="drinking_water"/></node>
+<node id="5" lat="39.92010" lon="32.84982"><tag k="historic" v="memorial"/><tag k="height" v="7"/></node>
+<node id="6" lat="39.91980" lon="32.84995"><tag k="amenity" v="bench"/></node>
+<node id="10" lat="39.92022" lon="32.85000"/><node id="11" lat="39.92022" lon="32.85005"/>
+<node id="12" lat="39.92026" lon="32.85005"/><node id="13" lat="39.92026" lon="32.85000"/>
+<way id="100"><nd ref="10"/><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="10"/><tag k="man_made" v="tower"/><tag k="tower:type" v="clock"/><tag k="height" v="22"/></way>
+<node id="20" lat="39.91960" lon="32.84960"/><node id="21" lat="39.91960" lon="32.85050"/>
+<node id="22" lat="39.92040" lon="32.85050"/><node id="23" lat="39.92040" lon="32.84960"/>
+<way id="101"><nd ref="20"/><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="20"/><tag k="place" v="square"/><tag k="highway" v="pedestrian"/><tag k="area" v="yes"/></way>
+<node id="30" lat="39.92045" lon="32.84950"/><node id="31" lat="39.92045" lon="32.85060"/>
+<way id="102"><nd ref="30"/><nd ref="31"/><tag k="highway" v="residential"/><tag k="name" v="Örnek Sokak"/></way>
+<node id="40" lat="39.92050" lon="32.84960"/><node id="41" lat="39.92050" lon="32.84990"/>
+<node id="42" lat="39.92065" lon="32.84990"/><node id="43" lat="39.92065" lon="32.84960"/>
+<way id="103"><nd ref="40"/><nd ref="41"/><nd ref="42"/><nd ref="43"/><nd ref="40"/><tag k="building" v="apartments"/><tag k="building:levels" v="4"/></way>
+</osm>

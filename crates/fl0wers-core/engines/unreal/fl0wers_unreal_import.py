@@ -13,6 +13,8 @@ It reads fl0wers_unreal.json and level.glb from the same folder and, in the open
   * adds TargetPoint actors for cover, loot and rooms, tagged so Blueprints can find them
     (Get All Actors With Tag: fl0wers_cover, fl0wers_loot, fl0wers_room, plus the kind,
     e.g. loot_shop, room_kitchen, and way_<osm id> for the building);
+  * places props (fountains, statues, kiosks... modelled with Forma-TR) as one mesh each with
+    many instances (a HierarchicalInstancedStaticMesh per model, folder Fl0wers/Props);
   * adds a NavMeshBoundsVolume over the walkable area (AI can path straight away);
   * adds a sun, sky light and sky atmosphere if the level has no directional light.
 Everything goes under the "Fl0wers" folder of the Outliner and is one undo step.
@@ -42,6 +44,7 @@ _MADE_WITH = {"tag": "Made with Fl0wers"}
 MAX_MARKERS_PER_KIND = 600
 # Footprints and road lines from fl0wers_pcg.json as tagged splines for Unreal PCG graphs.
 IMPORT_PCG_SPLINES = True
+PLACE_PROPS = True
 MAX_PCG_SPLINES = 4000
 # ---------------------------------------------------------------------------------------
 
@@ -206,6 +209,54 @@ def _add_spline(sds, parent, pts, closed, tags):
     return comp
 
 
+def _prop_of(asset_name, props):
+    """(model name, instance number or None) if this imported mesh is a prop model."""
+    base = re.sub(r"^(SM_)+", "", asset_name)
+    for p in props:
+        if base == p["mesh"]:
+            return p["mesh"], None
+        m = re.match(re.escape(p["mesh"]) + r"_(\d+)$", base)
+        if m:
+            return p["mesh"], int(m.group(1))
+    return None, None
+
+
+def _place_props(actors, props, models, baked, at, yaw):
+    """One actor per prop model holding a HierarchicalInstancedStaticMeshComponent with an
+    instance at every place the model stands. If the importer baked each placed copy into
+    its own mesh instead, those meshes are placed as they are (right place, no instancing)."""
+    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    lib = unreal.SubobjectDataBlueprintFunctionLibrary
+    n_inst = n_baked = 0
+    for p in props:
+        mesh = models.get(p["mesh"])
+        if mesh is None:
+            for _, m in sorted(baked.get(p["mesh"], [])):
+                a = actors.spawn_actor_from_object(m, unreal.Vector(0, 0, 0), _rot(0))
+                _tag(a, "Props", m.get_name(), ["fl0wers_prop", "prop_" + p["prop"]])
+                n_baked += 1
+            continue
+        a = actors.spawn_actor_from_class(unreal.Actor, unreal.Vector(0, 0, 0), _rot(0))
+        _tag(a, "Props", p["mesh"], ["fl0wers_prop", "prop_" + p["prop"]])
+        root = sds.k2_gather_subobject_data_for_instance(a)
+        if not root:
+            continue
+        prm = unreal.AddNewSubobjectParams(
+            parent_handle=root[0],
+            new_class=unreal.HierarchicalInstancedStaticMeshComponent,
+            blueprint_context=None,
+        )
+        h, _ = sds.add_new_subobject(prm)
+        comp = lib.get_object(lib.get_data(h))
+        comp.set_static_mesh(mesh)
+        for i in p["instances"]:
+            t = unreal.Transform(at(i["position"]), _rot(yaw(i["turn"])), unreal.Vector(1, 1, 1))
+            comp.add_instance(t, True)
+            n_inst += 1
+        comp.set_editor_property("component_tags", [unreal.Name("prop_" + p["prop"])])
+    return n_inst, n_baked
+
+
 def _pcg_data(actors, here, at):
     """fl0wers_pcg.json -> two actors full of tagged splines that Unreal PCG graphs can read
     ("Get Spline Data" on the actor, filtered by component tag): building footprints
@@ -277,7 +328,18 @@ def main():
             return
         by_name = {}
         nanite_off = 0
+        props = man.get("props", []) if PLACE_PROPS else []
+        models, baked = {}, {}
+        level_meshes = []
         for m in meshes:
+            name, k = _prop_of(m.get_name(), props)
+            if name is None:
+                level_meshes.append(m)
+            elif k is None:
+                models[name] = m
+            else:
+                baked.setdefault(name, []).append((k, m))
+        for m in level_meshes:
             if _no_nanite(m):
                 nanite_off += 1
             if WALKABLE_COLLISION:
@@ -289,7 +351,7 @@ def main():
             folder = "Interiors" if "interior_" in part else "Level"
             _tag(a, folder, part, ["part_" + part])
             by_name[part] = a
-        _say("placed %d level parts from %s (Nanite switched off on %d)" % (len(meshes), dest, nanite_off))
+        _say("placed %d level parts from %s (Nanite switched off on %d)" % (len(level_meshes), dest, nanite_off))
 
         flip = _check_landing(by_name, man)
 
@@ -298,6 +360,16 @@ def main():
 
         def yaw(y):
             return y if flip > 0 else -y
+
+        if props:
+            try:
+                ni, nb = _place_props(actors, props, models, baked, at, yaw)
+                if ni:
+                    _say("props: %d instances of %d models (Fl0wers/Props)" % (ni, len(models)))
+                if nb:
+                    _say("props: %d placed copies imported as separate meshes" % nb)
+            except Exception as e:  # props are an extra; never fail the import over them
+                _warn("props skipped: %s" % e)
 
         n = {"spawns": 0, "cover": 0, "loot": 0, "rooms": 0}
         if PLACE_SPAWNS:

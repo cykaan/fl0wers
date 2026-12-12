@@ -33,13 +33,16 @@ def _read_glb(path):
     jl = struct.unpack_from("<I", b, 12)[0]
     j = json.loads(b[20:20 + jl]); off = 20 + jl
     bl = struct.unpack_from("<I", b, off)[0]; binc = b[off + 8: off + 8 + bl]
+    # like UE's glTF import into assets: one static mesh per glTF mesh, in the mesh's own
+    # coordinates (node transforms are not baked in), all primitives together
     out = []
-    for node in j["nodes"]:
-        prim = j["meshes"][node["mesh"]]["primitives"][0]
-        acc = j["accessors"][prim["attributes"]["POSITION"]]; bv = j["bufferViews"][acc["bufferView"]]
-        o = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        pts = [struct.unpack_from("<3f", binc, o + 12 * i) for i in range(acc["count"])]
-        out.append((node["name"], pts))
+    for mesh in j["meshes"]:
+        pts = []
+        for prim in mesh["primitives"]:
+            acc = j["accessors"][prim["attributes"]["POSITION"]]; bv = j["bufferViews"][acc["bufferView"]]
+            o = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            pts += [struct.unpack_from("<3f", binc, o + 12 * i) for i in range(acc["count"])]
+        out.append((mesh["name"], pts))
     return out
 class _Tools:
     def import_asset_tasks(self, tasks):
@@ -111,6 +114,16 @@ class SplineComponent(_Comp):
     def set_spline_point_type(self, i, t, update=True): assert 0 <= i < len(self.points)
     def update_spline(self): pass
 class SplineCoordinateSpace: WORLD = "world"
+class Transform:
+    def __init__(self, location=None, rotation=None, scale=None):
+        self.location, self.rotation, self.scale = location, rotation, scale
+INSTANCED = []
+class HierarchicalInstancedStaticMeshComponent(_Comp):
+    def __init__(self): self.mesh, self.instances = None, []; INSTANCED.append(self)
+    def set_static_mesh(self, m): assert isinstance(m, StaticMesh); self.mesh = m; return True
+    def add_instance(self, t, world_space=False):
+        assert isinstance(t, Transform) and isinstance(t.location, Vector) and isinstance(t.rotation, Rotator)
+        self.instances.append(t); return len(self.instances) - 1
 class SplinePointType: LINEAR = "linear"
 class AddNewSubobjectParams(_Props):
     def __init__(self, parent_handle=None, new_class=None, blueprint_context=None):

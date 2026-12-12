@@ -24,3 +24,6 @@ jobs:
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue
       - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --chunk 125 --unreal /tmp/ue_cells
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue_cells
+      # props (ready-made models; Forma-TR is not installed on CI)
+      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm --unreal /tmp/ue_props
+      - run: python3 tools/engine-test/check_unreal.py /tmp/ue_props

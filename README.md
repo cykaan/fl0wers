@@ -224,6 +224,65 @@ to a free Mapillary token, or put it in `%APPDATA%\Fl0wers\mapillary_token.txt` 
 map marks as lit (`lit=yes`). The report counts them separately ("seen in street photos",
 "along lit streets").
 
+## Prop'lar: Forma-TR ile özel nesneler / Props: special objects made with Forma-TR
+
+![Konak Meydanı, İzmir: saat kulesi, çeşmeler, anıt ve büfe Forma-TR modelleriyle (© OpenStreetMap katkıcıları)](docs/props-konak.png)
+
+![Yerleşik prop kütüphanesi / built-in props](docs/props-kutuphane.png)
+
+**TR.** Fl0wers'ın kendi kurallarıyla iyi çizemediği özel nesneler — çeşme, heykel, anıt, saat
+kulesi, sebil, büfe — [Forma-TR](https://github.com/cykaan/forma-tr) betikleriyle modellenir ve
+haritada durdukları yere konur (`--props on`, varsayılan). Her nesne `props/` klasöründe bir
+`.sculta` betiği ve yanında hazır bir `.glb` modelidir; `props/props.toml` hangi OSM etiketinin
+hangi betiğe gittiğini söyler.
+
+- Forma-TR kuruluysa (`--forma-tr <yol>`, `FL0WERS_FORMA_TR` ya da PATH'te `sculta`) model
+  haritadaki ölçülerle üretilir: `diameter=4` betiğin başına `cap = 4.0` olarak eklenir. Aynı
+  betik ve aynı ölçü bir kez üretilir, sonra önbellekten okunur. Her çalıştırmanın 10 sn sınırı
+  vardır; hata olursa hazır model kullanılır, bina üretimi durmaz.
+- Forma-TR yoksa hazır modeller varsayılan ölçüleriyle kullanılır. Hazır modeli de olmayan bir
+  prop atlanır ve özet satırında "prop atlandı: forma-tr bulunamadı" yazar; o nesne eskisi gibi
+  basit şekliyle çizilir.
+- Model tabanı araziye (ayak izinin en alçak noktasına) oturur; yönü OSM `direction`
+  etiketinden, yoksa yol kenarındaki nesnelerde yola bakacak şekilde. Malzemeler ve renkler
+  modelden olduğu gibi gelir; ışık ve kamera düğümleri yok sayılır.
+- `.glb`'de her model tek mesh, her yerleşim o mesh'i kullanan bir düğümdür. Unreal paketi her
+  model için bir HierarchicalInstancedStaticMesh kurar (Fl0wers/Props); Godot ve Unity aynı
+  mesh'i paylaşan düğümler olarak alır. Manifestteki `props` listesi konum ve dönüşleri motor
+  birimleriyle verir.
+
+**Kendi prop'unu eklemek:** bir klasöre betiğini (`bank.sculta`, değişkenleri `uzunluk` gibi
+skaler isimlerle kullanır, değer atamaz) ve bir `props.toml` koy:
+
+```toml
+[[prop]]
+match = { amenity = "bench" }        # "*" her değer, "~metin" metni içeren değer
+script = "bank.sculta"
+params = { uzunluk = "length" }      # betik değişkeni = OSM etiketi
+default = { uzunluk = 1.8 }
+range = { uzunluk = [1.0, 6.0] }
+```
+
+`fl0wers build ... --props-dir <klasör>` bu kuralları yerleşik kütüphaneden önce dener;
+`fl0wers props --props-dir <klasör> --forma-tr <yol> --rebuild` hazır `.glb`'leri üretir,
+`fl0wers props` kütüphaneyi listeler.
+
+**EN.** Special objects that Fl0wers' own rules draw poorly — fountains, statues, monuments, clock
+towers, sebils, kiosks — are modelled with Forma-TR scripts and placed where the map has them
+(`--props on`, the default). Each is a `.sculta` script in `props/` with a ready-made `.glb`
+beside it; `props/props.toml` maps OSM tags to scripts. With Forma-TR installed
+(`--forma-tr`, `FL0WERS_FORMA_TR` or `sculta` on PATH) a model is made in the sizes the map
+gives (cached; 10 s limit per run). Without it the ready-made models are used; a prop with none
+is skipped ("prop skipped: forma-tr not found") and the object keeps its simple shape. Models sit
+on the lowest ground under them, turn by OSM `direction` (or face the road), keep their own
+materials, and are written as one mesh with many instances (an HISM per model in Unreal). Add
+your own with `--props-dir` (a `props.toml` and scripts, as above).
+
+**Lisans / Licence.** Forma-TR is GPL-3.0-or-later, Fl0wers AGPL-3.0-or-later. Fl0wers does not
+contain or link Forma-TR: it runs the separate `sculta` program and reads the `.glb` files it
+writes, which is not combining the two programs' code. The scripts and ready-made models in
+`props/` are part of Fl0wers and under Fl0wers' licence. Forma-TR is optional.
+
 ## Same recipe, same level
 
 Every random choice (style draws, tree shapes, which buildings fall in a ruin) takes its seed
@@ -351,6 +410,7 @@ Options: `--view iso|top`, `--size <px>`, `--focus <lat,lon,r>` (close-up previe
 - `crates/fl0wers-core`: OSM reader, projection, building shapes and roofs (`roof.rs`), facades (`facade.rs`), GLB writer, preview renderer
 - `crates/fl0wers-cli`: the `fl0wers` command
 - `crates/fl0wers-mcp`: the MCP server (`fl0wers-mcp`)
+- `props/`: the built-in prop library (Forma-TR scripts, ready-made `.glb`, `props.toml`)
 - `tools/`: elevation grid cutter (`dem/`) and the street-photo facade pipeline (`mapillary-pilot/`)
 
 See [ROADMAP.md](ROADMAP.md) for how Fl0wers will draw every kind of building in its own style.

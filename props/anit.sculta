@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Anıt / memorial, monument (historic=memorial|monument) — Forma-TR (sculta) betiği.
+# Değişkenler: boy = toplam yükseklik (m), taban = kaide genişliği (m).
+# Z yukarı, metre; taban z = 0, merkez (0, 0).
+k1 = box(taban, taban, 0.3, z0=0) | mat("granit", color=(0.55,0.54,0.52), roughness=0.7)
+k2 = box(taban*0.75, taban*0.75, 0.3, z0=0.3) | mat("granit", color=(0.55,0.54,0.52), roughness=0.7)
+govde = loft([(0.6, [(-taban*0.22,-taban*0.22),(taban*0.22,-taban*0.22),(taban*0.22,taban*0.22),(-taban*0.22,taban*0.22)]), (boy*0.9, [(-taban*0.12,-taban*0.12),(taban*0.12,-taban*0.12),(taban*0.12,taban*0.12),(-taban*0.12,taban*0.12)])]) | mat("mermer", color=(0.92,0.91,0.88), roughness=0.4)
+uc = cone(taban*0.17, 0, boy*0.1, z0=boy*0.9, segs=4, rot=(0,0,45)) | mat("mermer", color=(0.92,0.91,0.88), roughness=0.4)
+levha = box(taban*0.3, 0.04, 0.5, z0=1.0) | move(0, -taban*0.21, 0) | mat("bronz", color=(0.55,0.4,0.22), metallic=0.8, roughness=0.35)
