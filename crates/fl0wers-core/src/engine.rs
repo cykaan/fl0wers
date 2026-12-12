@@ -214,7 +214,13 @@ pub fn write_package(
 ) -> std::io::Result<Vec<std::path::PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let glb = dir.join("level.glb");
-    std::fs::write(&glb, crate::glb::write(scene))?;
+    // Unreal's glTF import bakes each node into its own mesh asset: give it each prop model
+    // once, and the import script instances it from the manifest.
+    let props = match e {
+        Engine::Unreal => crate::glb::PropNodes::Models,
+        _ => crate::glb::PropNodes::Instances,
+    };
+    std::fs::write(&glb, crate::glb::write_with(scene, props))?;
     let man = dir.join(format!("fl0wers_{}.json", e.name()));
     let text = serde_json::to_string_pretty(&manifest(e, scene, centre, ground_base, "level.glb"))
         .unwrap_or_default();

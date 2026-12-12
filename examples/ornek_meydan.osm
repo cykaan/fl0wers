@@ -8,6 +8,7 @@
 <node id="4" lat="39.91992" lon="32.84975"><tag k="amenity" v="drinking_water"/></node>
 <node id="5" lat="39.92010" lon="32.84982"><tag k="historic" v="memorial"/><tag k="height" v="7"/></node>
 <node id="6" lat="39.91980" lon="32.84995"><tag k="amenity" v="bench"/></node>
+<node id="7" lat="39.91975" lon="32.85015"><tag k="amenity" v="fountain"/><tag k="diameter" v="6"/></node>
 <node id="10" lat="39.92022" lon="32.85000"/><node id="11" lat="39.92022" lon="32.85005"/>
 <node id="12" lat="39.92026" lon="32.85005"/><node id="13" lat="39.92026" lon="32.85000"/>
 <way id="100"><nd ref="10"/><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="10"/><tag k="man_made" v="tower"/><tag k="tower:type" v="clock"/><tag k="height" v="22"/></way>

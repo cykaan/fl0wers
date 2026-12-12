@@ -391,7 +391,8 @@ pub struct PropInstance {
 /// One model and every place it stands.
 #[derive(Debug, Clone)]
 pub struct PropSet {
-    /// `prop_cesme`, or `prop_cesme_cap4.0_boy2.5` when made with other values.
+    /// `prop_cesme`, or `prop_cesme_boy25_cap40` (values in decimetres) when made with other
+    /// values.
     pub name: String,
     pub rule: String,
     pub parts: Vec<PropPart>,
@@ -1040,8 +1041,11 @@ impl<'a> Placer<'a> {
                         let name = if origin == Origin::Ready || origin == Origin::ReadyInstead {
                             format!("prop_{}", rule.name)
                         } else {
-                            let v: Vec<String> =
-                                values.iter().map(|(k, v)| format!("{k}{v:.1}")).collect();
+                            // values in decimetres: names stay plain (engines turn "." into "_")
+                            let v: Vec<String> = values
+                                .iter()
+                                .map(|(k, v)| format!("{k}{}", (v * 10.0).round() as i64))
+                                .collect();
                             format!("prop_{}_{}", rule.name, v.join("_"))
                         };
                         // the ready-made model can stand in for several value sets: one set

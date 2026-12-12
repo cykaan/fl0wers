@@ -213,9 +213,10 @@ def _prop_of(asset_name, props):
     """(model name, instance number or None) if this imported mesh is a prop model."""
     base = re.sub(r"^(SM_)+", "", asset_name)
     for p in props:
-        if base == p["mesh"]:
+        want = re.sub(r"[^A-Za-z0-9_]", "_", p["mesh"])  # as Unreal names assets
+        if base == want:
             return p["mesh"], None
-        m = re.match(re.escape(p["mesh"]) + r"_(\d+)$", base)
+        m = re.match(re.escape(want) + r"_(\d+)$", base)
         if m:
             return p["mesh"], int(m.group(1))
     return None, None

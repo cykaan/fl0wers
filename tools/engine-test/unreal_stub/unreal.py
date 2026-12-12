@@ -33,16 +33,25 @@ def _read_glb(path):
     jl = struct.unpack_from("<I", b, 12)[0]
     j = json.loads(b[20:20 + jl]); off = 20 + jl
     bl = struct.unpack_from("<I", b, off)[0]; binc = b[off + 8: off + 8 + bl]
-    # like UE's glTF import into assets: one static mesh per glTF mesh, in the mesh's own
-    # coordinates (node transforms are not baked in), all primitives together
+    # like UE 5.7's glTF import into assets (checked in the editor): one static mesh per node
+    # that has a mesh, named after the node ("." -> "_"), with the node's transform baked in
     out = []
-    for mesh in j["meshes"]:
+    for node in j["nodes"]:
+        if "mesh" not in node:
+            continue
+        t = node.get("translation", [0, 0, 0]); q = node.get("rotation", [0, 0, 0, 1])
+        x, y, z, w = q
+        r = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+             [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+             [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
         pts = []
-        for prim in mesh["primitives"]:
+        for prim in j["meshes"][node["mesh"]]["primitives"]:
             acc = j["accessors"][prim["attributes"]["POSITION"]]; bv = j["bufferViews"][acc["bufferView"]]
             o = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-            pts += [struct.unpack_from("<3f", binc, o + 12 * i) for i in range(acc["count"])]
-        out.append((mesh["name"], pts))
+            for i in range(acc["count"]):
+                v = struct.unpack_from("<3f", binc, o + 12 * i)
+                pts.append(tuple(sum(r[a][b] * v[b] for b in range(3)) + t[a] for a in range(3)))
+        out.append((node["name"].replace(".", "_"), pts))
     return out
 class _Tools:
     def import_asset_tasks(self, tasks):

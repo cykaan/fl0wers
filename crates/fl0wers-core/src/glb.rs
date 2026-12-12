@@ -25,8 +25,25 @@ fn pad4(buf: &mut Vec<u8>, byte: u8) {
     }
 }
 
+/// How props are written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropNodes {
+    /// One node per placed copy, all pointing at the model's one mesh (glTF instancing;
+    /// Godot, Unity, Blender and viewers keep the mesh shared).
+    Instances,
+    /// One node per model at the origin and no placed copies: for importers that bake every
+    /// node into its own mesh (Unreal); the engine script places the instances from the
+    /// manifest.
+    Models,
+}
+
 /// Serialise a scene to GLB bytes.
 pub fn write(scene: &Scene) -> Vec<u8> {
+    write_with(scene, PropNodes::Instances)
+}
+
+/// Serialise a scene to GLB bytes, with props written as `props` says.
+pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut buffer_views = Vec::new();
     let mut accessors = Vec::new();
@@ -170,6 +187,11 @@ pub fn write(scene: &Scene) -> Vec<u8> {
         }
         meshes.push(json!({"name": set.name, "primitives": prims}));
         let mesh_i = meshes.len() - 1;
+        if props == PropNodes::Models {
+            nodes.push(json!({"name": set.name, "mesh": mesh_i, "extras": {"prop": set.rule}}));
+            prop_roots.push(nodes.len() - 1);
+            continue;
+        }
         let mut children = Vec::new();
         for (k, inst) in set.instances.iter().enumerate() {
             let p = inst.pos;
