@@ -304,7 +304,7 @@ fn ruined_shell(
         y1 = y1.max(p[1]);
     }
     let area = signed_area(r).abs();
-    let n = (area / 25.0).clamp(2.0, 30.0) as u64;
+    let n = (area / 40.0).clamp(2.0, 12.0) as u64;
     for i in 0..n * 3 {
         let u = |s: &str| crate::seed::unit(key ^ (i + 1000), s);
         let p = [x0 + (x1 - x0) * u("rx"), y0 + (y1 - y0) * u("ry")];
@@ -617,7 +617,14 @@ pub fn export(
     let mut sections: Vec<(String, [f64; 3])> = Vec::new();
     let mut sec_index: BTreeMap<String, usize> = BTreeMap::new();
     // tile -> section -> (verts cm, normals, indices)
-    type Sec = (Vec<[f32; 3]>, Vec<[i8; 3]>, Vec<u32>);
+    // verts (cm), normals, indices, and the index of each vertex already written (shared
+    // corners are written once: about half the file)
+    type Sec = (
+        Vec<[f32; 3]>,
+        Vec<[i8; 3]>,
+        Vec<u32>,
+        std::collections::HashMap<([i32; 3], [i8; 3]), u32>,
+    );
     let mut tiles: BTreeMap<(i32, i32), BTreeMap<usize, Sec>> = BTreeMap::new();
     let mut add_mesh = |material: &str,
                         colour: [f32; 3],
@@ -676,7 +683,13 @@ pub fn export(
                     .enumerate()
                     .max_by(|a, b| a.1.total_cmp(b.1))
                     .unwrap();
-                if longest > 40.0 {
+                // a triangle wholly inside the area goes in as it is (its middle picks the
+                // tile); one across the area's edge is cut down until it fits; a very big one
+                // (flat ground) is cut to tile size so tiles stay even
+                let inside_all = tri
+                    .iter()
+                    .all(|(p, _)| in_area(local([p[0] as f64, p[1] as f64])));
+                if (!inside_all && longest > 25.0) || longest > TILE as f32 {
                     let (a, b, c) = (k, (k + 1) % 3, (k + 2) % 3);
                     let mid = |p: [f32; 3], q: [f32; 3]| {
                         [
@@ -701,14 +714,21 @@ pub fn export(
                 let sec = tiles.entry(key).or_default().entry(si).or_default();
                 for (q, n) in tri {
                     let base = local([q[0] as f64, q[1] as f64]);
-                    sec.0.push([
+                    let pos = [
                         (base[0] * 100.0) as f32,
                         (-base[1] * 100.0) as f32,
                         q[2] * 100.0,
-                    ]);
+                    ];
                     let q8 = |x: f32| (x * 127.0).round().clamp(-127.0, 127.0) as i8;
-                    sec.1.push([q8(n[0]), q8(-n[1]), q8(n[2])]);
-                    sec.2.push(sec.0.len() as u32 - 1);
+                    let nrm = [q8(n[0]), q8(-n[1]), q8(n[2])];
+                    let key = (pos.map(|v| v.round() as i32), nrm);
+                    let next = sec.0.len() as u32;
+                    let i = *sec.3.entry(key).or_insert(next);
+                    if i == next {
+                        sec.0.push(pos);
+                        sec.1.push(nrm);
+                    }
+                    sec.2.push(i);
                 }
             }
         }
@@ -716,7 +736,12 @@ pub fn export(
     for part in &scene.parts {
         let n = part.name.as_str();
         // trees are records; the game plants its own models
-        if n.starts_with("tree") || n.starts_with("interior_") || n.starts_with("gameplay") {
+        // road markings share the road's colour in the game: only weight there
+        if n.starts_with("tree")
+            || n.starts_with("interior_")
+            || n.starts_with("gameplay")
+            || part.material.name == "road_marking"
+        {
             continue;
         }
         add_mesh(
@@ -752,7 +777,7 @@ pub fn export(
         raw.extend(tx.to_le_bytes());
         raw.extend(ty.to_le_bytes());
         raw.extend((secs.len() as u32).to_le_bytes());
-        for (si, (v, n, idx)) in secs {
+        for (si, (v, n, idx, _)) in secs {
             raw.extend((*si as u16).to_le_bytes());
             raw.extend((v.len() as u32).to_le_bytes());
             raw.extend((idx.len() as u32).to_le_bytes());

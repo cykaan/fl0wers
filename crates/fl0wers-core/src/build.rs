@@ -2265,7 +2265,11 @@ fn build_map(
                         "line": line.iter().map(|p| [r2(p[0]), r2(p[1]), r2(gz(p[0], p[1]) + lift)]).collect::<Vec<_>>(),
                     }));
                 }
-                let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
+                let mut r = mesh::ribbon(
+                    &mesh::densify_on(&line, 3.0, &|x, y| gz(x, y) + ramp(x, y)),
+                    width,
+                    lift,
+                );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
             }

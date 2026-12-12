@@ -198,7 +198,7 @@ fn strip(line: &[P2], w: f64, zb: &dyn Fn(usize) -> f64, zt: &dyn Fn(usize) -> f
 
 /// A wall, fence or hedge standing on the ground along a line.
 fn wall(line: &[P2], thick: f64, h: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
-    let d = mesh::densify(line, 4.0);
+    let d = mesh::densify_on(line, 4.0, gz);
     let g: Vec<f64> = d.iter().map(|p| gz(p[0], p[1])).collect();
     strip(&d, thick, &|i| g[i] - 0.2, &|i| g[i] + h)
 }
@@ -339,6 +339,22 @@ fn subdivide(
         [x, y, (gz(x as f64, y as f64) + lift) as f32]
     };
     let (ab, bc, ca) = (mid(a, b), mid(b, c), mid(c, a));
+    // where the ground under it is flat (or there is no terrain) one triangle is enough:
+    // splitting only follows slopes
+    let off = |m: [f32; 3], p: [f32; 3], q: [f32; 3]| (m[2] - (p[2] + q[2]) / 2.0).abs();
+    let centre = {
+        let (x, y) = ((a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0);
+        ((gz(x as f64, y as f64) + lift) as f32 - (a[2] + b[2] + c[2]) / 3.0).abs()
+    };
+    if off(ab, a, b)
+        .max(off(bc, b, c))
+        .max(off(ca, c, a))
+        .max(centre)
+        < 0.05
+    {
+        m.tri(a, b, c);
+        return;
+    }
     for (p, q, r) in [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)] {
         subdivide(m, p, q, r, depth + 1, lift, gz);
     }
@@ -780,7 +796,7 @@ pub fn build(
             continue;
         };
         for piece in cut(line) {
-            let d = mesh::densify(&piece, 3.0);
+            let d = mesh::densify_on(&piece, 3.0, gz);
             let g: Vec<f64> = d.iter().map(|p| gz(p[0], p[1])).collect();
             let tram = is(t, "railway", &["tram"]);
             if !tram {
@@ -859,7 +875,7 @@ pub fn build(
                 _ => continue,
             });
             for piece in cut(line.clone()) {
-                let mut m = mesh::ribbon(&mesh::densify(&piece, 3.0), wd, 0.06);
+                let mut m = mesh::ribbon(&mesh::densify_on(&piece, 3.0, gz), wd, 0.06);
                 m.drape(gz);
                 bins.get("ground_water", "water", C_WATER, 0.1).append(&m);
             }
