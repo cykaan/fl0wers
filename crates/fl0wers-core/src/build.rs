@@ -291,6 +291,9 @@ pub struct BuildOptions {
     /// Surface-minus-terrain heights (e.g. GEM-15) for buildings with no height on the map
     /// and none in `heights`.
     pub height_grid: Option<std::sync::Arc<crate::heightgrid::HeightGrid>>,
+    /// Leave out buildings first built up after this year (needs `settled`), to show a
+    /// place as it was, e.g. 2004.
+    pub built_by: Option<u16>,
 }
 
 /// Footprints to add where the map has no building, with their source.
@@ -336,6 +339,7 @@ impl Default for BuildOptions {
             props: None,
             footprints: None,
             height_grid: None,
+            built_by: None,
         }
     }
 }
@@ -358,6 +362,8 @@ pub struct Stats {
     pub props: Option<crate::props::Report>,
     /// Satellite footprints added where the map had no building.
     pub footprints: Option<crate::footprints::Merge>,
+    /// Buildings left out because they were built after `built_by`.
+    pub newer_dropped: usize,
     pub buildings: usize,
     pub building_parts: usize,
     pub outlines_hidden_by_parts: usize,
@@ -1003,13 +1009,50 @@ fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
 
 /// Build a scene from parsed OSM data.
 pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
-    let Some(extra) = opts.footprints.as_ref().filter(|f| !f.list.is_empty()) else {
+    let extra = opts.footprints.as_ref().filter(|f| !f.list.is_empty());
+    let cut = opts.built_by.zip(opts.settled.as_ref());
+    if extra.is_none() && cut.is_none() {
         return build_map(osm, opts, None);
-    };
-    // buildings the map lacks, from satellite footprints
+    }
     let mut more = osm.clone();
-    let m = crate::footprints::merge(&mut more, &extra.list, &extra.label);
-    build_map(&more, opts, Some((m, extra.credit.clone())))
+    // buildings the map lacks, from satellite footprints
+    let m = extra.map(|e| {
+        (
+            crate::footprints::merge(&mut more, &e.list, &e.label),
+            e.credit.clone(),
+        )
+    });
+    // buildings that were not there yet in the chosen year
+    let mut dropped = 0;
+    if let Some((year, g)) = cut {
+        let nodes = &more.nodes;
+        more.ways.retain(|w| {
+            if !w.tags.contains_key("building") && !w.tags.contains_key("building:part") {
+                return true;
+            }
+            let pts: Vec<[f64; 2]> = w
+                .refs
+                .iter()
+                .filter_map(|r| nodes.get(r))
+                .map(|n| [n.lat, n.lon])
+                .collect();
+            // only outlines 30 m pixels cannot miss count as built after 2015 on bare ground:
+            // a small village house may simply be too small for the data
+            let k = 111_195.0 * pts.first().map_or(1.0, |p| p[0].to_radians().cos());
+            let area = pts
+                .windows(2)
+                .map(|e| (e[0][1] * e[1][0] - e[1][1] * e[0][0]) * k * 111_195.0)
+                .sum::<f64>()
+                .abs()
+                / 2.0;
+            let newer = g.year_of(&pts, area >= 400.0).is_some_and(|y| y > year);
+            dropped += newer as usize;
+            !newer
+        });
+    }
+    let (scene, mut st) = build_map(&more, opts, m);
+    st.newer_dropped = dropped;
+    (scene, st)
 }
 
 fn build_map(
@@ -2667,5 +2710,47 @@ mod tests {
         assert_eq!(rings.len(), 1);
         assert_eq!(rings[0].first(), rings[0].last());
         assert_eq!(rings[0].len(), 7);
+    }
+
+    #[test]
+    fn built_by_leaves_out_newer_buildings() {
+        // two 10 m houses side by side: the west one on ground built up in 1990, the east
+        // one on ground first built up in 2010
+        let sq = |id: i64, lon: f64| {
+            let d = 0.0001;
+            format!(
+                r#"<node id="{a}" lat="40.0" lon="{l0}"/><node id="{b}" lat="40.0" lon="{l1}"/><node id="{c}" lat="40.0001" lon="{l1}"/><node id="{e}" lat="40.0001" lon="{l0}"/>
+<way id="{id}"><nd ref="{a}"/><nd ref="{b}"/><nd ref="{c}"/><nd ref="{e}"/><nd ref="{a}"/><tag k="building" v="house"/></way>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                e = id * 10 + 4,
+                l0 = lon,
+                l1 = lon + d
+            )
+        };
+        let xml = format!(
+            r#"<osm version="0.6">{}{}</osm>"#,
+            sq(1, 30.0),
+            sq(2, 30.001)
+        );
+        let osm = crate::osm::parse(&xml).unwrap();
+        let g = crate::settled::Settled {
+            lon0: 29.999,
+            lat0: 40.001,
+            px: 0.001,
+            w: 3,
+            h: 2,
+            data: vec![1990, 1990, 2010, 1990, 1990, 2010],
+            source: String::new(),
+        };
+        let mut o = BuildOptions::default();
+        o.settled = Some(std::sync::Arc::new(g));
+        assert_eq!(build(&osm, &o).1.buildings, 2);
+        o.built_by = Some(2004);
+        let (_, st) = build(&osm, &o);
+        assert_eq!((st.buildings, st.newer_dropped), (1, 1));
+        o.built_by = Some(2012);
+        assert_eq!(build(&osm, &o).1.newer_dropped, 0);
     }
 }

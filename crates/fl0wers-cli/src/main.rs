@@ -105,6 +105,8 @@ OPTIONS:
                              when each spot was first built up (DLR World Settlement Footprint
                              Evolution, 30 m, 1985-2015): a style hint for buildings the map
                              gives neither type nor height (new districts: blocks, TOKİ)
+      --built-by <year>      leave out buildings first built up after that year (e.g. 2004),
+                             by the same data; turns --settled auto on if it is not given
       --pcg <file.json>      also write the level as data for procedural tools (Unreal PCG and
                              the like): footprints, heights, styles, street fronts, road centre
                              lines with class and width, trees (engine packages get it too)
@@ -552,6 +554,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut piap_box: Option<[f64; 4]> = None;
     let mut piap_facades = false;
     let mut settled: Option<&String> = None;
+    let auto = "auto".to_string();
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
     let mut quiet = false;
@@ -842,6 +845,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.pcg = true;
             }
             "--settled" => settled = Some(need(&mut it, a)?),
+            "--built-by" => {
+                let v = need(&mut it, a)?;
+                let y: u16 = v.parse().ok().filter(|y| (1985..=2015).contains(y)).ok_or_else(|| {
+                    format!("--built-by wants a year from 1985 to 2015 (the data's span), got '{v}'")
+                })?;
+                opts.built_by = Some(y);
+            }
             "--fresh" => osmfetch::FRESH.store(true, std::sync::atomic::Ordering::Relaxed),
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
                 it.next();
@@ -981,7 +991,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             h.licence
         );
     }
-    if let Some(src) = settled {
+    if let Some(src) = settled.or(opts.built_by.map(|_| &auto)) {
         let bbox = match opts.clip {
             Some((c, r)) => {
                 let (dla, dlo) = (
@@ -1142,6 +1152,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "piap: {id} -> {dir}: {} building records, {} trees, {} game buildings, {} sections in {} tiles, {:.0}% of the walking grid blocked",
             r.records, r.trees, r.game_buildings, r.sections, r.tiles, r.blocked_share * 100.0
         );
+        if let Some(y) = opts.built_by {
+            eprintln!(
+                "piap: built by {y}: {} newer buildings left out",
+                st.newer_dropped
+            );
+        }
     }
     if let serde_json::Value::Object(m) = &mut scene.extras {
         m.insert("recipe".into(), recipe_of(&args[1..]));
@@ -1297,6 +1313,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                         .map(|(k, v)| format!("{k} {v}"))
                         .collect::<Vec<_>>()
                         .join(", ")
+                );
+            }
+            if let Some(y) = opts.built_by {
+                println!(
+                    "built by {y}: {} newer buildings left out",
+                    st.newer_dropped
                 );
             }
             if let Some(f) = st.footprints {

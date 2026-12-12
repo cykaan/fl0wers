@@ -353,7 +353,8 @@ impl Server {
             }
             o.heights = Some(Arc::new(h));
         }
-        if a["settled"].as_bool() == Some(true) {
+        o.built_by = a["built_by"].as_u64().map(|y| y.clamp(1985, 2015) as u16);
+        if a["settled"].as_bool() == Some(true) || o.built_by.is_some() {
             let bbox = match o.clip {
                 Some((c, r)) => {
                     let (dla, dlo) = (
@@ -935,6 +936,7 @@ fn tools() -> Value {
                     "radius_m": {"type": "number", "minimum": 30, "maximum": 1000, "description": "Radius in metres (default 250)."},
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
                     "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
+                    "built_by": {"type": "integer", "description": "Leave out buildings first built up after this year (1985-2015, same data as settled), e.g. 2004 to show a place as it was then. Turns settled on."},
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
                     "height_grid": {"type": "boolean", "description": "Building heights where the map has none from Google's GEM-15 (15 m surface minus terrain, CC BY 4.0, commercial use allowed; cached in out_dir/gem). Default false."},
                     "footprints": {"type": "boolean", "description": "Add the buildings the map lacks from Microsoft's satellite building footprints (ODbL; cached in out_dir/msb). The map's own buildings win where both exist. Default false."},
