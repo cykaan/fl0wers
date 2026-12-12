@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Umumi tuvalet kulübesi (amenity=toilets, bina içinde değil) — Forma-TR (sculta) betiği.
+# Değişkenler: en (m), boy (m). Kapılar -Y yüzünde.
+govde = box(en, 2.4, boy*0.9, z0=0) | mat("wc_govde", color=(0.4,0.55,0.45), roughness=0.6)
+kapi = box(0.85, 0.04, 2.0, z0=0) | move(en*0.22, -1.21, 0) | mirror(x) | mat("wc_kapi", color=(0.85,0.85,0.82), roughness=0.4)
+cati = box(en+0.3, 2.7, boy*0.1, z0=boy*0.9) | mat("cati_koyu", color=(0.3,0.3,0.32), roughness=0.6)
+levha = box(0.6, 0.04, 0.3, z0=boy*0.78) | move(0, -1.22, 0) | mat("wc_levha", color=(0.1,0.35,0.7), roughness=0.4)

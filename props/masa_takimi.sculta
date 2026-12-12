@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Kafe/lokanta dış masası (outdoor_seating=yes) — Forma-TR (sculta) betiği. Şemsiyeli masa
+# ve dört sandalye. Değişkenler: cap = şemsiye çapı (m).
+masa = cyl(0.4, 0.04, z0=0.72, segs=24) | mat("masa_beyaz", color=(0.92,0.92,0.9), roughness=0.4)
+ayak = cyl(0.04, 0.72, z0=0, segs=8) | mat("masa_metal", color=(0.35,0.36,0.38), metallic=0.7, roughness=0.4)
+oturak = box(0.42, 0.42, 0.04, z0=0.45) | move(0.7, 0, 0) | mirror(x) | mat("sandalye", color=(0.55,0.35,0.2), roughness=0.6)
+oturak2 = box(0.42, 0.42, 0.04, z0=0.45) | move(0, 0.7, 0) | mirror(y) | mat("sandalye", color=(0.55,0.35,0.2), roughness=0.6)
+sirt = box(0.04, 0.42, 0.45, z0=0.47) | move(0.9, 0, 0) | mirror(x) | mat("sandalye", color=(0.55,0.35,0.2), roughness=0.6)
+sirt2 = box(0.42, 0.04, 0.45, z0=0.47) | move(0, 0.9, 0) | mirror(y) | mat("sandalye", color=(0.55,0.35,0.2), roughness=0.6)
+sop = cyl(0.025, 2.2, z0=0.76, segs=8) | mat("masa_metal", color=(0.35,0.36,0.38), metallic=0.7, roughness=0.4)
+semsiye = cone(cap/2, 0.05, 0.45, segs=8) | move(0, 0, 2.45) | mat("semsiye", color=(0.85,0.2,0.18), roughness=0.7)

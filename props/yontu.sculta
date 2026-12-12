@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Yontu / soyut heykel (artwork_type=sculpture|installation) — Forma-TR (sculta) betiği.
+# Değişkenler: boy (m). Alçak kaide üstünde üst üste dönen taş/metal bloklar.
+kaide = box(boy*0.4, boy*0.4, boy*0.08, z0=0) | mat("granit", color=(0.5,0.5,0.52), roughness=0.75)
+a = box(boy*0.22, boy*0.16, boy*0.34, z0=boy*0.08) | rot(0, 0, 15) | mat("corten", color=(0.48,0.24,0.12), metallic=0.4, roughness=0.7)
+b = box(boy*0.18, boy*0.14, boy*0.3, z0=0) | rot(0, 0, -25) | move(boy*0.03, 0, boy*0.42) | mat("corten", color=(0.48,0.24,0.12), metallic=0.4, roughness=0.7)
+c = torus(boy*0.12, boy*0.03, segs=32, rings=12) | rot(90, 0, 20) | move(0, 0, boy*0.86) | mat("celik_parlak", color=(0.78,0.8,0.82), metallic=0.95, roughness=0.15)

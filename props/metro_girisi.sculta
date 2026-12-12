@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Metro girişi (railway=subway_entrance) — Forma-TR (sculta) betiği. Yere inen merdiven
+# boşluğunun çevresinde korkuluk, cam saçak ve "M" direği. Giriş -Y yüzünden.
+# Değişkenler: en (m), uzunluk (m).
+k = 0.05
+yan = box(k, uzunluk, 1.0, z0=0) | move(en/2, uzunluk/2, 0) | mirror(x) | mat("paslanmaz", color=(0.75,0.76,0.78), metallic=0.9, roughness=0.25)
+arka = box(en, k, 1.0, z0=0) | move(0, uzunluk, 0) | mat("paslanmaz", color=(0.75,0.76,0.78), metallic=0.9, roughness=0.25)
+bosluk = box(en-0.1, uzunluk-0.05, 0.02, z0=0) | move(0, uzunluk/2, 0) | mat("merdiven_karanlik", color=(0.12,0.12,0.13), roughness=0.8)
+dikme = cyl(0.06, 2.6, z0=0, segs=12) | move(en/2, uzunluk, 0) | mirror(x) | mat("paslanmaz", color=(0.75,0.76,0.78), metallic=0.9, roughness=0.25)
+sacak = box(en+0.4, uzunluk*0.6, 0.06, z0=2.6) | move(0, uzunluk*0.7, 0) | mat("cam_sacak", color=(0.6,0.72,0.78), roughness=0.05)
+direk = cyl(0.06, 3.0, z0=0, segs=12) | move(-en/2-0.5, -0.2, 0) | mat("paslanmaz", color=(0.75,0.76,0.78), metallic=0.9, roughness=0.25)
+levha = box(0.55, 0.08, 0.55, z0=3.0) | move(-en/2-0.5, -0.2, 0) | mat("metro_kirmizi", color=(0.8,0.1,0.12), roughness=0.4)

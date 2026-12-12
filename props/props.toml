@@ -32,12 +32,36 @@ default = { boy = 4.0 }
 range = { boy = [2.0, 15.0] }
 
 [[prop]]
-name = "heykel"
+name = "bust"
 match = { historic = "memorial", memorial = "bust" }
-script = "heykel.sculta"
+script = "bust.sculta"
 params = { boy = "height" }
-default = { boy = 4.0 }
-range = { boy = [2.0, 15.0] }
+default = { boy = 2.6 }
+range = { boy = [1.5, 6.0] }
+
+[[prop]]
+name = "bust"
+match = { tourism = "artwork", artwork_type = "bust" }
+script = "bust.sculta"
+params = { boy = "height" }
+default = { boy = 2.6 }
+range = { boy = [1.5, 6.0] }
+
+[[prop]]
+name = "yontu"
+match = { tourism = "artwork", artwork_type = "sculpture" }
+script = "yontu.sculta"
+params = { boy = "height" }
+default = { boy = 3.5 }
+range = { boy = [1.0, 15.0] }
+
+[[prop]]
+name = "yontu"
+match = { tourism = "artwork", artwork_type = "installation" }
+script = "yontu.sculta"
+params = { boy = "height" }
+default = { boy = 3.5 }
+range = { boy = [1.0, 15.0] }
 
 # Saat kulesi, çoğu zaman yalnızca adıyla (historic=monument + name=... Saat Kulesi).
 # Genişlik alandan alınmaz: haritada çizilen alan çoğu zaman kulenin çevresindeki sekidir.
@@ -105,3 +129,130 @@ script = "bufe.sculta"
 params = { en = ["width", "_size"], derinlik = "depth", boy = "height" }
 default = { en = 2.6, derinlik = 2.0, boy = 2.8 }
 range = { en = [1.5, 8.0], derinlik = [1.2, 6.0], boy = [2.2, 4.5] }
+
+# ---- Kent eşyası / street things -------------------------------------------------------
+# Bina çizgisinin içinde işaretlenenler (ATM, kafe masası, taksi durağı) binanın yola bakan
+# duvarının önüne alınır; indoor/level/location=indoor etiketliler alınmaz (model konmaz).
+
+[[prop]]
+name = "atm"
+match = { amenity = "atm" }
+script = "atm.sculta"
+params = { boy = "height" }
+default = { boy = 2.1 }
+range = { boy = [1.6, 2.6] }
+
+[[prop]]
+name = "kamera"
+match = { man_made = "surveillance" }
+unless = { "camera:mount" = ["wall", "ceiling", "building"], "surveillance" = ["indoor"], "support" = ["wall_mounted", "ceiling"] }
+script = "kamera.sculta"
+params = { boy = "height" }
+default = { boy = 5.0 }
+range = { boy = [3.0, 10.0] }
+
+[[prop]]
+name = "metro_girisi"
+match = { railway = "subway_entrance" }
+script = "metro_girisi.sculta"
+params = { en = "width" }
+default = { en = 2.6, uzunluk = 6.0 }
+range = { en = [1.5, 6.0], uzunluk = [3.0, 12.0] }
+
+[[prop]]
+name = "taksi_duragi"
+match = { amenity = "taxi" }
+script = "taksi_duragi.sculta"
+params = { en = ["width", "_size"], boy = "height" }
+default = { en = 3.0, boy = 2.7 }
+range = { en = [2.0, 6.0], boy = [2.3, 3.5] }
+
+[[prop]]
+name = "asansor"
+match = { highway = "elevator" }
+script = "asansor.sculta"
+params = { boy = "height" }
+default = { boy = 6.0 }
+range = { boy = [3.0, 30.0] }
+
+[[prop]]
+name = "wc"
+match = { amenity = "toilets" }
+script = "wc.sculta"
+params = { en = ["width", "_size"], boy = "height" }
+default = { en = 3.0, boy = 2.8 }
+range = { en = [2.0, 8.0], boy = [2.4, 4.0] }
+
+[[prop]]
+name = "bisiklet"
+match = { amenity = "bicycle_parking" }
+script = "bisiklet.sculta"
+params = { uzunluk = ["length", "_size"] }
+default = { uzunluk = 4.0 }
+range = { uzunluk = [2.0, 12.0] }
+
+[[prop]]
+name = "bisiklet"
+match = { amenity = "bicycle_rental" }
+script = "bisiklet.sculta"
+params = { uzunluk = ["length", "_size"] }
+default = { uzunluk = 4.0 }
+range = { uzunluk = [2.0, 12.0] }
+
+[[prop]]
+name = "sarj"
+match = { amenity = "charging_station" }
+script = "sarj.sculta"
+params = { boy = "height" }
+default = { boy = 1.6 }
+range = { boy = [1.0, 2.5] }
+
+[[prop]]
+name = "otopark_saati"
+match = { vending = "parking_tickets" }
+script = "otopark_saati.sculta"
+params = { boy = "height" }
+default = { boy = 1.6 }
+range = { boy = [1.2, 2.2] }
+
+[[prop]]
+name = "masa_takimi"
+match = { amenity = "cafe", outdoor_seating = "yes" }
+script = "masa_takimi.sculta"
+default = { cap = 2.4 }
+range = { cap = [1.6, 3.5] }
+
+[[prop]]
+name = "masa_takimi"
+match = { amenity = "restaurant", outdoor_seating = "yes" }
+script = "masa_takimi.sculta"
+default = { cap = 2.4 }
+range = { cap = [1.6, 3.5] }
+
+[[prop]]
+name = "masa_takimi"
+match = { amenity = "bar", outdoor_seating = "yes" }
+script = "masa_takimi.sculta"
+default = { cap = 2.4 }
+range = { cap = [1.6, 3.5] }
+
+[[prop]]
+name = "masa_takimi"
+match = { amenity = "pub", outdoor_seating = "yes" }
+script = "masa_takimi.sculta"
+default = { cap = 2.4 }
+range = { cap = [1.6, 3.5] }
+
+[[prop]]
+name = "masa_takimi"
+match = { amenity = "fast_food", outdoor_seating = "yes" }
+script = "masa_takimi.sculta"
+default = { cap = 2.4 }
+range = { cap = [1.6, 3.5] }
+
+[[prop]]
+name = "masa_takimi"
+match = { amenity = "ice_cream", outdoor_seating = "yes" }
+script = "masa_takimi.sculta"
+default = { cap = 2.4 }
+range = { cap = [1.6, 3.5] }
