@@ -87,6 +87,11 @@ OPTIONS:
                              holding it); options given here override it
       --fresh                download the map again even if a copy from the last week is
                              cached (map downloads are kept for 7 days)
+      --piap <dir>           also write a Persistent in a Pocket scene into <dir>: <id>.json,
+                             <id>.bin, <id>_bina.bin, <id>_agac.bin (facades are left to the
+                             game's kit unless --piap-facades); --piap-id <id> names it,
+                             --piap-box s,w,n,e sets the area, --piap-ayar <ayar.json> reads
+                             entry, walkable area, game buildings and colours from PIAP
       --footprints auto|<file>
                              add the buildings the map lacks from satellite footprints:
                              auto = Microsoft Global ML Building Footprints (ODbL, cached),
@@ -541,6 +546,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut canopy = false;
     let mut footprints: Option<&String> = None;
     let mut height_grid = false;
+    let mut piap_dir: Option<&String> = None;
+    let mut piap_id: Option<&String> = None;
+    let mut piap_ayar: Option<&String> = None;
+    let mut piap_box: Option<[f64; 4]> = None;
+    let mut piap_facades = false;
     let mut settled: Option<&String> = None;
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
@@ -797,6 +807,18 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
             "--footprints" => footprints = Some(need(&mut it, a)?),
+            "--piap" => piap_dir = Some(need(&mut it, a)?),
+            "--piap-id" => piap_id = Some(need(&mut it, a)?),
+            "--piap-ayar" => piap_ayar = Some(need(&mut it, a)?),
+            "--piap-facades" => piap_facades = true,
+            "--piap-box" => {
+                let v = need(&mut it, a)?;
+                let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if p.len() != 4 || p[0] >= p[2] || p[1] >= p[3] {
+                    return Err(format!("--piap-box wants south,west,north,east, got '{v}'"));
+                }
+                piap_box = Some([p[0], p[1], p[2], p[3]]);
+            }
             "--height-grid" => {
                 height_grid = match need(&mut it, a)?.as_str() {
                     "auto" | "gem15" | "on" => true,
@@ -980,6 +1002,27 @@ fn run(args: Vec<String>) -> Result<(), String> {
             Err(e) => eprintln!("note: {e}; styles from the map only"),
         }
     }
+    // PIAP scene: the area, centred; level data on; the game dresses facades itself
+    let piap_area = if piap_dir.is_some() {
+        let b = match (piap_box, opts.clip) {
+            (Some(b), _) => b,
+            (None, Some((c, r))) => {
+                let (dla, dlo) = (r / 111_195.0, r / (111_195.0 * c[0].to_radians().cos()));
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            (None, None) => dem::osm_bbox(&xml).ok_or("--piap: the map has no nodes")?,
+        };
+        if opts.origin.is_none() {
+            opts.origin = Some(([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], None));
+        }
+        opts.pcg = true;
+        if !piap_facades {
+            opts.facades = false;
+        }
+        Some(b)
+    } else {
+        None
+    };
     if let Some(src) = footprints {
         let bbox = match opts.clip {
             Some((c, r)) => {
@@ -1065,6 +1108,41 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
     }
     let (mut scene, st) = build_from_osm(&xml, &opts).map_err(|e| e.to_string())?;
+    if let (Some(dir), Some(bbox)) = (piap_dir, piap_area) {
+        let id = piap_id
+            .map(|s| s.as_str())
+            .or_else(|| {
+                std::path::Path::new(dir.as_str())
+                    .file_name()
+                    .and_then(|n| n.to_str())
+            })
+            .unwrap_or("sahne")
+            .to_string();
+        let settings: serde_json::Value = match piap_ayar {
+            Some(f) => serde_json::from_str(
+                &std::fs::read_to_string(f.as_str())
+                    .map_err(|e| format!("cannot read {f}: {e}"))?,
+            )
+            .map_err(|e| format!("{f}: {e}"))?,
+            None => serde_json::Value::Null,
+        };
+        let files = fl0wers_core::piap::export(&scene, &id, bbox, &settings, &|_, _| 0)?;
+        let d = std::path::Path::new(dir.as_str());
+        std::fs::create_dir_all(d).map_err(|e| format!("{dir}: {e}"))?;
+        for (name, bytes) in [
+            (format!("{id}.json"), files.json.as_bytes()),
+            (format!("{id}.bin"), &files.mesh[..]),
+            (format!("{id}_bina.bin"), &files.buildings[..]),
+            (format!("{id}_agac.bin"), &files.trees[..]),
+        ] {
+            std::fs::write(d.join(&name), bytes).map_err(|e| format!("{name}: {e}"))?;
+        }
+        let r = &files.report;
+        eprintln!(
+            "piap: {id} -> {dir}: {} building records, {} trees, {} game buildings, {} sections in {} tiles, {:.0}% of the walking grid blocked",
+            r.records, r.trees, r.game_buildings, r.sections, r.tiles, r.blocked_share * 100.0
+        );
+    }
     if let serde_json::Value::Object(m) = &mut scene.extras {
         m.insert("recipe".into(), recipe_of(&args[1..]));
     }

@@ -191,6 +191,7 @@ name = "fl0wers-core"
 version = "0.8.0"
 dependencies = [
  "earcutr",
+ "miniz_oxide 0.8.9",
  "png",
  "quick-xml",
  "serde_json",

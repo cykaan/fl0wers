@@ -1772,6 +1772,13 @@ fn build_map(
                     g.year_of(&pts, false)
                 }),
                 "seed": bseed(c, "pcg"),
+                "roof": format!("{shape:?}").to_ascii_lowercase(),
+                "wall_colour": [wall_c[0], wall_c[1], wall_c[2]],
+                "worship": worship,
+                "minaret": minaret,
+                "historic": t.contains_key("historic") || t.contains_key("heritage"),
+                "name": t.get("name").cloned(),
+                "footprint_source": t.get(crate::footprints::SOURCE_TAG).cloned(),
             }));
         }
         if opts.gameplay && min_z < 0.5 {

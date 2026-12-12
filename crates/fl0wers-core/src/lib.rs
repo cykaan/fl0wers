@@ -21,6 +21,7 @@ pub mod interior;
 pub mod mesh;
 pub mod openings;
 pub mod osm;
+pub mod piap;
 pub mod props;
 pub mod render;
 pub mod roof;
