@@ -67,7 +67,7 @@ def maskele(metin: str, anahtar: str) -> str:
     return re.sub(r"nvapi-[A-Za-z0-9_-]{8,}", "[REDACTED]", metin)
 
 
-def kimi(anahtar: str, kullanici: str) -> str:
+def kimi(anahtar: str, kullanici: str) -> tuple[str, str]:
     """Denetçiyi çağırır; geçici hatalarda artan beklemeyle yeniden dener."""
     govde = json.dumps(
         {
@@ -77,7 +77,7 @@ def kimi(anahtar: str, kullanici: str) -> str:
                 {"role": "user", "content": kullanici},
             ],
             "temperature": 0.2,
-            "max_tokens": 4096,
+            "max_tokens": int(os.environ.get("KIMI_MAX_TOKENS", "32768")),
         }
     ).encode("utf-8")
     son_hata = ""
@@ -92,9 +92,16 @@ def kimi(anahtar: str, kullanici: str) -> str:
             },
         )
         try:
-            with urllib.request.urlopen(istek, timeout=600) as cevap:
+            with urllib.request.urlopen(istek, timeout=900) as cevap:
                 veri = json.load(cevap)
-            return veri["choices"][0]["message"]["content"] or ""
+            secim = veri["choices"][0]
+            mesaj = secim.get("message") or {}
+            bilgi = (
+                f"bitiş nedeni: {secim.get('finish_reason')}, "
+                f"kullanım: {json.dumps(veri.get('usage') or {}, ensure_ascii=False)}, "
+                f"düşünme metni: {len(mesaj.get('reasoning_content') or '')} karakter"
+            )
+            return (mesaj.get("content") or ""), bilgi
         except urllib.error.HTTPError as hata:
             son_hata = f"HTTP {hata.code}"
             if hata.code != 429 and hata.code < 500:
@@ -145,19 +152,22 @@ def main() -> int:
         + f"\nFARK:\n{diff}"
     )
     try:
-        cevap = kimi(anahtar, istek)
+        cevap, bilgi = kimi(anahtar, istek)
     except (TimeoutError, RuntimeError, KeyError, ValueError) as hata:
         yaz("DENETLENEMEDİ", f"Denetçi çalıştırılamadı: {hata}")
         return DENETLENEMEDI
 
     karar = son_satir(cevap)
     if karar == "TEMIZ":
-        yaz("TEMIZ", cevap)
+        yaz("TEMIZ", f"{cevap}\n\n_{bilgi}_")
         return 0
     if karar == "DUZELT":
-        yaz("DUZELT", cevap)
+        yaz("DUZELT", f"{cevap}\n\n_{bilgi}_")
         return 1
-    yaz("DENETLENEMEDİ", "Denetçi cevabının son satırı TEMIZ veya DUZELT değil.\n\n" + cevap)
+    yaz(
+        "DENETLENEMEDİ",
+        f"Denetçi cevabının son satırı TEMIZ veya DUZELT değil ({bilgi}).\n\n" + (cevap or "(boş cevap)"),
+    )
     return DENETLENEMEDI
 
 
