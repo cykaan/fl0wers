@@ -92,6 +92,9 @@ OPTIONS:
                              game's kit unless --piap-facades); --piap-id <id> names it,
                              --piap-box s,w,n,e sets the area, --piap-ayar <ayar.json> reads
                              entry, walkable area, game buildings and colours from PIAP
+                             settings, and war damage (fighting points, front lines,
+                             barricades, protected buildings); --piap-no-damage leaves
+                             every building intact
       --footprints auto|<file>
                              add the buildings the map lacks from satellite footprints:
                              auto = Microsoft Global ML Building Footprints (ODbL, cached),
@@ -553,6 +556,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut piap_ayar: Option<&String> = None;
     let mut piap_box: Option<[f64; 4]> = None;
     let mut piap_facades = false;
+    let mut piap_damage = true;
     let mut settled: Option<&String> = None;
     let auto = "auto".to_string();
     let mut pcg_out: Option<&String> = None;
@@ -814,6 +818,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--piap-id" => piap_id = Some(need(&mut it, a)?),
             "--piap-ayar" => piap_ayar = Some(need(&mut it, a)?),
             "--piap-facades" => piap_facades = true,
+            "--piap-no-damage" => piap_damage = false,
             "--piap-box" => {
                 let v = need(&mut it, a)?;
                 let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -1136,7 +1141,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             .map_err(|e| format!("{f}: {e}"))?,
             None => serde_json::Value::Null,
         };
-        let files = fl0wers_core::piap::export(&scene, &id, bbox, &settings, &|_, _| 0)?;
+        let files = fl0wers_core::piap::export(&scene, &id, bbox, &settings, piap_damage)?;
         let d = std::path::Path::new(dir.as_str());
         std::fs::create_dir_all(d).map_err(|e| format!("{dir}: {e}"))?;
         for (name, bytes) in [
@@ -1152,6 +1157,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "piap: {id} -> {dir}: {} building records, {} trees, {} game buildings, {} sections in {} tiles, {:.0}% of the walking grid blocked",
             r.records, r.trees, r.game_buildings, r.sections, r.tiles, r.blocked_share * 100.0
         );
+        if r.states[1] + r.states[2] > 0 {
+            eprintln!(
+                "piap: war damage: {} intact, {} damaged, {} ruined",
+                r.states[0], r.states[1], r.states[2]
+            );
+        }
         if let Some(y) = opts.built_by {
             eprintln!(
                 "piap: built by {y}: {} newer buildings left out",

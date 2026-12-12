@@ -111,6 +111,259 @@ fn signed_area(r: &[P]) -> f64 {
 
 /// A colour section name the game knows (it picks the surface material by name), for a
 /// Fl0wers material.
+/// War damage the way PIAP's city tool (`Tools/sehir/isle.py`) places it: a base chance
+/// (`taban_hasar`), raised near fighting points (`odaklar`: middle, radius, strength) and
+/// front lines (`hatlar`). A building is ruined when its roll is under 0.55 × chance,
+/// damaged under the chance. Places of worship were rebuilt after the war (intact, shell
+/// hits patched with orange bricks) unless chaos rules the city (`kaos`); historic and
+/// protected (`korunan`, by name) buildings are at most damaged.
+pub struct Damage {
+    pub on: bool,
+    pub chaos: bool,
+    base: f64,
+    points: Vec<(P, f64, f64)>,
+    lines: Vec<(Vec<P>, f64, f64)>,
+    pub protected: Vec<String>,
+    pub barricades: Vec<Vec<P>>,
+}
+
+impl Damage {
+    fn from_settings(s: &Value, ll: &dyn Fn(&Value) -> Option<P>, on: bool) -> Damage {
+        let num = |v: &Value, d: f64| v.as_f64().unwrap_or(d);
+        let list = |k: &str| s[k].as_array().cloned().unwrap_or_default();
+        Damage {
+            on: on && !s.is_null(),
+            chaos: s["kaos"].as_bool().unwrap_or(false),
+            base: num(&s["taban_hasar"], 0.08),
+            points: list("odaklar")
+                .iter()
+                .filter_map(|o| Some((ll(&o["p"])?, num(&o["r"], 300.0), num(&o["s"], 0.5))))
+                .collect(),
+            lines: list("hatlar")
+                .iter()
+                .map(|h| {
+                    let pts = h["p"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(ll).collect())
+                        .unwrap_or_default();
+                    (pts, num(&h["r"], 150.0), num(&h["s"], 0.5))
+                })
+                .collect(),
+            protected: list("korunan")
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
+            barricades: list("barikatlar")
+                .iter()
+                .map(|b| {
+                    b["p"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(ll).collect())
+                        .unwrap_or_default()
+                })
+                .collect(),
+        }
+    }
+
+    /// The chance of damage at `p` (0..1).
+    pub fn chance(&self, p: P) -> f64 {
+        let mut s = self.base;
+        for (c, r, k) in &self.points {
+            s = s.max(k * (1.0 - (p[0] - c[0]).hypot(p[1] - c[1]) / r).max(0.0));
+        }
+        for (l, r, k) in &self.lines {
+            let d = l
+                .windows(2)
+                .map(|w| seg_dist(p, w[0], w[1]))
+                .fold(f64::MAX, f64::min);
+            if d < f64::MAX {
+                s = s.max(k * (1.0 - d / r).max(0.0));
+            }
+        }
+        s.min(1.0)
+    }
+
+    /// 0 intact, 1 damaged, 2 ruined, for a building at `p` with the roll `roll` (0..1).
+    pub fn state(&self, p: P, roll: f64, worship: bool, kept: bool) -> u8 {
+        if !self.on {
+            return 0;
+        }
+        let ph = self.chance(p);
+        let st = if roll < ph * 0.55 {
+            2
+        } else if roll < ph {
+            1
+        } else {
+            0
+        };
+        if worship && !self.chaos {
+            0
+        } else if kept && !worship {
+            st.min(1)
+        } else {
+            st
+        }
+    }
+}
+
+/// A box of `size` (length, width, height) metres standing at `p`, turned by `a`.
+fn add_box(m: &mut crate::mesh::Mesh, p: P, z: f64, size: [f64; 3], a: f64) {
+    let (c, s) = (a.cos(), a.sin());
+    let (hx, hy) = (size[0] / 2.0, size[1] / 2.0);
+    let corner = |u: f64, v: f64| [p[0] + u * c - v * s, p[1] + u * s + v * c];
+    let r = [
+        corner(-hx, -hy),
+        corner(hx, -hy),
+        corner(hx, hy),
+        corner(-hx, hy),
+    ];
+    add_prism(m, &r, z, z + size[2]);
+}
+
+/// Walls and a flat top over the counter-clockwise ring `r`, from `z0` to `z1`.
+fn add_prism(m: &mut crate::mesh::Mesh, r: &[P], z0: f64, z1: f64) {
+    let mut quad = |q: [[f64; 3]; 4], n: [f32; 3]| {
+        let i0 = m.positions.len() as u32;
+        for v in q {
+            m.positions.push([v[0] as f32, v[1] as f32, v[2] as f32]);
+            m.normals.push(n);
+        }
+        m.indices.extend([i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3]);
+    };
+    for k in 0..r.len() {
+        let (a, b) = (r[k], r[(k + 1) % r.len()]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if l < 0.01 {
+            continue;
+        }
+        let n = [((b[1] - a[1]) / l) as f32, (-(b[0] - a[0]) / l) as f32, 0.0];
+        quad(
+            [
+                [a[0], a[1], z0],
+                [b[0], b[1], z0],
+                [b[0], b[1], z1],
+                [a[0], a[1], z1],
+            ],
+            n,
+        );
+    }
+    // top: a fan, enough for the small convex pieces used here
+    let i0 = m.positions.len() as u32;
+    for p in r {
+        m.positions.push([p[0] as f32, p[1] as f32, z1 as f32]);
+        m.normals.push([0.0, 0.0, 1.0]);
+    }
+    for k in 1..r.len().saturating_sub(1) as u32 {
+        m.indices.extend([i0, i0 + k, i0 + k + 1]);
+    }
+}
+
+/// A ruined building: its outer walls in 4 m pieces broken off at different heights, some
+/// burnt black, and rubble heaped inside.
+fn ruined_shell(
+    r: &[P],
+    z0: f64,
+    h: f64,
+    key: u64,
+    out: &mut BTreeMap<&'static str, crate::mesh::Mesh>,
+) {
+    let mut piece = 0u64;
+    for k in 0..r.len() {
+        let (a, b) = (r[k], r[(k + 1) % r.len()]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if l < 0.3 {
+            continue;
+        }
+        // inward (the ring runs counter-clockwise): 0.7 m thick
+        let (nx, ny) = (-(b[1] - a[1]) / l * 0.7, (b[0] - a[0]) / l * 0.7);
+        let n = (l / 4.0).ceil() as usize;
+        for i in 0..n {
+            let (t0, t1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+            let p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
+            let p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+            piece += 1;
+            let z = h * (0.15 + 0.6 * crate::seed::unit(key ^ piece, "piap-ruin"));
+            let burnt = crate::seed::unit(key ^ piece, "piap-burnt") < 0.35;
+            let m = out
+                .entry(if burnt { "yanik" } else { "walls_ruin" })
+                .or_default();
+            add_prism(
+                m,
+                &[p0, p1, [p1[0] + nx, p1[1] + ny], [p0[0] + nx, p0[1] + ny]],
+                z0,
+                z0 + z,
+            );
+        }
+    }
+    // rubble: boxes inside the outline
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in r {
+        x0 = x0.min(p[0]);
+        y0 = y0.min(p[1]);
+        x1 = x1.max(p[0]);
+        y1 = y1.max(p[1]);
+    }
+    let area = signed_area(r).abs();
+    let n = (area / 25.0).clamp(2.0, 30.0) as u64;
+    for i in 0..n * 3 {
+        let u = |s: &str| crate::seed::unit(key ^ (i + 1000), s);
+        let p = [x0 + (x1 - x0) * u("rx"), y0 + (y1 - y0) * u("ry")];
+        if !inside(p, r) {
+            continue;
+        }
+        add_box(
+            out.entry("moloz").or_default(),
+            p,
+            z0,
+            [
+                0.6 + 1.6 * u("sx"),
+                0.6 + 1.6 * u("sy"),
+                0.3 + 0.9 * u("sz"),
+            ],
+            u("a") * 3.1,
+        );
+    }
+}
+
+/// Repair patches on a rebuilt roof at height `z`: 3.5 m cells of site brick, thicker
+/// around one to three shell hits.
+fn brick_patches(r: &[P], z: f64, key: u64, m: &mut crate::mesh::Mesh) {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in r {
+        x0 = x0.min(p[0]);
+        y0 = y0.min(p[1]);
+        x1 = x1.max(p[0]);
+        y1 = y1.max(p[1]);
+    }
+    let hits: Vec<P> = (0..1 + (crate::seed::unit(key, "piap-hits") * 3.0) as u64)
+        .map(|i| {
+            let u = |s: &str| crate::seed::unit(key ^ (i + 77), s);
+            [x0 + (x1 - x0) * u("hx"), y0 + (y1 - y0) * u("hy")]
+        })
+        .collect();
+    const CELL: f64 = 3.5;
+    let mut y = y0;
+    let mut i = 0u64;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            i += 1;
+            let sq = [[x, y], [x + CELL, y], [x + CELL, y + CELL], [x, y + CELL]];
+            let near = hits
+                .iter()
+                .map(|h| (h[0] - x - CELL / 2.0).hypot(h[1] - y - CELL / 2.0))
+                .fold(f64::MAX, f64::min)
+                < CELL * 1.5;
+            let p = 0.28 * if near { 1.6 } else { 0.5 };
+            if sq.iter().all(|c| inside(*c, r)) && crate::seed::unit(key ^ i, "piap-brick") < p {
+                add_prism(m, &sq, z, z + 0.06);
+            }
+            x += CELL;
+        }
+        y += CELL;
+    }
+}
+
 fn section_for(material: &str, colour: [f32; 3]) -> String {
     let m = material;
     if m.starts_with("walls") {
@@ -169,14 +422,14 @@ fn colour_for(section: &str, srgb: [f32; 3], renk: &Value, turn: usize) -> [f64;
 
 /// Export `scene` (built with `pcg` on, so building records are there) for the area `bbox`
 /// (south, west, north, east) as scene `id`. `settings` is the PIAP settings JSON or Null.
-/// `state` gives each building record (by its index in the scene's PCG data) a state:
-/// 0 intact, 1 damaged, 2 ruined (default all intact).
+/// With `damage` on, war damage follows the settings the way PIAP's own city tool does
+/// (see [`Damage`]); off, every building stands intact.
 pub fn export(
     scene: &Scene,
     id: &str,
     bbox: [f64; 4],
     settings: &Value,
-    state: &dyn Fn(usize, &Value) -> u8,
+    damage: bool,
 ) -> Result<Files, String> {
     let pcg = scene
         .pcg
@@ -210,6 +463,155 @@ pub fn export(
 
     let mut rep = Report::default();
 
+    let empty = vec![];
+    let buildings = pcg["buildings"].as_array().unwrap_or(&empty);
+    let road_lines: Vec<(Vec<P>, bool)> = pcg["roads"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter_map(|r| {
+            let main = matches!(r["class"].as_str(), Some("arterial" | "collector"));
+            r["line"].as_array().map(|l| {
+                (
+                    l.iter()
+                        .filter_map(|p| Some(local([p[0].as_f64()?, p[1].as_f64()?])))
+                        .collect(),
+                    main,
+                )
+            })
+        })
+        .collect();
+    let roads: Vec<Vec<P>> = road_lines.iter().map(|r| r.0.clone()).collect();
+
+    // ---- war damage: one state per building, decided before the mesh so ruined
+    // buildings can lose their whole shape there
+    let dmg = Damage::from_settings(settings, &ll, damage);
+    let mut states: Vec<u8> = vec![0; buildings.len()];
+    let mut ruined: Vec<(Vec<P>, [f64; 4])> = Vec::new();
+    // extra shapes: ruined shells, rubble, burnt cars, sand bags, brick patches
+    let mut debris: BTreeMap<&'static str, crate::mesh::Mesh> = BTreeMap::new();
+    let ring_of = |b: &Value| -> Vec<P> {
+        let mut r: Vec<P> = b["footprint"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|p| Some(local([p[0].as_f64()?, p[1].as_f64()?])))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if signed_area(&r) < 0.0 {
+            r.reverse();
+        }
+        r
+    };
+    for (bi, b) in buildings.iter().enumerate() {
+        if !dmg.on || b["part"].as_bool() == Some(true) && b["min_z"].as_f64().unwrap_or(0.0) > 0.5
+        {
+            continue;
+        }
+        let ring = ring_of(b);
+        if ring.len() < 3 {
+            continue;
+        }
+        let n = ring.len() as f64;
+        let c = [
+            ring.iter().map(|p| p[0]).sum::<f64>() / n,
+            ring.iter().map(|p| p[1]).sum::<f64>() / n,
+        ];
+        let worship = b["worship"].as_bool() == Some(true) || b["minaret"].as_bool() == Some(true);
+        let kept = b["historic"].as_bool() == Some(true)
+            || b["name"]
+                .as_str()
+                .is_some_and(|nm| !nm.is_empty() && dmg.protected.iter().any(|k| k == nm));
+        let key = crate::seed::key_xy(c[0] + mid[0], c[1] + mid[1]);
+        let st = dmg.state(c, crate::seed::unit(key, "piap-damage"), worship, kept);
+        states[bi] = st;
+        let z0 = b["ground_z"].as_f64().unwrap_or(0.0);
+        let h = (b["top_z"].as_f64().unwrap_or(6.0) - z0).max(2.5);
+        if st == 2 {
+            let bb = ring
+                .iter()
+                .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, p| {
+                    [
+                        a[0].min(p[0]),
+                        a[1].min(p[1]),
+                        a[2].max(p[0]),
+                        a[3].max(p[1]),
+                    ]
+                });
+            ruined_shell(&ring, z0, h, key, &mut debris);
+            ruined.push((ring, bb));
+        } else if worship && b["worship"].as_bool() == Some(true) && !dmg.chaos {
+            // rebuilt after the war: shell hits patched with orange site bricks
+            if crate::seed::unit(key, "piap-patch") < 0.75 {
+                brick_patches(&ring, z0 + h, key, debris.entry("tugla").or_default());
+            }
+        }
+    }
+    if dmg.on {
+        // burnt cars on main roads, more where the fighting was
+        for (li, (line, main)) in road_lines.iter().enumerate() {
+            if !main {
+                continue;
+            }
+            let mut along = 0.0;
+            for (si, s) in line.windows(2).enumerate() {
+                let len = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]);
+                let mut t = (90.0 - along % 60.0) % 60.0;
+                while t < len {
+                    let p = [
+                        s[0][0] + (s[1][0] - s[0][0]) * t / len,
+                        s[0][1] + (s[1][1] - s[0][1]) * t / len,
+                    ];
+                    let key = crate::seed::mix((li as u64) << 32 | (si as u64) << 12 | t as u64);
+                    if in_area(p) && crate::seed::unit(key, "piap-car") < dmg.chance(p) * 1.4 {
+                        let a = (s[1][1] - s[0][1]).atan2(s[1][0] - s[0][0])
+                            + (crate::seed::unit(key, "piap-car-turn") - 0.5);
+                        let off = (crate::seed::unit(key, "piap-car-side") - 0.5) * 3.0;
+                        let q = [p[0] - a.sin() * off, p[1] + a.cos() * off];
+                        add_box(
+                            debris.entry("yanik").or_default(),
+                            q,
+                            0.0,
+                            [4.3, 1.8, 1.35],
+                            a,
+                        );
+                    }
+                    t += 60.0;
+                }
+                along += len;
+            }
+        }
+        // sand-bag barricades along the settings' lines
+        for line in &dmg.barricades {
+            for s in line.windows(2) {
+                let len = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]);
+                let a = (s[1][1] - s[0][1]).atan2(s[1][0] - s[0][0]);
+                let mut t = 0.0;
+                while t < len {
+                    let p = [
+                        s[0][0] + (s[1][0] - s[0][0]) * t / len,
+                        s[0][1] + (s[1][1] - s[0][1]) * t / len,
+                    ];
+                    let hgt =
+                        1.1 + 0.3 * crate::seed::unit(crate::seed::key_xy(p[0], p[1]), "piap-bag");
+                    add_box(debris.entry("kum").or_default(), p, 0.0, [1.2, 0.8, hgt], a);
+                    t += 1.25;
+                }
+            }
+        }
+    }
+    let ruin_hit = |p: P| -> bool {
+        ruined.iter().any(|(r, b)| {
+            p[0] >= b[0] - 0.4
+                && p[0] <= b[2] + 0.4
+                && p[1] >= b[1] - 0.4
+                && p[1] <= b[3] + 0.4
+                && (inside(p, r)
+                    || (0..r.len()).any(|k| seg_dist(p, r[k], r[(k + 1) % r.len()]) < 0.35))
+        })
+    };
+
     // ---- mesh: sections by colour, tiles of 250 m by triangle middle
     const TILE: f64 = 250.0;
     let mut sections: Vec<(String, [f64; 3])> = Vec::new();
@@ -222,6 +624,19 @@ pub fn export(
                         m: &crate::mesh::Mesh,
                         sections: &mut Vec<(String, [f64; 3])>| {
         let name = section_for(material, colour);
+        let flat = matches!(
+            name.as_str(),
+            "yol"
+                | "zemin"
+                | "yesil"
+                | "su"
+                | "beton"
+                | "kum"
+                | "tugla"
+                | "yanik"
+                | "moloz"
+                | "duvar_walls_ruin"
+        );
         let si = *sec_index.entry(name.clone()).or_insert_with(|| {
             let turn = sections
                 .iter()
@@ -235,6 +650,15 @@ pub fn export(
         let mut stack: Vec<[([f32; 3], [f32; 3]); 3]> = Vec::new();
         for t in m.indices.chunks_exact(3) {
             let v = [t[0] as usize, t[1] as usize, t[2] as usize];
+            if !flat && !ruined.is_empty() {
+                let c = local([
+                    v.iter().map(|i| m.positions[*i][0] as f64).sum::<f64>() / 3.0,
+                    v.iter().map(|i| m.positions[*i][1] as f64).sum::<f64>() / 3.0,
+                ]);
+                if ruin_hit(c) {
+                    continue;
+                }
+            }
             stack.push(v.map(|i| {
                 (
                     m.positions[i],
@@ -307,6 +731,21 @@ pub fn export(
             add_mesh(&format!("prop_{}", mat.name), mat.color, &m, &mut sections);
         }
     }
+    for (name, m) in debris.iter_mut() {
+        let colour: [f32; 3] = match *name {
+            "tugla" => [0.81, 0.55, 0.36],
+            "kum" => [0.76, 0.68, 0.52],
+            "yanik" => [0.17, 0.16, 0.15],
+            "moloz" => [0.62, 0.58, 0.53],
+            _ => [0.75, 0.72, 0.68],
+        };
+        // shapes were made in scene-local metres; add_mesh expects level coordinates
+        for p in &mut m.positions {
+            p[0] += mid[0] as f32;
+            p[1] += mid[1] as f32;
+        }
+        add_mesh(name, colour, m, &mut sections);
+    }
     let mut raw = b"PIAPSHR2".to_vec();
     raw.extend((tiles.len() as u32).to_le_bytes());
     for ((tx, ty), secs) in &tiles {
@@ -335,20 +774,6 @@ pub fn export(
     let mesh = zlib(&raw);
 
     // ---- building records and the walking grid
-    let empty = vec![];
-    let buildings = pcg["buildings"].as_array().unwrap_or(&empty);
-    let roads: Vec<Vec<P>> = pcg["roads"]
-        .as_array()
-        .unwrap_or(&empty)
-        .iter()
-        .filter_map(|r| {
-            r["line"].as_array().map(|l| {
-                l.iter()
-                    .filter_map(|p| Some(local([p[0].as_f64()?, p[1].as_f64()?])))
-                    .collect()
-            })
-        })
-        .collect();
     let road_dist = |p: P| -> f64 {
         roads
             .iter()
@@ -390,6 +815,24 @@ pub fn export(
             }
         }
     };
+    for line in &dmg.barricades {
+        for s in line.windows(2) {
+            let len = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]).max(0.01);
+            let (nx, ny) = (
+                -(s[1][1] - s[0][1]) / len * 0.5,
+                (s[1][0] - s[0][0]) / len * 0.5,
+            );
+            block(
+                &[
+                    [s[0][0] + nx, s[0][1] + ny],
+                    [s[1][0] + nx, s[1][1] + ny],
+                    [s[1][0] - nx, s[1][1] - ny],
+                    [s[0][0] - nx, s[0][1] - ny],
+                ],
+                &mut grid,
+            );
+        }
+    }
     let mut recs: Vec<u8> = Vec::new();
     let mut n_rec = 0u32;
     // for game buildings: (middle, footprint, height, state, name)
@@ -423,7 +866,7 @@ pub fn export(
             ring.reverse();
         }
         block(&ring, &mut grid);
-        let st = state(bi, b).min(2);
+        let st = states[bi];
         rep.states[st as usize] += 1;
         let h =
             (b["top_z"].as_f64().unwrap_or(6.0) - b["ground_z"].as_f64().unwrap_or(0.0)).max(2.5);
@@ -721,6 +1164,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn damage_follows_the_settings() {
+        let set = serde_json::json!({
+            "taban_hasar": 0.05,
+            "odaklar": [{"p": [0.0, 0.0], "r": 100.0, "s": 0.8}],
+            "korunan": ["Saat Kulesi"],
+            "barikatlar": [{"p": [[0.0, 0.0], [0.001, 0.0]]}],
+        });
+        // settings points are (lon, lat); here a plain 1:1 map so metres equal degrees
+        let ll = |v: &Value| -> Option<P> {
+            let a = v.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+        };
+        let d = Damage::from_settings(&set, &ll, true);
+        assert!((d.chance([0.0, 0.0]) - 0.8).abs() < 1e-9);
+        assert!((d.chance([50.0, 0.0]) - 0.4).abs() < 1e-9);
+        assert!((d.chance([500.0, 0.0]) - 0.05).abs() < 1e-9);
+        // at the middle: roll 0.3 < 0.8 × 0.55 → ruined; 0.6 → damaged; 0.9 → intact
+        assert_eq!(d.state([0.0, 0.0], 0.3, false, false), 2);
+        assert_eq!(d.state([0.0, 0.0], 0.6, false, false), 1);
+        assert_eq!(d.state([0.0, 0.0], 0.9, false, false), 0);
+        // places of worship were rebuilt; protected buildings at most damaged
+        assert_eq!(d.state([0.0, 0.0], 0.3, true, false), 0);
+        assert_eq!(d.state([0.0, 0.0], 0.3, false, true), 1);
+        assert_eq!(d.barricades.len(), 1);
+        // chaos: worship can fall too; damage off: all intact
+        let mut chaos = set.clone();
+        chaos["kaos"] = Value::Bool(true);
+        assert_eq!(
+            Damage::from_settings(&chaos, &ll, true).state([0.0, 0.0], 0.3, true, false),
+            2
+        );
+        assert_eq!(
+            Damage::from_settings(&set, &ll, false).state([0.0, 0.0], 0.3, false, false),
+            0
+        );
+    }
+
+    #[test]
     fn base64_matches_the_standard() {
         assert_eq!(base64(b""), "");
         assert_eq!(base64(b"f"), "Zg==");
@@ -757,7 +1238,7 @@ mod tests {
             "binalar": [{"Tur": "Han", "Ad": "Deneme Hanı", "p": [32.84975, 39.92057]}],
             "renkler": {"duvar": [[0.4, 0.37, 0.33]], "yol": [0.05, 0.05, 0.055]}
         });
-        let f = export(&scene, "deneme", bbox, &settings, &|_, _| 0).unwrap();
+        let f = export(&scene, "deneme", bbox, &settings, true).unwrap();
         let doc: Value = serde_json::from_str(&f.json).unwrap();
         // box: about 122 m x 102 m
         assert!(
