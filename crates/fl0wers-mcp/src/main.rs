@@ -11,6 +11,7 @@
 
 mod chmfetch;
 mod dem;
+mod msfetch;
 mod osmfetch;
 mod wsffetch;
 
@@ -378,6 +379,25 @@ impl Server {
                 lib,
                 a["forma_tr"].as_str().map(std::path::Path::new),
             )));
+        }
+        if a["footprints"].as_bool() == Some(true) {
+            let bbox = match o.clip {
+                Some((c, r)) => {
+                    let (dla, dlo) = (
+                        r * 1.05 / 111_195.0,
+                        r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
+                    );
+                    [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+                }
+                None => dem::osm_bbox(&xml).ok_or("footprints: the map has no nodes")?,
+            };
+            if let Ok(list) = msfetch::footprints_for(bbox, &out_dir.join("msb")) {
+                o.footprints = Some(Arc::new(fl0wers_core::build::ExtraFootprints {
+                    list,
+                    label: "microsoft".into(),
+                    credit: msfetch::CREDIT.into(),
+                }));
+            }
         }
         if a["canopy"].as_bool() == Some(true) {
             let bbox = match o.clip {
@@ -900,6 +920,7 @@ fn tools() -> Value {
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
                     "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
+                    "footprints": {"type": "boolean", "description": "Add the buildings the map lacks from Microsoft's satellite building footprints (ODbL; cached in out_dir/msb). The map's own buildings win where both exist. Default false."},
                     "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Forma-TR where the map has them. Without Forma-TR the ready-made models are used. Default true."},
                     "props_dir": {"type": "string", "description": "Your own prop library folder (props.toml + .sculta scripts), used before the built-in one."},
                     "forma_tr": {"type": "string", "description": "Path to Forma-TR's sculta program (or its folder) to make props in the sizes the map gives. Default: FL0WERS_FORMA_TR, else sculta on PATH."},

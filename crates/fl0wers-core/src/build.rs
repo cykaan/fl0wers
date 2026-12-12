@@ -285,6 +285,19 @@ pub struct BuildOptions {
     /// Props (fountains, statues, kiosks... modelled with Forma-TR) in place of the simple
     /// street-object shapes. None: no props.
     pub props: Option<std::sync::Arc<crate::props::Props>>,
+    /// Building outlines from outside the map (satellite footprints), added where the map
+    /// has no building.
+    pub footprints: Option<std::sync::Arc<ExtraFootprints>>,
+}
+
+/// Footprints to add where the map has no building, with their source.
+#[derive(Debug, Clone, Default)]
+pub struct ExtraFootprints {
+    pub list: Vec<crate::footprints::Footprint>,
+    /// Short source name for the ways' tag, e.g. "microsoft".
+    pub label: String,
+    /// Credit line for the attribution.
+    pub credit: String,
 }
 
 impl Default for BuildOptions {
@@ -318,6 +331,7 @@ impl Default for BuildOptions {
             canopy: None,
             settled: None,
             props: None,
+            footprints: None,
         }
     }
 }
@@ -338,6 +352,8 @@ pub struct Stats {
     pub features: BTreeMap<String, usize>,
     /// What the prop pass placed, made or skipped (with props on).
     pub props: Option<crate::props::Report>,
+    /// Satellite footprints added where the map had no building.
+    pub footprints: Option<crate::footprints::Merge>,
     pub buildings: usize,
     pub building_parts: usize,
     pub outlines_hidden_by_parts: usize,
@@ -981,7 +997,24 @@ fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
 
 /// Build a scene from parsed OSM data.
 pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
-    let mut st = Stats::default();
+    let Some(extra) = opts.footprints.as_ref().filter(|f| !f.list.is_empty()) else {
+        return build_map(osm, opts, None);
+    };
+    // buildings the map lacks, from satellite footprints
+    let mut more = osm.clone();
+    let m = crate::footprints::merge(&mut more, &extra.list, &extra.label);
+    build_map(&more, opts, Some((m, extra.credit.clone())))
+}
+
+fn build_map(
+    osm: &OsmData,
+    opts: &BuildOptions,
+    footprints: Option<(crate::footprints::Merge, String)>,
+) -> (Scene, Stats) {
+    let mut st = Stats {
+        footprints: footprints.as_ref().map(|f| f.0),
+        ..Default::default()
+    };
     let lh = opts.level_height;
 
     let (mut lat_s, mut lon_s) = (0.0, 0.0);
@@ -2445,6 +2478,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
     }
     scene.attribution = "Map data (c) OpenStreetMap contributors, ODbL".to_string();
+    if let Some((m, credit)) = footprints.as_ref().filter(|f| f.0.added > 0) {
+        let _ = m;
+        scene
+            .attribution
+            .push_str(&format!("; building footprints: {credit}"));
+    }
     if let (Some(t), Some(_)) = (terrain.as_ref(), base) {
         scene.attribution.push_str(&format!(
             "; elevation: {}",

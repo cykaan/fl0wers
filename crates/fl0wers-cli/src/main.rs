@@ -7,6 +7,9 @@ mod chmfetch;
 #[path = "../../fl0wers-mcp/src/dem.rs"]
 #[allow(dead_code)]
 mod dem;
+#[path = "../../fl0wers-mcp/src/msfetch.rs"]
+#[allow(dead_code)]
+mod msfetch;
 #[path = "../../fl0wers-mcp/src/osmfetch.rs"]
 #[allow(dead_code)]
 mod osmfetch;
@@ -81,6 +84,10 @@ OPTIONS:
                              holding it); options given here override it
       --fresh                download the map again even if a copy from the last week is
                              cached (map downloads are kept for 7 days)
+      --footprints auto|<file>
+                             add the buildings the map lacks from satellite footprints:
+                             auto = Microsoft Global ML Building Footprints (ODbL, cached),
+                             or a GeoJSON-lines file (.gz allowed); the map's buildings win
       --canopy               add the trees the map lacks and give every tree its real height,
                              from Meta/WRI's 1 m canopy height map (a few MB per km², cached)
       --settled auto|<file.tif>
@@ -526,6 +533,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut radius = 250.0_f64;
     let mut terrain_auto = false;
     let mut canopy = false;
+    let mut footprints: Option<&String> = None;
     let mut settled: Option<&String> = None;
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
@@ -781,6 +789,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
+            "--footprints" => footprints = Some(need(&mut it, a)?),
             "--noncommercial" => allow_nc = true,
             "--quiet" => quiet = true,
             "--props" => {
@@ -957,6 +966,56 @@ fn run(args: Vec<String>) -> Result<(), String> {
             Err(e) => eprintln!("note: {e}; styles from the map only"),
         }
     }
+    if let Some(src) = footprints {
+        let bbox = match opts.clip {
+            Some((c, r)) => {
+                let (dla, dlo) = (
+                    r * 1.05 / 111_195.0,
+                    r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
+                );
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            None => dem::osm_bbox(&xml).ok_or("footprints: the map has no nodes")?,
+        };
+        let got = if src == "auto" {
+            msfetch::footprints_for(bbox, &std::env::temp_dir().join("fl0wers-msb"))
+                .map(|l| (l, msfetch::CREDIT.to_string(), "microsoft"))
+        } else {
+            std::fs::read(src.as_str())
+                .map_err(|e| format!("cannot read {src}: {e}"))
+                .and_then(|b| {
+                    let text = if b.starts_with(&[0x1f, 0x8b]) {
+                        msfetch::gunzip(&b)?
+                    } else {
+                        b
+                    };
+                    Ok((
+                        fl0wers_core::footprints::parse_geojsonl(
+                            &String::from_utf8_lossy(&text),
+                            bbox,
+                        ),
+                        format!(
+                            "building footprints from {}",
+                            std::path::Path::new(src.as_str())
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("a file")
+                        ),
+                        "file",
+                    ))
+                })
+        };
+        match got {
+            Ok((list, credit, label)) => {
+                opts.footprints = Some(std::sync::Arc::new(fl0wers_core::build::ExtraFootprints {
+                    list,
+                    label: label.to_string(),
+                    credit,
+                }))
+            }
+            Err(e) => eprintln!("note: {e}; buildings from the map only"),
+        }
+    }
     if canopy {
         // the requested area (not every node: long ways reach far)
         let bbox = match opts.clip {
@@ -1129,6 +1188,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                         .map(|(k, v)| format!("{k} {v}"))
                         .collect::<Vec<_>>()
                         .join(", ")
+                );
+            }
+            if let Some(f) = st.footprints {
+                println!(
+                    "footprints: {} buildings added from satellite outlines ({} already on the map, {} unusable)",
+                    f.added, f.on_map, f.dropped
                 );
             }
             if st.trees_from_canopy + st.tree_heights_from_canopy > 0 {
