@@ -12,6 +12,7 @@
 mod chmfetch;
 mod dem;
 mod osmfetch;
+mod wdfetch;
 mod wsffetch;
 
 use fl0wers_core::{
@@ -374,10 +375,35 @@ impl Server {
                         .map_err(|e| e.to_string())?,
                 );
             }
-            o.props = Some(Arc::new(fl0wers_core::props::Props::new(
+            let mut props = fl0wers_core::props::Props::new(
                 lib,
                 a["forma_tr"].as_str().map(std::path::Path::new),
-            )));
+            );
+            if let Some(f) = a["statues"].as_str() {
+                let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+                props.statues = fl0wers_core::statue::Settings::parse(&text)?;
+            }
+            if a["statues_wikidata"].as_bool() == Some(true) {
+                let osm = fl0wers_core::osm::parse(&xml).map_err(|e| e.to_string())?;
+                let mut ids: Vec<String> = osm
+                    .nodes
+                    .values()
+                    .map(|n| &n.tags)
+                    .chain(osm.ways.iter().map(|w| &w.tags))
+                    .filter(|t| {
+                        t.contains_key("historic")
+                            || t.contains_key("memorial")
+                            || t.get("tourism").is_some_and(|v| v == "artwork")
+                    })
+                    .filter_map(|t| t.get("wikidata").cloned())
+                    .collect();
+                ids.sort();
+                ids.dedup();
+                if let Ok(f) = wdfetch::facts_for(&ids, &out_dir.join("wikidata")) {
+                    props.statues.wikidata = f;
+                }
+            }
+            o.props = Some(Arc::new(props));
         }
         if a["canopy"].as_bool() == Some(true) {
             let bbox = match o.clip {
@@ -902,6 +928,8 @@ fn tools() -> Value {
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
                     "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Forma-TR where the map has them. Without Forma-TR the ready-made models are used. Default true."},
                     "props_dir": {"type": "string", "description": "Your own prop library folder (props.toml + .sculta scripts), used before the built-in one."},
+                    "statues": {"type": "string", "description": "Statue settings file (JSON, 'heykel ayarı'): pose (ayakta, selam, oturan, atli, grup, bust, yok), height, pedestal, steps and material per statue by OSM id, Wikidata id or name. Wins over the map."},
+                    "statues_wikidata": {"type": "boolean", "description": "Also read each statue's kind (equestrian, bust, seated...), height and material from Wikidata (CC0; cached in out_dir/wikidata). Default false."},
                     "forma_tr": {"type": "string", "description": "Path to Forma-TR's sculta program (or its folder) to make props in the sizes the map gives. Default: FL0WERS_FORMA_TR, else sculta on PATH."},
                     "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},

@@ -191,7 +191,7 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<String, String> {
     Ok(body)
 }
 
-fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
+pub fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
     let mut resp = agent.get(url).call().map_err(|e| e.to_string())?;
     let body = resp
         .body_mut()

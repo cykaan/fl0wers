@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Hayvan heykeli (boğa, at, aslan, köpek...) — Forma-TR (sculta) betiği. Dört ayaklı, gövdesi
+# Y boyunca, başı -Y yönünde; alçak kaide üstünde.
+# Değişkenler: boy (m, kaide dahil); kaide: kaidenin payı; cr, cg, cb, metal: malzeme;
+# ton: kaidenin açıklığı.
+kh = boy * kaide
+H = boy - kh
+L = H * 1.5
+kaidem = box(H*0.75, L*1.15, kh, z0=0) | mat("kaide", color=(0.42+0.5*ton, 0.42+0.49*ton, 0.42+0.46*ton), roughness=0.6)
+hayvan = union([box(H*0.13, H*0.13, H*0.48, z0=kh) | move(H*0.16, -L*0.3, 0) | mirror(x), box(H*0.13, H*0.13, H*0.48, z0=kh) | move(H*0.16, L*0.3, 0) | mirror(x), loft([(kh+H*0.42, [(-H*0.22,-L*0.44),(H*0.22,-L*0.44),(H*0.22,L*0.42),(-H*0.22,L*0.42)]), (kh+H*0.82, [(-H*0.25,-L*0.46),(H*0.25,-L*0.46),(H*0.22,L*0.4),(-H*0.22,L*0.4)])]), box(H*0.24, H*0.3, H*0.3, z0=0) | rot(30, 0, 0) | move(0, -L*0.45, kh+H*0.55), box(H*0.2, H*0.3, H*0.22, z0=0) | rot(80, 0, 0) | move(0, -L*0.55, kh+H*0.78), box(H*0.04, H*0.05, H*0.4, z0=0) | rot(-165, 0, 0) | move(0, L*0.42, kh+H*0.78)]) | mat("heykel", color=(cr,cg,cb), metallic=metal, roughness=0.4)

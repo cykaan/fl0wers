@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Heykel grubu (Zafer, Cumhuriyet gibi çok figürlü anıtlar; "Atatürk ve İnönü" gibi ikili heykeller)
+# — Forma-TR (sculta) betiği. figur kadar kişi (2-5) yan yana, ortadaki daha uzun; ilkinin kolu
+# kalkık; geniş kaide.
+# Ortak parçalar (her heykel betiğinde aynı): figür, kaide.
+#   boy: kaide dahil toplam yükseklik (m); kaide: kaidenin toplam boydaki payı (0-0,7);
+#   basamak: 1 ise kaidenin altında iki basamak; kaide_en: kaide genişliği, figür boyuna göre;
+#   cr, cg, cb, metal: figürün rengi ve metalliği (bronz, taş, mermer...);
+#   ton: kaidenin açıklığı (0 koyu granit - 1 beyaz mermer).
+# Z yukarı, metre; taban z = 0, merkez (0, 0); heykelin önü -Y.
+def bacaklar(x=0, y=0, h=1.8, z=0) = union([box(h*0.09, h*0.1, h*0.46, z0=z) | move(x-h*0.055, y, 0), box(h*0.09, h*0.1, h*0.46, z0=z) | move(x+h*0.055, y, 0)])
+def govde(x=0, y=0, h=1.8, z=0) = union([loft([(z+h*0.2, [(-h*0.12,-h*0.09),(h*0.12,-h*0.09),(h*0.12,h*0.09),(-h*0.12,h*0.09)]), (z+h*0.47, [(-h*0.13,-h*0.08),(h*0.13,-h*0.08),(h*0.13,h*0.08),(-h*0.13,h*0.08)]), (z+h*0.82, [(-h*0.16,-h*0.075),(h*0.16,-h*0.075),(h*0.16,h*0.075),(-h*0.16,h*0.075)])]) | move(x, y, 0), cyl(h*0.035, h*0.06, z0=z+h*0.82, segs=12) | move(x, y, 0), sphere(h*0.07, segs=18, rings=12, at=(x, y, z+h*0.92))])
+def kol(x=0, y=0, h=1.8, z=0) = box(h*0.055, h*0.065, h*0.36, z0=z+h*0.47) | move(x, y, 0)
+def kalkik_kol(x=0, y=0, h=1.8, z=0) = box(h*0.055, h*0.065, h*0.36, z0=0) | rot(25, 0, 0) | move(x, y-h*0.01, z+h*0.8)
+def kaide_yap(w=1, kh=1) = union([box(w, w, kh, z0=basamak*kh*0.2) , box(w*1.45, w*1.45, max(0.05, kh*0.1*basamak), z0=0), box(w*1.25, w*1.25, max(0.05, kh*0.1*basamak), z0=kh*0.1*basamak), box(w*1.12, w*1.12, kh*0.07, z0=basamak*kh*0.2+kh*0.93)])
+kh = boy * kaide
+zt = kh*(1+0.2*basamak)
+h = (boy - zt) / 1.085
+w = h * kaide_en
+kaidem = union([box(w*0.6*max(2, min(5, figur))+w*0.4, w, kh, z0=basamak*kh*0.2), box((w*0.6*max(2, min(5, figur))+w*0.4)*1.25, w*1.3, max(0.05, kh*0.2*basamak), z0=0), box((w*0.6*max(2, min(5, figur))+w*0.4)*1.08, w*1.1, kh*0.07, z0=basamak*kh*0.2+kh*0.93)]) | mat("kaide", color=(0.42+0.5*ton, 0.42+0.49*ton, 0.42+0.46*ton), roughness=0.6)
+n = max(2, min(5, figur))
+def kisi(x=0, s=1, kalk=0) = union([bacaklar(x, 0, s, zt), govde(x, 0, s, zt), (kalkik_kol(x+s*0.2, 0, s, zt) if kalk > 0.5 else kol(x+s*0.2, 0, s, zt)), kol(x-s*0.2, 0, s, zt)])
+figurler = union([kisi((i - (n-1)/2) * w*0.6, h if abs(i - (n-1)/2) < 0.6 else h*0.86, 1 if (abs(i - (n-1)/2) < 0.6 and i <= (n-1)/2) else 0) for i in range(n)]) | mat("heykel", color=(cr,cg,cb), metallic=metal, roughness=0.4)

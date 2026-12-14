@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Oturan heykel (koltukta ya da taşta oturan figür) — Forma-TR (sculta) betiği.
+# Ortak parçalar (her heykel betiğinde aynı): figür, kaide.
+#   boy: kaide dahil toplam yükseklik (m); kaide: kaidenin toplam boydaki payı (0-0,7);
+#   basamak: 1 ise kaidenin altında iki basamak; kaide_en: kaide genişliği, figür boyuna göre;
+#   cr, cg, cb, metal: figürün rengi ve metalliği (bronz, taş, mermer...);
+#   ton: kaidenin açıklığı (0 koyu granit - 1 beyaz mermer).
+# Z yukarı, metre; taban z = 0, merkez (0, 0); heykelin önü -Y.
+def bacaklar(x=0, y=0, h=1.8, z=0) = union([box(h*0.09, h*0.1, h*0.46, z0=z) | move(x-h*0.055, y, 0), box(h*0.09, h*0.1, h*0.46, z0=z) | move(x+h*0.055, y, 0)])
+def govde(x=0, y=0, h=1.8, z=0) = union([loft([(z+h*0.2, [(-h*0.12,-h*0.09),(h*0.12,-h*0.09),(h*0.12,h*0.09),(-h*0.12,h*0.09)]), (z+h*0.47, [(-h*0.13,-h*0.08),(h*0.13,-h*0.08),(h*0.13,h*0.08),(-h*0.13,h*0.08)]), (z+h*0.82, [(-h*0.16,-h*0.075),(h*0.16,-h*0.075),(h*0.16,h*0.075),(-h*0.16,h*0.075)])]) | move(x, y, 0), cyl(h*0.035, h*0.06, z0=z+h*0.82, segs=12) | move(x, y, 0), sphere(h*0.07, segs=18, rings=12, at=(x, y, z+h*0.92))])
+def kol(x=0, y=0, h=1.8, z=0) = box(h*0.055, h*0.065, h*0.36, z0=z+h*0.47) | move(x, y, 0)
+def kalkik_kol(x=0, y=0, h=1.8, z=0) = box(h*0.055, h*0.065, h*0.36, z0=0) | rot(25, 0, 0) | move(x, y-h*0.01, z+h*0.8)
+def kaide_yap(w=1, kh=1) = union([box(w, w, kh, z0=basamak*kh*0.2) , box(w*1.45, w*1.45, max(0.05, kh*0.1*basamak), z0=0), box(w*1.25, w*1.25, max(0.05, kh*0.1*basamak), z0=kh*0.1*basamak), box(w*1.12, w*1.12, kh*0.07, z0=basamak*kh*0.2+kh*0.93)])
+kh = boy * kaide
+zt = kh*(1+0.2*basamak)
+h = (boy - zt) / 0.79
+w = h * kaide_en
+kaidem = kaide_yap(w, kh) | mat("kaide", color=(0.42+0.5*ton, 0.42+0.49*ton, 0.42+0.46*ton), roughness=0.6)
+koltuk = union([box(h*0.42, h*0.36, h*0.26, z0=zt) | move(0, h*0.04, 0), box(h*0.42, h*0.07, h*0.5, z0=zt) | move(0, h*0.2, 0)]) | mat("heykel", color=(cr,cg,cb), metallic=metal, roughness=0.4)
+figur = union([box(h*0.09, h*0.1, h*0.26, z0=zt) | move(h*0.06, -h*0.2, 0), box(h*0.09, h*0.1, h*0.26, z0=zt) | move(-h*0.06, -h*0.2, 0), box(h*0.26, h*0.26, h*0.1, z0=zt+h*0.24) | move(0, -h*0.08, 0), govde(0, h*0.06, h, zt-h*0.2), box(h*0.055, h*0.2, h*0.06, z0=zt+h*0.36) | move(h*0.19, -h*0.04, 0), box(h*0.055, h*0.2, h*0.06, z0=zt+h*0.36) | move(-h*0.19, -h*0.04, 0)]) | mat("heykel", color=(cr,cg,cb), metallic=metal, roughness=0.4)

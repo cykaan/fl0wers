@@ -249,6 +249,10 @@ hangi betiğe gittiğini söyler.
 - Bina çizgisinin içinde işaretlenmiş nesneler (bankanın ATM'si, kafenin masaları, taksi durağı)
   binanın en yakın yola bakan duvarının 1,2 m önüne alınır ve yola döner; `indoor`, `level`
   (0 dışı) ya da `location=indoor` etiketliler yerinde kalır.
+- Nesneler üst üste gelmez: bir prop başka bir prop'a ya da bina duvarına değiyorsa en yakın boş
+  yere biraz kaydırılır, yer yoksa konmaz; basit şekiller (bank, lamba) prop'ların altına
+  çizilmez. Haritada parçalarıyla 3B çizilmiş bir anıt ya da saat kulesine ikinci bir model
+  konmaz.
 - Model tabanı araziye (ayak izinin en alçak noktasına) oturur; yönü OSM `direction`
   etiketinden, yoksa yol kenarındaki nesnelerde yola bakacak şekilde. Malzemeler ve renkler
   modelden olduğu gibi gelir; ışık ve kamera düğümleri yok sayılır.
@@ -256,6 +260,23 @@ hangi betiğe gittiğini söyler.
   model için bir HierarchicalInstancedStaticMesh kurar (Fl0wers/Props); Godot ve Unity aynı
   mesh'i paylaşan düğümler olarak alır. Manifestteki `props` listesi konum ve dönüşleri motor
   birimleriyle verir.
+
+**Heykeller aslına benzer.** Fl0wers her heykelin pozunu (ayakta, kolu kalkık, oturan, atlı,
+grup, büst, hayvan, figür olmayan yontu), boyunu, kaidesini, figür sayısını ve malzemesini
+(bronz, patinalı bronz, taş, mermer, beton, altın, çelik) haritadaki etiketlerden ve addan
+bulur ("Atlı Atatürk Heykeli" atlı, "Atatürk ve İnönü Heykeli" ikili grup, "Boğa Heykeli" hayvan).
+`--heykel-wikidata` Wikidata'dan (CC0) heykelin türünü, boyunu ve malzemesini de okur.
+`--heykel-ayari <dosya.json>` her heykel için düzeltme verir (OSM kimliği, Wikidata kimliği ya da
+ada göre; örnek: `props/heykeller.ornek.json`), haritadan önce gelir; `"poz": "yok"` o nesneye
+heykel koymaz. `--heykel-listesi <dosya.json>` bulunan heykelleri ve her birinin neden öyle
+çizildiğini aynı biçimde yazar: düzeltip `--heykel-ayari` ile geri vermek yeter. Modeller
+heykelin genel biçimini verir (poz, oran, kaide, malzeme); yüz ve kıyafet gibi ayrıntılar,
+heykeltıraşın eserini kopyalamamak için çizilmez.
+
+**Statues look like the real ones** in pose, size, pedestal, number of figures and material, from
+the map's tags and name, Wikidata (`--heykel-wikidata` / `--statues-wikidata`) and a settings file
+(`--heykel-ayari` / `--statues`, see `props/heykeller.ornek.json`); `--heykel-listesi` /
+`--statues-list` writes what was found, ready to correct. Faces and clothing are not modelled.
 
 **Kendi prop'unu eklemek:** bir klasöre betiğini (`bank.sculta`, değişkenleri `uzunluk` gibi
 skaler isimlerle kullanır, değer atamaz) ve bir `props.toml` koy:
@@ -284,6 +305,9 @@ gives (cached; 10 s limit per run). Without it the ready-made models are used; a
 is skipped ("prop skipped: forma-tr not found") and the object keeps its simple shape. Things mapped
 inside a building outline (a bank's ATM, a café's tables) are moved 1.2 m out in front of the
 wall facing the nearest road (not when tagged indoor, a non-zero level or location=indoor).
+Nothing is drawn on top of anything else: a prop that would touch another
+prop or a wall moves to the nearest free spot (or is left out), simple shapes keep clear of
+props, and a landmark the map already models in building parts gets no second model.
 Models sit on the lowest ground under them, turn by OSM `direction` (or face the road), keep their own
 materials, and are written as one mesh with many instances (an HISM per model in Unreal). Add
 your own with `--props-dir` (a `props.toml` and scripts, as above).
