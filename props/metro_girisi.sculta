@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Metro girişi (railway=subway_entrance) — Forma-TR (sculta) betiği. Yere inen merdiven
 # boşluğunun çevresinde korkuluk, cam saçak ve "M" direği. Giriş -Y yüzünden.
 # Değişkenler: en (m), uzunluk (m).

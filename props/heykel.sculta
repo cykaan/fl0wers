@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Heykel / statue (tourism=artwork + artwork_type=statue; historic=memorial + memorial=statue)
 # — Forma-TR (sculta) betiği. Kaide üstünde ayakta, sade bir figür.
 # Değişkenler: boy = kaide dahil toplam yükseklik (m).

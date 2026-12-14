@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Kafe/lokanta dış masası (outdoor_seating=yes) — Forma-TR (sculta) betiği. Şemsiyeli masa
 # ve dört sandalye. Değişkenler: cap = şemsiye çapı (m).
 masa = cyl(0.4, 0.04, z0=0.72, segs=24) | mat("masa_beyaz", color=(0.92,0.92,0.9), roughness=0.4)
