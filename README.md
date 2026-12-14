@@ -49,7 +49,7 @@ Measured on 14 December 2026, release build, one 2.3 GHz cloud CPU core, nothing
 | Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 71 buildings, 9 roads (3.4 km), 80 trees, 36,856 triangles, a 2.3 MB `.glb` | **27 ms** |
 | Same, with `--interiors` | 67 buildings you can walk into: 261 floors, 1,605 rooms, shops fitted for their trade | 9.3 MB `.glb` |
 | Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 100,375 triangles, 84 m of height | **43 ms** |
-| Konak Square, İzmir, with props | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Forma-TR | **5 ms** |
+| Konak Square, İzmir, with props | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **5 ms** |
 
 Building a whole city for a game: all of Malatya as one game scene went from **27 MB to 9.5 MB**. In Levent (1 km², 841
 buildings), fitting out only the buildings within 150 m of the player took the level from
@@ -88,7 +88,7 @@ Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hi
 - **What the map forgot.** Lamps, benches and signs that Mapillary located from many street
   photos, where the map is silent.
 - **Props.** Fountains, statues, clock towers, ATMs, metro entrances, modelled with
-  [Forma-TR](https://github.com/cykaan/forma-tr) and put where they stand. Statues get a real
+  [Sculta-TR](https://github.com/cykaan/sculta-tr) and put where they stand. Statues get a real
   pose, height, plinth and material.
 - **A level for a game, not just a picture.** Walkable grid, cover points along walls, loot at
   doors, spawn points, streamable rooms, data for Unreal PCG.
@@ -116,7 +116,7 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
 - **It can't invent what nobody mapped.** Fl0wers is as good as OpenStreetMap is in that place.
   Where the map says too little, a building is drawn plain (no balconies or shop fronts that
   could be wrong), and the report says so.
-- **It isn't a modelling tool.** Special objects come from [Forma-TR](https://github.com/cykaan/forma-tr);
+- **It isn't a modelling tool.** Special objects come from [Sculta-TR](https://github.com/cykaan/sculta-tr);
   Fl0wers places them.
 - **It isn't a game engine.** It writes standard `.glb` files and engine packages. Your engine
   runs the game.
@@ -161,7 +161,7 @@ program an agent drives. Fl0wers started from that idea.
 
 Made in Türkiye 🇹🇷 by [Kaan](https://github.com/cykaan) ([@themightybok](https://x.com/themightybok)),
 who also makes [kımıltı](https://github.com/cykaan/kimilti) (motion for `.glb` scenes) and
-[Forma-TR](https://github.com/cykaan/forma-tr) (3D modelling for agents, Turkish first).
+[Sculta-TR](https://github.com/cykaan/sculta-tr) (3D modelling for agents, Turkish first).
 
 The levels you make are yours. Credit is never required, but a "Made with Fl0wers" line makes my
 day:

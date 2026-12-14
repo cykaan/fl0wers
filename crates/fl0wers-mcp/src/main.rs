@@ -380,7 +380,10 @@ impl Server {
             }
             let mut props = fl0wers_core::props::Props::new(
                 lib,
-                a["forma_tr"].as_str().map(std::path::Path::new),
+                a["sculta_tr"]
+                    .as_str()
+                    .or(a["forma_tr"].as_str())
+                    .map(std::path::Path::new),
             );
             if let Some(f) = a["statues"].as_str() {
                 let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
@@ -833,12 +836,12 @@ fn report(st: &Stats) -> String {
         .filter(|r| !r.placed.is_empty() || !r.skipped.is_empty())
     {
         s.push_str(&format!(
-            "\nProps (Forma-TR models): {} ({} made with Forma-TR, {} from the cache, {} ready-made{}){}.",
+            "\nProps (Sculta-TR models): {} ({} made with Sculta-TR, {} from the cache, {} ready-made{}){}.",
             r.placed.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "),
             r.made,
             r.cached,
             r.ready,
-            if r.ready_instead > 0 { format!("; {} at the ready-made size because Forma-TR is not installed", r.ready_instead) } else { String::new() },
+            if r.ready_instead > 0 { format!("; {} at the ready-made size because Sculta-TR is not installed", r.ready_instead) } else { String::new() },
             r.skipped.iter().map(|(k, v)| format!("; skipped {v}: {k}")).collect::<String>()
         ));
     }
@@ -966,11 +969,11 @@ fn tools() -> Value {
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
                     "height_grid": {"type": "boolean", "description": "Building heights where the map has none from Google's GEM-15 (15 m surface minus terrain, CC BY 4.0, commercial use allowed; cached in out_dir/gem). Default false."},
                     "footprints": {"type": "boolean", "description": "Add the buildings the map lacks from Microsoft's satellite building footprints (ODbL; cached in out_dir/msb). The map's own buildings win where both exist. Default false."},
-                    "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Forma-TR where the map has them. Without Forma-TR the ready-made models are used. Default true."},
+                    "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Sculta-TR where the map has them. Without Sculta-TR the ready-made models are used. Default true."},
                     "props_dir": {"type": "string", "description": "Your own prop library folder (props.toml + .sculta scripts), used before the built-in one."},
                     "statues": {"type": "string", "description": "Statue settings file (JSON, 'heykel ayarı'): pose (ayakta, selam, oturan, atli, grup, bust, yok), height, pedestal, steps and material per statue by OSM id, Wikidata id or name. Wins over the map."},
                     "statues_wikidata": {"type": "boolean", "description": "Also read each statue's kind (equestrian, bust, seated...), height and material from Wikidata (CC0; cached in out_dir/wikidata). Default false."},
-                    "forma_tr": {"type": "string", "description": "Path to Forma-TR's sculta program (or its folder) to make props in the sizes the map gives. Default: FL0WERS_FORMA_TR, else sculta on PATH."},
+                    "sculta_tr": {"type": "string", "description": "Path to Sculta-TR's sculta program (or its folder) to make props in the sizes the map gives. Default: FL0WERS_SCULTA_TR, else sculta on PATH."},
                     "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Sebil (amenity=drinking_water) — Forma-TR (sculta) betiği. Küçük, sekizgen, kubbeli.
+# Sebil (amenity=drinking_water) — Sculta-TR (sculta) betiği. Küçük, sekizgen, kubbeli.
 # Değişkenler: cap = genişlik (m), boy = toplam yükseklik (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0).
 yr = cap / 2

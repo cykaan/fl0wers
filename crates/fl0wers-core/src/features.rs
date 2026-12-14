@@ -1388,7 +1388,7 @@ pub fn build(
             None if movable => to_kerb(p0),
             None => (p0, None),
         };
-        // a Forma-TR prop stands here instead of the simple shape
+        // a Sculta-TR prop stands here instead of the simple shape
         if claim(crate::props::Spot {
             p,
             tags: t,

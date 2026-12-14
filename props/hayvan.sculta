@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Hayvan heykeli (boğa, at, aslan, köpek...) — Forma-TR (sculta) betiği. Dört ayaklı, gövdesi
+# Hayvan heykeli (boğa, at, aslan, köpek...) — Sculta-TR (sculta) betiği. Dört ayaklı, gövdesi
 # Y boyunca, başı -Y yönünde; alçak kaide üstünde.
 # Değişkenler: boy (m, kaide dahil); kaide: kaidenin payı; cr, cg, cb, metal: malzeme;
 # ton: kaidenin açıklığı.

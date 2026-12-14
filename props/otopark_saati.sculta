@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Otopark bilet makinesi (vending=parking_tickets) — Forma-TR (sculta) betiği.
+# Otopark bilet makinesi (vending=parking_tickets) — Sculta-TR (sculta) betiği.
 # Değişkenler: boy (m). Ekran -Y yüzünde.
 govde = box(0.45, 0.32, boy-0.08, z0=0) | mat("otopark_mavi", color=(0.12,0.3,0.6), roughness=0.5)
 tepe = box(0.5, 0.36, 0.08, z0=boy-0.08) | mat("otopark_gri", color=(0.55,0.57,0.6), metallic=0.5, roughness=0.4)

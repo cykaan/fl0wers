@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Props: special objects (fountains, statues, monuments, clock towers, sebils, kiosks)
-//! modelled with Forma-TR and placed where the map has them.
+//! modelled with Sculta-TR and placed where the map has them.
 //!
-//! Fl0wers never links Forma-TR. It either runs the Forma-TR command-line program `sculta` as
-//! a separate process, or reads `.glb` files made by it beforehand. Without Forma-TR the
+//! Fl0wers never links Sculta-TR. It either runs the Sculta-TR command-line program `sculta` as
+//! a separate process, or reads `.glb` files made by it beforehand. Without Sculta-TR the
 //! ready-made models (built with the default sizes) are used, and a prop with no ready-made
 //! model is skipped: the map object is then drawn by the ordinary street-object rules.
 //!
@@ -16,7 +16,7 @@
 //! is made once. Each `sculta` run has a time limit; when it fails the ready-made model is
 //! used, or the prop is skipped. Nothing here can stop a build.
 //!
-//! Forma-TR writes glTF: Y up, metres (`asset.extras.sculta_yup`, `sculta_unit`). Models are
+//! Sculta-TR writes glTF: Y up, metres (`asset.extras.sculta_yup`, `sculta_unit`). Models are
 //! turned into Fl0wers' axes (x east, y north, z up, metres) with their lowest point at z = 0;
 //! each placed copy is a translation plus a turn about z, so engines get one mesh per model
 //! and many instances of it. Lights and cameras in a model are ignored.
@@ -819,13 +819,13 @@ pub fn read_glb(bytes: &[u8]) -> Result<Vec<PropPart>, String> {
 }
 
 // ---------------------------------------------------------------------------------------
-// making models with Forma-TR
+// making models with Sculta-TR
 
 /// How props are made and where they come from.
 #[derive(Debug, Clone)]
 pub struct Props {
     pub library: Library,
-    /// The Forma-TR `sculta` program, if found.
+    /// The Sculta-TR `sculta` program, if found.
     pub sculta: Option<PathBuf>,
     /// Where made models are kept.
     pub cache: PathBuf,
@@ -837,10 +837,10 @@ pub struct Props {
 
 impl Props {
     /// The built-in library, `sculta` found as `find_sculta` does, the default cache.
-    pub fn new(library: Library, forma_tr: Option<&Path>) -> Props {
+    pub fn new(library: Library, sculta_tr: Option<&Path>) -> Props {
         Props {
             library,
-            sculta: find_sculta(forma_tr),
+            sculta: find_sculta(sculta_tr),
             cache: std::env::var_os("FL0WERS_PROPS_CACHE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("fl0wers-props")),
@@ -858,11 +858,13 @@ fn exe(name: &str) -> String {
     }
 }
 
-/// Forma-TR's `sculta`: the given path (the program, or a folder holding it or a built
-/// Forma-TR checkout), else `FL0WERS_FORMA_TR`, else `sculta` on PATH. None if not found
+/// Sculta-TR's `sculta`: the given path (the program, or a folder holding it or a built
+/// Sculta-TR checkout), else `FL0WERS_SCULTA_TR`, else `sculta` on PATH. None if not found
 /// or it does not run.
 pub fn find_sculta(given: Option<&Path>) -> Option<PathBuf> {
-    let env = std::env::var_os("FL0WERS_FORMA_TR").map(PathBuf::from);
+    let env = std::env::var_os("FL0WERS_SCULTA_TR")
+        .or_else(|| std::env::var_os("FL0WERS_FORMA_TR")) // the name before Forma-TR became Sculta-TR
+        .map(PathBuf::from);
     let candidates: Vec<PathBuf> = match given.map(Path::to_path_buf).or(env) {
         Some(p) if p.is_dir() => vec![
             p.join(exe("sculta")),
@@ -944,7 +946,7 @@ pub enum Origin {
     Made,
     /// Made by `sculta` in an earlier run.
     Cached,
-    /// The ready-made model used in place of these values (Forma-TR missing or failed).
+    /// The ready-made model used in place of these values (Sculta-TR missing or failed).
     ReadyInstead,
 }
 
@@ -962,12 +964,12 @@ pub struct Report {
     pub moved: usize,
     /// Statues placed: (OSM object, name, how it is drawn).
     pub statues: Vec<(String, String, crate::statue::Statue)>,
-    /// Skipped objects by reason (e.g. `forma-tr not found`).
+    /// Skipped objects by reason (e.g. `sculta-tr not found`).
     pub skipped: BTreeMap<String, usize>,
     /// Problems worth a line (first few).
     pub notes: Vec<String>,
-    /// Was Forma-TR (`sculta`) available.
-    pub forma_tr: bool,
+    /// Was Sculta-TR (`sculta`) available.
+    pub sculta_tr: bool,
 }
 
 impl Props {
@@ -988,7 +990,7 @@ impl Props {
             }
         }
         let made = match &self.sculta {
-            None => Err("forma-tr not found".to_string()),
+            None => Err("sculta-tr not found".to_string()),
             Some(sculta) => self.make(sculta, rule, values),
         };
         match made {
@@ -1184,7 +1186,7 @@ impl<'a> Placer<'a> {
             sets: Vec::new(),
             known: HashMap::new(),
             report: Report {
-                forma_tr: props.sculta.is_some(),
+                sculta_tr: props.sculta.is_some(),
                 ..Default::default()
             },
         }
@@ -1255,7 +1257,7 @@ impl<'a> Placer<'a> {
                         Ok((i, origin))
                     }
                     Err(why) => {
-                        if self.report.notes.len() < 5 && why != "forma-tr not found" {
+                        if self.report.notes.len() < 5 && why != "sculta-tr not found" {
                             self.report.notes.push(why.clone());
                         }
                         Err(why)
@@ -1679,7 +1681,7 @@ mod tests {
     }
 
     #[test]
-    fn without_forma_tr_other_sizes_use_the_ready_model_and_missing_ones_are_skipped() {
+    fn without_sculta_tr_other_sizes_use_the_ready_model_and_missing_ones_are_skipped() {
         let user = Library::parse(
             "[[prop]]\nmatch = { amenity = \"bench\" }\nscript = \"bank.sculta\"\n",
             "test",
@@ -1716,7 +1718,7 @@ mod tests {
         let (sets, rep) = pl.finish();
         assert_eq!(sets[0].name, "prop_cesme");
         assert_eq!(rep.ready_instead, 1);
-        assert_eq!(rep.skipped["forma-tr not found"], 1);
+        assert_eq!(rep.skipped["sculta-tr not found"], 1);
     }
 
     const SQUARE: &str = r#"<osm>
@@ -1915,11 +1917,11 @@ mod tests {
         }
     }
 
-    /// Runs only where Forma-TR is installed (FL0WERS_FORMA_TR or `sculta` on PATH).
+    /// Runs only where Sculta-TR is installed (FL0WERS_SCULTA_TR or `sculta` on PATH).
     #[test]
-    fn with_forma_tr_models_are_made_once_and_cached() {
+    fn with_sculta_tr_models_are_made_once_and_cached() {
         let Some(sculta) = find_sculta(None) else {
-            eprintln!("skipped: forma-tr (sculta) not found");
+            eprintln!("skipped: sculta-tr (sculta) not found");
             return;
         };
         let cache = std::env::temp_dir().join(format!("fl0wers-props-test-{}", std::process::id()));

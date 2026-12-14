@@ -31,7 +31,7 @@ CI runs all of these, builds the example levels for Unreal and checks them with
 - `crates/fl0wers-core/styles`: built-in building styles, one JSON pack each
 - `crates/fl0wers-core/engines`: the scripts written into Unreal, Godot and Unity projects (MIT)
 - `crates/fl0wers-cli` / `fl0wers-mcp`: the `fl0wers` command and the MCP server for agents
-- `props/`: the prop library (`.sculta` scripts for [Forma-TR](https://github.com/cykaan/forma-tr),
+- `props/`: the prop library (`.sculta` scripts for [Sculta-TR](https://github.com/cykaan/sculta-tr),
   ready-made `.glb` files, `props.toml`)
 - `tools/`: elevation grids, height data, the street-photo pipeline, style evaluation, engine tests
 - `examples/`: small map extracts the tests and CI build
@@ -47,8 +47,8 @@ CI runs all of these, builds the example levels for Unreal and checks them with
 3. **Commercial use stays free.** Data whose licence forbids commercial use (CC BY-NC and the like)
    never goes on the default path: it belongs behind `--noncommercial`, off by default, with a
    warning. Credits for every data source go into the level.
-4. **No code linking to Forma-TR.** Fl0wers runs Forma-TR as a separate program and only reads the
-   `.glb` files it writes. Forma-TR is GPL; Fl0wers stays MIT OR Apache-2.0.
+4. **No code linking to Sculta-TR.** Fl0wers runs Sculta-TR as a separate program and only reads the
+   `.glb` files it writes. Sculta-TR is GPL; Fl0wers stays MIT OR Apache-2.0.
 5. **Small and headless.** No GPU, no editor, no network unless the user asked for a download.
    If your change makes the binary noticeably bigger or a build noticeably slower, say so in the PR
    with the numbers.

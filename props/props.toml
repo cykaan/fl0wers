@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Fl0wers prop kütüphanesi: OSM etiketi -> Forma-TR (sculta) betiği.
+# Fl0wers prop kütüphanesi: OSM etiketi -> Sculta-TR (sculta) betiği.
 #
 # Her [[prop]] bir kural; bir nesneye ilk eşleşen kural uygulanır (dosyadaki sıra önemli).
 #   match   : etiketler; "*" değer "etiket var", "~metin" "değer bu metni içeriyor"
 #             (büyük/küçük harf fark etmez) demektir.
 #   unless  : bu etiket değerlerinden biri varsa kural uygulanmaz (ör. anıt değil plaket).
 #   script  : bu klasördeki .sculta betiği. Yanındaki aynı adlı .glb hazır modeldir
-#             (Forma-TR kurulu değilse varsayılan ölçülerle o kullanılır).
+#             (Sculta-TR kurulu değilse varsayılan ölçülerle o kullanılır).
 #   params  : betik değişkeni = OSM etiketi (ya da sırayla denenecek etiket listesi).
 #             "_size" alan olarak çizilmiş nesnenin genişliği (alanın karekökü), "_diameter"
 #             aynı alandaki dairenin çapıdır.
 #   default : etiket yoksa ya da sayı değilse kullanılan değer (hazır .glb bu değerlerle üretilir).
 #   range   : değer bu aralığa kırpılır (haritadaki uç değerler modeli bozmasın).
 #
-# Fl0wers library of props: OSM tags -> Forma-TR (sculta) script. The first matching rule wins.
+# Fl0wers library of props: OSM tags -> Sculta-TR (sculta) script. The first matching rule wins.
 
 # ---- Heykeller / statues -------------------------------------------------------------
 # Fl0wers önce heykelin pozunu, boyunu, kaidesini ve malzemesini bulur (harita etiketleri, ad,

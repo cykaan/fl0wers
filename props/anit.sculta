@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Anıt / memorial, monument (historic=memorial|monument) — Forma-TR (sculta) betiği.
+# Anıt / memorial, monument (historic=memorial|monument) — Sculta-TR (sculta) betiği.
 # Değişkenler: boy = toplam yükseklik (m), taban = kaide genişliği (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0).
 k1 = box(taban, taban, 0.3, z0=0) | mat("granit", color=(0.55,0.54,0.52), roughness=0.7)

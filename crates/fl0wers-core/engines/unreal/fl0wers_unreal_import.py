@@ -13,7 +13,7 @@ It reads fl0wers_unreal.json and level.glb from the same folder and, in the open
   * adds TargetPoint actors for cover, loot and rooms, tagged so Blueprints can find them
     (Get All Actors With Tag: fl0wers_cover, fl0wers_loot, fl0wers_room, plus the kind,
     e.g. loot_shop, room_kitchen, and way_<osm id> for the building);
-  * places props (fountains, statues, kiosks... modelled with Forma-TR) as one mesh each with
+  * places props (fountains, statues, kiosks... modelled with Sculta-TR) as one mesh each with
     many instances (a HierarchicalInstancedStaticMesh per model, folder Fl0wers/Props);
   * adds a NavMeshBoundsVolume over the walkable area (AI can path straight away);
   * adds a sun, sky light and sky atmosphere if the level has no directional light.

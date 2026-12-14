@@ -18,6 +18,6 @@
   OpenStreetMap data and carry the same credit; where terrain is shown, elevation is Copernicus
   DEM GLO-30 (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under
   COPERNICUS by the European Union and ESA).
-- **Props.** `props-kutuphane.png` shows the Fl0wers prop models (`props/`, made with Forma-TR,
+- **Props.** `props-kutuphane.png` shows the Fl0wers prop models (`props/`, made with Sculta-TR,
   under Fl0wers' licence). `props-konak.png` is Konak Meydanı, İzmir, built from OpenStreetMap
   data (© OpenStreetMap contributors, ODbL) with those models.

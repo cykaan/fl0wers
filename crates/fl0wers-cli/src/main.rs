@@ -30,9 +30,9 @@ const HELP: &str = "fl0wers - build game-level geometry from OpenStreetMap data
 
 USAGE:
   fl0wers locate <place name>   print the place's lat,lon
-  fl0wers props [--props-dir <dir>] [--forma-tr <path>] [--rebuild]
+  fl0wers props [--props-dir <dir>] [--sculta-tr <path>] [--rebuild]
                              list the prop library; --rebuild remakes the ready-made .glb
-                             files of a library folder with Forma-TR
+                             files of a library folder with Sculta-TR
   fl0wers build <input.osm> [options]
   fl0wers build --place <name> | --at <lat,lon>  [--radius <m>] [options]
                              download the map for a place (OpenStreetMap) instead of a file
@@ -123,12 +123,12 @@ OPTIONS:
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
       --props on|off         props: fountains, statues, monuments, clock towers, sebils and
-                             kiosks modelled with Forma-TR, placed where the map has them
-                             (default on; without Forma-TR the ready-made models are used)
+                             kiosks modelled with Sculta-TR, placed where the map has them
+                             (default on; without Sculta-TR the ready-made models are used)
       --props-dir <dir>      your own prop library (props.toml + .sculta scripts), used
                              before the built-in one
-      --forma-tr <path>      Forma-TR's `sculta` program (or its folder) to make props in the
-                             sizes the map gives (else FL0WERS_FORMA_TR, else sculta on PATH)
+      --sculta-tr <path>     Sculta-TR's `sculta` program (or its folder; old name --forma-tr) to make props in the
+                             sizes the map gives (else FL0WERS_SCULTA_TR, else sculta on PATH)
       --heykel-ayari <file.json>  (--statues) statue settings: pose (ayakta, selam, oturan,
                              atli, grup, bust, yok), height, pedestal, steps and material per
                              statue, by OSM id, Wikidata id or name; wins over the map
@@ -295,7 +295,8 @@ const OUTPUT_FLAGS: &[(&str, bool)] = &[
     ("--quiet", false),
     ("--list-styles", false),
     // machine-specific paths: never stored in a level
-    ("--forma-tr", true),
+    ("--sculta-tr", true),
+    ("--forma-tr", true), // old name of --sculta-tr
     ("--props-dir", true),
     ("--heykel-ayari", true),
     ("--statues", true),
@@ -374,20 +375,20 @@ fn turkish() -> bool {
         .starts_with("tr")
 }
 
-/// The prop library (a user's folder first, then the built-in one) and Forma-TR, if found.
+/// The prop library (a user's folder first, then the built-in one) and Sculta-TR, if found.
 fn prop_setup(
     dir: Option<&str>,
-    forma_tr: Option<&str>,
+    sculta_tr: Option<&str>,
 ) -> Result<fl0wers_core::props::Props, String> {
     use fl0wers_core::props::{Library, Props};
     let mut lib = Library::builtin();
     if let Some(d) = dir {
         lib = lib.after(Library::load_dir(std::path::Path::new(d)).map_err(|e| e.to_string())?);
     }
-    let given = forma_tr.map(std::path::Path::new);
+    let given = sculta_tr.map(std::path::Path::new);
     let props = Props::new(lib, given);
-    if let (Some(f), None) = (forma_tr, &props.sculta) {
-        eprintln!("note: --forma-tr {f}: no working sculta there; ready-made props are used");
+    if let (Some(f), None) = (sculta_tr, &props.sculta) {
+        eprintln!("note: --sculta-tr {f}: no working sculta there; ready-made props are used");
     }
     Ok(props)
 }
@@ -416,9 +417,9 @@ fn props_line(r: &fl0wers_core::props::Report) -> Option<String> {
             "{} {}",
             r.made,
             if tr {
-                "Forma-TR ile üretildi"
+                "Sculta-TR ile üretildi"
             } else {
-                "made with Forma-TR"
+                "made with Sculta-TR"
             }
         ));
     }
@@ -442,12 +443,12 @@ fn props_line(r: &fl0wers_core::props::Report) -> Option<String> {
     if r.ready_instead > 0 {
         out.push_str(&if tr {
             format!(
-                " | {} tanesi haritadaki ölçü yerine hazır ölçüde (forma-tr yok)",
+                " | {} tanesi haritadaki ölçü yerine hazır ölçüde (sculta-tr yok)",
                 r.ready_instead
             )
         } else {
             format!(
-                " | {} at the ready-made size, not the map's (no forma-tr)",
+                " | {} at the ready-made size, not the map's (no sculta-tr)",
                 r.ready_instead
             )
         });
@@ -460,8 +461,8 @@ fn props_line(r: &fl0wers_core::props::Report) -> Option<String> {
         });
     }
     for (why, n) in &r.skipped {
-        let why = if tr && why == "forma-tr not found" {
-            "forma-tr bulunamadı".to_string()
+        let why = if tr && why == "sculta-tr not found" {
+            "sculta-tr bulunamadı".to_string()
         } else if tr && why == "no room" {
             "yer yok, başka bir şeyle çakışıyordu".to_string()
         } else {
@@ -481,19 +482,21 @@ fn props_line(r: &fl0wers_core::props::Report) -> Option<String> {
 
 /// `fl0wers props`: list the library; `--rebuild` remakes a folder's ready-made models.
 fn props_cmd(args: &[String]) -> Result<(), String> {
-    let (mut dir, mut forma_tr, mut rebuild) = (None, None, false);
+    let (mut dir, mut sculta_tr, mut rebuild) = (None, None, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--props-dir" => dir = Some(it.next().ok_or("--props-dir needs a folder")?.as_str()),
-            "--forma-tr" => forma_tr = Some(it.next().ok_or("--forma-tr needs a path")?.as_str()),
+            "--sculta-tr" | "--forma-tr" => {
+                sculta_tr = Some(it.next().ok_or("--sculta-tr needs a path")?.as_str())
+            }
             "--rebuild" => rebuild = true,
             s => return Err(format!("unknown option '{s}'")),
         }
     }
-    let props = prop_setup(dir, forma_tr)?;
+    let props = prop_setup(dir, sculta_tr)?;
     println!(
-        "forma-tr: {}",
+        "sculta-tr: {}",
         props
             .sculta
             .as_ref()
@@ -520,7 +523,7 @@ fn props_cmd(args: &[String]) -> Result<(), String> {
         let sculta = props
             .sculta
             .clone()
-            .ok_or("--rebuild needs Forma-TR (--forma-tr)")?;
+            .ok_or("--rebuild needs Sculta-TR (--sculta-tr)")?;
         let own = fl0wers_core::props::Library::load_dir(std::path::Path::new(d))
             .map_err(|e| e.to_string())?;
         let mut done = std::collections::BTreeSet::new();
@@ -590,7 +593,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut statue_file: Option<&String> = None;
     let mut statue_wikidata = false;
     let mut statue_list: Option<&String> = None;
-    let mut forma_tr: Option<&String> = None;
+    let mut sculta_tr: Option<&String> = None;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -873,7 +876,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--heykel-ayari" | "--statues" => statue_file = Some(need(&mut it, a)?),
             "--heykel-wikidata" | "--statues-wikidata" => statue_wikidata = true,
             "--heykel-listesi" | "--statues-list" => statue_list = Some(need(&mut it, a)?),
-            "--forma-tr" => forma_tr = Some(need(&mut it, a)?),
+            "--sculta-tr" | "--forma-tr" => sculta_tr = Some(need(&mut it, a)?),
             "--pcg" => {
                 pcg_out = Some(need(&mut it, a)?);
                 opts.pcg = true;
@@ -926,7 +929,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     if props_on {
         opts.props = Some(std::sync::Arc::new(prop_setup(
             props_dir.map(|s| s.as_str()),
-            forma_tr.map(|s| s.as_str()),
+            sculta_tr.map(|s| s.as_str()),
         )?));
     }
     if let Some(r) = opts.ruin.as_mut() {

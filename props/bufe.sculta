@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Büfe / kiosk (shop=kiosk) — Forma-TR (sculta) betiği.
+# Büfe / kiosk (shop=kiosk) — Sculta-TR (sculta) betiği.
 # Değişkenler: en (m), derinlik (m), boy = toplam yükseklik (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0); satış penceresi -Y yüzünde.
 govde = box(en, derinlik, boy*0.88, z0=0) | mat("buf_boya", color=(0.85,0.2,0.15), roughness=0.6)

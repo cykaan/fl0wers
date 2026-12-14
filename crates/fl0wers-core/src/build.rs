@@ -58,7 +58,7 @@ pub struct Scene {
     /// Written into the .glb's `extras`: where the level is on Earth (centre, ground height
     /// of z = 0, axes), data sources, and the recipe that rebuilds it.
     pub extras: serde_json::Value,
-    /// Props: Forma-TR models, each written once and placed many times (see `props`).
+    /// Props: Sculta-TR models, each written once and placed many times (see `props`).
     pub props: Vec<crate::props::PropSet>,
 }
 
@@ -282,7 +282,7 @@ pub struct BuildOptions {
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
     /// When each spot was first built up (WSF Evolution): a style hint for untyped buildings.
     pub settled: Option<std::sync::Arc<crate::settled::Settled>>,
-    /// Props (fountains, statues, kiosks... modelled with Forma-TR) in place of the simple
+    /// Props (fountains, statues, kiosks... modelled with Sculta-TR) in place of the simple
     /// street-object shapes. None: no props.
     pub props: Option<std::sync::Arc<crate::props::Props>>,
     /// Building outlines from outside the map (satellite footprints), added where the map

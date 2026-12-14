@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Saat kulesi / clock tower (man_made=tower + tower:type=clock) — Forma-TR (sculta) betiği.
+# Saat kulesi / clock tower (man_made=tower + tower:type=clock) — Sculta-TR (sculta) betiği.
 # Değişkenler: boy = toplam yükseklik (m), en = gövde genişliği (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0); ön yüz +Y.
 kaide = box(en*1.25, en*1.25, 1.0, z0=0) | mat("kesme_tas", color=(0.76,0.70,0.60), roughness=0.85)
