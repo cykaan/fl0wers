@@ -1,20 +1,23 @@
-[![Ankara, nine 500 m tiles built by Fl0wers and opened as one World Partition level in Unreal Engine 5.7](docs/unreal_open_world_ankara.png)](docs/unreal_open_world_ankara.png)
+<p align="center">
+  <img src="docs/logo.png" alt="Fl0wers: a tulip whose petals are buildings, growing from a map tile" width="260">
+</p>
 
-# Fl0wers
+<h1 align="center">Fl0wers</h1>
 
-*Dedicated to my flower,
-who turns every street we walk into a place worth remembering.
-Every city in here grew from you.*
+<p align="center"><em>Dedicated to my flower,<br>
+who turns every street we walk into a place worth remembering.<br>
+Every city in here grew from you.</em></p>
 
-## Your city, in your game. In milliseconds.
-
+<p align="center"><strong>Your city, in your game. In milliseconds.</strong><br>
 A small program that turns any real place on OpenStreetMap into a game level: buildings at their
 real footprints and heights, with windows, balconies, shop fronts and roofs, then roads, bridges,
-trees, street furniture and the real ground under it all. No GPU, no editor, no 3D artist.
+trees, street furniture and the real ground under it all. No GPU, no editor, no 3D artist.</p>
 
-[![CI](https://github.com/cykaan/fl0wers/actions/workflows/ci.yml/badge.svg)](https://github.com/cykaan/fl0wers/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
-[![Made in Türkiye](https://img.shields.io/badge/made%20in-T%C3%BCrkiye-e30a17)](#made-in-türkiye)
+<p align="center">
+  <a href="https://github.com/cykaan/fl0wers/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/cykaan/fl0wers/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue"></a>
+  <a href="#made-in-türkiye"><img alt="Made in Türkiye" src="https://img.shields.io/badge/made%20in-T%C3%BCrkiye-e30a17"></a>
+</p>
 
 ```sh
 fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto -o kizilay.glb
@@ -27,6 +30,10 @@ Or ask your AI agent:
 Opens in Unreal, Unity, Godot and Blender ([engines](docs/GUIDE.md#game-engines-unreal-first)).
 Agents drive it through MCP: Claude, Cursor, Codex and any other MCP client
 ([setup](docs/GUIDE.md#use-it-from-an-ai-agent-mcp)).
+
+![Ankara, nine 500 m tiles built by Fl0wers and opened as one World Partition level in Unreal Engine 5.7](docs/unreal_open_world_ankara.png)
+
+*Ankara: nine 500 m tiles, opened as one open-world level in Unreal Engine 5.7.*
 
 ![Malatya, a jeweller's street. Left: the Mapillary street photo. Middle: Fl0wers from the map's rules alone. Right: Fl0wers with the photo as evidence: the right number of storeys, windows and shop fronts](docs/karsilastirma_kuyumcu.jpg)
 

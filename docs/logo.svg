@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="38%" r="70%">
+      <stop offset="0" stop-color="#FFF1E0"/>
+      <stop offset="0.55" stop-color="#FFD3C2"/>
+      <stop offset="1" stop-color="#E7A7C8"/>
+    </radialGradient>
+    <linearGradient id="petalL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF6B81"/><stop offset="1" stop-color="#D6335A"/>
+    </linearGradient>
+    <linearGradient id="petalR" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F25475"/><stop offset="1" stop-color="#B8244A"/>
+    </linearGradient>
+    <linearGradient id="petalC" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FF8A9A"/><stop offset="1" stop-color="#E23E63"/>
+    </linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3FA46A"/><stop offset="1" stop-color="#2B7A4E"/>
+    </linearGradient>
+    <linearGradient id="tileTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FD19E"/><stop offset="1" stop-color="#5DB27A"/>
+    </linearGradient>
+    <clipPath id="clipL"><path d="M256 330 C205 318 170 268 176 200 C180 160 196 138 214 128 C226 170 240 230 256 330 Z"/></clipPath>
+    <clipPath id="clipR"><path d="M256 330 C307 318 342 268 336 200 C332 160 316 138 298 128 C286 170 272 230 256 330 Z"/></clipPath>
+    <clipPath id="clipC"><path d="M256 330 C222 300 214 220 222 150 L240 112 L256 92 L272 112 L290 150 C298 220 290 300 256 330 Z"/></clipPath>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+  </defs>
+
+  <!-- sky disc -->
+  <circle cx="256" cy="256" r="244" fill="url(#sky)"/>
+  <circle cx="256" cy="256" r="244" fill="none" stroke="#2E2A3D" stroke-width="10"/>
+  <!-- tiny sparkles -->
+  <g fill="#FFFFFF" opacity="0.9">
+    <path d="M108 140 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z"/>
+    <path d="M398 120 l4 9 9 4 -9 4 -4 9 -4 -9 -9 -4 9 -4z"/>
+    <path d="M412 250 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z"/>
+  </g>
+
+  <!-- map tile (isometric) -->
+  <g transform="translate(0,6)">
+    <path d="M256 352 L392 410 L256 468 L120 410 Z" fill="#000" opacity="0.18" filter="url(#soft)"/>
+    <path d="M256 338 L392 396 L392 412 L256 470 L120 412 L120 396 Z" fill="#3E8E5C"/>
+    <path d="M256 338 L392 396 L256 454 L120 396 Z" fill="url(#tileTop)" stroke="#2E2A3D" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M120 396 L256 454 L392 396 L392 412 L256 470 L120 412 Z" fill="none" stroke="#2E2A3D" stroke-width="6" stroke-linejoin="round"/>
+    <!-- roads -->
+    <path d="M172 374 L308 432" stroke="#F7F3EA" stroke-width="12" stroke-linecap="round"/>
+    <path d="M204 418 L340 360" stroke="#F7F3EA" stroke-width="12" stroke-linecap="round"/>
+    <path d="M172 374 L308 432" stroke="#C9C2B4" stroke-width="2" stroke-dasharray="6 7"/>
+    <path d="M204 418 L340 360" stroke="#C9C2B4" stroke-width="2" stroke-dasharray="6 7"/>
+    <!-- little trees on the tile -->
+    <g><ellipse cx="176" cy="413" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="174" y="404" width="4" height="9" fill="#6B4A2E"/><circle cx="176" cy="400" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="173" cy="397" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="212" cy="391" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="210" y="382" width="4" height="9" fill="#6B4A2E"/><circle cx="212" cy="378" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="209" cy="375" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="300" cy="393" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="298" y="384" width="4" height="9" fill="#6B4A2E"/><circle cx="300" cy="380" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="297" cy="377" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="334" cy="413" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="332" y="404" width="4" height="9" fill="#6B4A2E"/><circle cx="334" cy="400" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="331" cy="397" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="232" cy="447" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="230" y="438" width="4" height="9" fill="#6B4A2E"/><circle cx="232" cy="434" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="229" cy="431" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="286" cy="449" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="284" y="440" width="4" height="9" fill="#6B4A2E"/><circle cx="286" cy="436" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="283" cy="433" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="156" cy="401" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="154" y="392" width="4" height="9" fill="#6B4A2E"/><circle cx="156" cy="388" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="153" cy="385" r="4" fill="#7FD39A"/></g>
+    <g><ellipse cx="352" cy="401" rx="9" ry="4" fill="#2E2A3D" opacity="0.25"/><rect x="350" y="392" width="4" height="9" fill="#6B4A2E"/><circle cx="352" cy="388" r="10" fill="#2F8F57" stroke="#2E2A3D" stroke-width="3"/><circle cx="349" cy="385" r="4" fill="#7FD39A"/></g>
+  </g>
+
+  <!-- stem and leaves -->
+  <path d="M256 395 C252 370 258 350 256 320" stroke="#2E2A3D" stroke-width="18" fill="none" stroke-linecap="round"/>
+  <path d="M256 395 C252 370 258 350 256 320" stroke="url(#stem)" stroke-width="10" fill="none" stroke-linecap="round"/>
+  <path d="M254 378 C222 372 196 352 188 322 C220 326 244 344 254 378 Z" fill="#46B272" stroke="#2E2A3D" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M258 366 C290 360 314 340 322 312 C290 316 268 334 258 366 Z" fill="#3FA46A" stroke="#2E2A3D" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M250 372 C232 364 214 350 204 334" stroke="#2B7A4E" stroke-width="3" fill="none"/>
+  <path d="M262 360 C280 352 296 340 306 326" stroke="#2B7A4E" stroke-width="3" fill="none"/>
+
+  <!-- tulip: three building petals -->
+  <!-- left petal -->
+  <path d="M256 330 C205 318 170 268 176 200 C180 160 196 138 214 128 C226 170 240 230 256 330 Z" fill="url(#petalL)"/>
+  <g clip-path="url(#clipL)" fill="#FFF3D6">
+    <g opacity="0.95">
+      <rect x="186" y="186" width="9" height="13" rx="2"/><rect x="202" y="186" width="9" height="13" rx="2"/>
+      <rect x="186" y="210" width="9" height="13" rx="2"/><rect x="202" y="210" width="9" height="13" rx="2"/><rect x="218" y="210" width="9" height="13" rx="2"/>
+      <rect x="190" y="234" width="9" height="13" rx="2"/><rect x="206" y="234" width="9" height="13" rx="2"/><rect x="222" y="234" width="9" height="13" rx="2"/>
+      <rect x="198" y="258" width="9" height="13" rx="2"/><rect x="214" y="258" width="9" height="13" rx="2"/><rect x="230" y="258" width="9" height="13" rx="2"/>
+      <rect x="218" y="282" width="9" height="13" rx="2"/><rect x="234" y="282" width="9" height="13" rx="2"/>
+      <rect x="202" y="162" width="9" height="13" rx="2"/>
+    </g>
+  </g>
+  <path d="M256 330 C205 318 170 268 176 200 C180 160 196 138 214 128 C226 170 240 230 256 330 Z" fill="none" stroke="#2E2A3D" stroke-width="7" stroke-linejoin="round"/>
+
+  <!-- right petal -->
+  <path d="M256 330 C307 318 342 268 336 200 C332 160 316 138 298 128 C286 170 272 230 256 330 Z" fill="url(#petalR)"/>
+  <g clip-path="url(#clipR)" fill="#FFE7B8">
+    <rect x="300" y="186" width="9" height="13" rx="2"/><rect x="316" y="186" width="9" height="13" rx="2"/>
+    <rect x="284" y="210" width="9" height="13" rx="2"/><rect x="300" y="210" width="9" height="13" rx="2"/><rect x="316" y="210" width="9" height="13" rx="2"/>
+    <rect x="280" y="234" width="9" height="13" rx="2"/><rect x="296" y="234" width="9" height="13" rx="2"/><rect x="312" y="234" width="9" height="13" rx="2"/>
+    <rect x="272" y="258" width="9" height="13" rx="2"/><rect x="288" y="258" width="9" height="13" rx="2"/><rect x="304" y="258" width="9" height="13" rx="2"/>
+    <rect x="268" y="282" width="9" height="13" rx="2"/><rect x="284" y="282" width="9" height="13" rx="2"/>
+    <rect x="300" y="162" width="9" height="13" rx="2"/>
+  </g>
+  <path d="M256 330 C307 318 342 268 336 200 C332 160 316 138 298 128 C286 170 272 230 256 330 Z" fill="none" stroke="#2E2A3D" stroke-width="7" stroke-linejoin="round"/>
+
+  <!-- centre petal: the tower, with a pointed top like a minaret -->
+  <path d="M256 330 C222 300 214 220 222 150 L240 112 L256 92 L272 112 L290 150 C298 220 290 300 256 330 Z" fill="url(#petalC)"/>
+  <g clip-path="url(#clipC)">
+    <g fill="#FFF8E8">
+      <rect x="236" y="150" width="9" height="15" rx="4"/><rect x="250" y="150" width="9" height="15" rx="4"/><rect x="264" y="150" width="9" height="15" rx="4"/>
+      <rect x="236" y="178" width="9" height="15" rx="2"/><rect x="250" y="178" width="9" height="15" rx="2"/><rect x="264" y="178" width="9" height="15" rx="2"/>
+      <rect x="232" y="206" width="9" height="15" rx="2"/><rect x="246" y="206" width="9" height="15" rx="2"/><rect x="260" y="206" width="9" height="15" rx="2"/><rect x="274" y="206" width="9" height="15" rx="2"/>
+      <rect x="232" y="234" width="9" height="15" rx="2"/><rect x="246" y="234" width="9" height="15" rx="2"/><rect x="260" y="234" width="9" height="15" rx="2"/><rect x="274" y="234" width="9" height="15" rx="2"/>
+      <rect x="236" y="262" width="9" height="15" rx="2"/><rect x="250" y="262" width="9" height="15" rx="2"/><rect x="264" y="262" width="9" height="15" rx="2"/>
+    </g>
+    <!-- a lit window: someone is home -->
+    <rect x="250" y="234" width="9" height="15" rx="2" fill="url(#petalC)"/><path d="M254.5 248 C246 242 246 235 250.5 235 C252.5 235 254.5 237 254.5 238.5 C254.5 237 256.5 235 258.5 235 C263 235 263 242 254.5 248 Z" fill="#FFD24A" transform="translate(254.5 241) scale(1.25) translate(-254.5 -241)"/>
+    <!-- door -->
+    <path d="M247 330 L247 300 Q256 290 265 300 L265 330 Z" fill="#7A2340"/>
+    <!-- balcony rail -->
+    <path d="M228 254 H288" stroke="#FFF8E8" stroke-width="3"/>
+  </g>
+  <path d="M256 330 C222 300 214 220 222 150 L240 112 L256 92 L272 112 L290 150 C298 220 290 300 256 330 Z" fill="none" stroke="#2E2A3D" stroke-width="7" stroke-linejoin="round"/>
+  <!-- the 0: a small round finial on the tip -->
+  <circle cx="256" cy="80" r="11" fill="#FFF3D6" stroke="#2E2A3D" stroke-width="6"/>
+  <!-- shine -->
+  <path d="M232 160 C228 190 228 220 232 250" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.5" fill="none"/>
+</svg>
