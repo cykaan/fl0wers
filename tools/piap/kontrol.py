@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Read a Persistent in a Pocket scene the way the game's loader does (PIAPSehirSahnesi.cpp)
 and draw it from above: the mesh, building records, trees and the walking grid.
 

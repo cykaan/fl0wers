@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Ülke sınırları (kaba): Natural Earth 1:50m admin-0 (kamu malı), 15-63°D / 10-50°K kutusuna
 # kırpılmış ve 0,03° ile sadeleştirilmiş. Satır: ISO kodu ve bir halkanın enlem,boylam noktaları.
 # Country outlines (rough): Natural Earth 1:50m admin-0 (public domain), clipped and simplified.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Export a level in the scene format of the game Persistent in a Pocket (PIAP), as its
 //! city pipeline writes it to `Mods/<mod>/sehir_sahneleri/` (or `koy_sahneleri/`):
 //!

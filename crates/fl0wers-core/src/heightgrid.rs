@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Building heights from a surface-minus-terrain grid (nDSM), e.g. Google's GEM-15 (15 m,
 //! CC BY 4.0, commercial use allowed): for buildings the map gives neither height nor
 //! storeys, including footprints added from satellite outlines.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Carry the trees of an existing PIAP city scene over to a scene Fl0wers rebuilt.
 
 PIAP's city tool placed its trees from canopy data; Fl0wers' scene has its buildings in other

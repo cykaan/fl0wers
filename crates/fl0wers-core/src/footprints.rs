@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Building footprints from outside OpenStreetMap (Microsoft Global ML Building Footprints)
 //! for buildings the map lacks: whole villages and new districts are often missing from OSM.
 //!
