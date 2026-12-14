@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """CMP facade database (CC BY-SA, Tylecek & Sara 2013) -> YOLO boxes for 4 classes.
 Boxes come from the pixel label maps (connected regions per class): the XML boxes in the
 mirror we can reach do not line up with the images."""

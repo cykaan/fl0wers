@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! DLR World Settlement Footprint Evolution (30 m, 1985-2015, CC BY 4.0): the year each
 //! spot was first built up. Tiles are 2 x 2 degrees (a few MB), downloaded whole and cached.
 

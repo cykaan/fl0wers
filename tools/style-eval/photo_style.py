@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Phase 5 test: tell a building's style from a street photo with a zero-shot image model.
 
 usage: photo_style.py <labels.json> <rules_report_dir> <area>=<crops_dir>[,<crops_dir>...] ...

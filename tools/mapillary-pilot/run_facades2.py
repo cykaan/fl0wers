@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Pilot: for every OSM facade in the area, pick the best Mapillary panorama, rectify the
 wall, detect windows / doors / storefronts / balconies, and summarise per storey.
 Writes facade_evidence.json and contact sheets for checking."""

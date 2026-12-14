@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Pick the photos worth downloading for each wall, before downloading any (after Arnis).
 
 From camera positions alone (use the registered/measured camera centres, not the raw GPS:
