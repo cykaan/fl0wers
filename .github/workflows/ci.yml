@@ -8,8 +8,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history, for the secret check
       - name: Check tracked files for paths from a personal computer
         run: python3 scripts/check_local_paths.py
+      - name: Check every commit for access tokens, keys and secret files
+        run: python3 scripts/check_secrets.py --history
   test:
     runs-on: ubuntu-latest
     steps:
