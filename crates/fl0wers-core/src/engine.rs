@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Game-engine packages: the level as a GLB plus a manifest of gameplay points already in the
 //! engine's own axes and units, plus an editor script that imports both.
 //!

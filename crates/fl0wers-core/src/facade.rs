@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Facades drawn from a style pack (see `style.rs`): windows per storey or in fixed rows,
 //! sills, an entrance, a portal or shop fronts, and railed balconies. OSM almost never maps
 //! these, so they follow the building's style, deterministically per building.

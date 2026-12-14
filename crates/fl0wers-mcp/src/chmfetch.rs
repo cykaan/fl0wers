@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Download the part of Meta / WRI's Global Canopy Height map (about 1 m per pixel,
 //! CC BY 4.0) that covers an area, without fetching whole tiles.
 //!
