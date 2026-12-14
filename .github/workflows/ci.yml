@@ -31,3 +31,30 @@ jobs:
       # props (ready-made models; Sculta-TR is not installed on CI)
       - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm --unreal /tmp/ue_props
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue_props
+  with-sculta:
+    # Props made with Sculta-TR at the sizes the map gives (the other jobs use the ready-made ones).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cykaan/sculta-tr
+          path: sculta-tr
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            sculta-tr/target
+          key: sculta-tr-${{ hashFiles('sculta-tr/Cargo.lock') }}
+      - name: Build Sculta-TR
+        run: cargo build --release -p sculta-cli --manifest-path sculta-tr/Cargo.toml
+      - name: Tests with Sculta-TR on PATH
+        run: PATH="$PWD/sculta-tr/target/release:$PATH" cargo test --release
+      - name: Props made with Sculta-TR (new and old option names)
+        run: |
+          S="$PWD/sculta-tr/target/release/sculta"
+          cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm -o /tmp/a.glb --sculta-tr "$S" 2>&1 | tee /tmp/a.txt
+          grep -q "made with Sculta-TR" /tmp/a.txt
+          cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm -o /tmp/b.glb --forma-tr "$S" 2>&1 | tee /tmp/b.txt
+          grep -qE "made with Sculta-TR|from the cache" /tmp/b.txt
