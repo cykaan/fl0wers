@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # ATM / bankamatik (amenity=atm) — Forma-TR (sculta) betiği. Kaldırımda duran tek başına ATM.
 # Değişkenler: boy (m). Z yukarı, metre; taban z = 0, merkez (0, 0); ekran -Y yüzünde.
 govde = box(0.9, 0.75, boy*0.88, z0=0) | mat("atm_govde", color=(0.16,0.32,0.62), roughness=0.5)

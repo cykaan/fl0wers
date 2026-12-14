@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Oturan heykel (koltukta ya da taşta oturan figür) — Forma-TR (sculta) betiği.
 # Ortak parçalar (her heykel betiğinde aynı): figür, kaide.
 #   boy: kaide dahil toplam yükseklik (m); kaide: kaidenin toplam boydaki payı (0-0,7);

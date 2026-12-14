@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Statues drawn like the real ones: pose (standing, raised arm, seated, on horseback, a
 //! group, a bust), size, pedestal and material, read from the map's tags and name, from
 //! Wikidata, and from a statue settings file (`heykel ayarı`) that can correct any of it.

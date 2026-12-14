@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Büfe / kiosk (shop=kiosk) — Forma-TR (sculta) betiği.
 # Değişkenler: en (m), derinlik (m), boy = toplam yükseklik (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0); satış penceresi -Y yüzünde.

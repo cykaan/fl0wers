@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Umumi tuvalet kulübesi (amenity=toilets, bina içinde değil) — Forma-TR (sculta) betiği.
 # Değişkenler: en (m), boy (m). Kapılar -Y yüzünde.
 govde = box(en, 2.4, boy*0.9, z0=0) | mat("wc_govde", color=(0.4,0.55,0.45), roughness=0.6)

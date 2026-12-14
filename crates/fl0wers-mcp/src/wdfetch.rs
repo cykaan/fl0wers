@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What Wikidata says about statues (CC0): what kind of statue it is (equestrian, bust,
 //! seated...), its height and its material. Kept in a cache folder, one file per item.
 

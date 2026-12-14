@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Otopark bilet makinesi (vending=parking_tickets) — Forma-TR (sculta) betiği.
 # Değişkenler: boy (m). Ekran -Y yüzünde.
 govde = box(0.45, 0.32, boy-0.08, z0=0) | mat("otopark_mavi", color=(0.12,0.3,0.6), roughness=0.5)

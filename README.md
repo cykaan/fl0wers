@@ -312,7 +312,7 @@ Models sit on the lowest ground under them, turn by OSM `direction` (or face the
 materials, and are written as one mesh with many instances (an HISM per model in Unreal). Add
 your own with `--props-dir` (a `props.toml` and scripts, as above).
 
-**Lisans / Licence.** Forma-TR is GPL-3.0-or-later, Fl0wers AGPL-3.0-or-later. Fl0wers does not
+**Lisans / Licence.** Forma-TR is GPL-3.0-or-later, Fl0wers MIT OR Apache-2.0. Fl0wers does not
 contain or link Forma-TR: it runs the separate `sculta` program and reads the `.glb` files it
 writes, which is not combining the two programs' code. The scripts and ready-made models in
 `props/` are part of Fl0wers and under Fl0wers' licence. Forma-TR is optional.
