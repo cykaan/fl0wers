@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Fail when a tracked file contains a path from someone's own computer (a home folder, a
 Windows user folder, a cloud workspace). Such paths break for everyone else and can leak
 names. Run by CI on every change:  python3 scripts/check_local_paths.py"""

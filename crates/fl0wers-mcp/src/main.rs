@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `fl0wers-mcp`: an MCP (Model Context Protocol) server over stdio.
 //!
 //! Lets an AI agent build a game level from a real place in one tool call:

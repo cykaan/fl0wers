@@ -37,8 +37,7 @@ or the `FL0WERS_MAPILLARY_TOKEN` environment variable. Keep it outside any proje
 
 **Contributing.** Fl0wers is built in the open and contributions are welcome: building styles
 from your region, engine integrations, fixes, test places. See [CONTRIBUTING.md](CONTRIBUTING.md).
-Licence: AGPL-3.0-or-later (the engine scripts placed in game projects are MIT); the levels it
-makes are yours, with their data credits.
+Licence: MIT OR Apache-2.0; the levels it makes are yours, with their data credits.
 
 ## Gallery
 
@@ -510,40 +509,25 @@ the editor, never in the game. After a build the command line shows a one-line c
 `--quiet` or `FL0WERS_NO_CREDIT=1` turns it off (it never appears in `--json` output or MCP
 answers).
 
-## Ticari lisans / Commercial licensing
+## License / Lisans
 
-**TR.** Fl0wers, AGPL-3.0-or-later ile herkese ücretsizdir. Fl0wers'ı (ya da değiştirilmiş bir
-sürümünü) kaynak kodunu açmadan kapalı bir ürünün veya hizmetin içinde kullanmak isterseniz ayrı
-bir ticari lisans alabilirsiniz. İletişim: github.com/cykaan veya x.com/themightybok.
+Copyright (c) 2026 Kaan (github.com/cykaan) and the Fl0wers contributors.
 
-Fl0wers ile yaptığınız seviyeler sizindir; onları ticari oyunlarda kullanmak için ticari lisans
-**gerekmez** (yalnız harita veri kredileri, ör. OpenStreetMap, zorunludur). Oyun projelerine
-yazılan motor betikleri MIT'dir.
+Fl0wers is dual-licensed under either of
 
-**EN.** Fl0wers is free for everyone under AGPL-3.0-or-later. If you want to use Fl0wers (or a
-modified version) inside a closed product or service without releasing your source code, a
-separate commercial license is available. Contact: github.com/cykaan or x.com/themightybok.
+- MIT licence ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 
-The levels you make with Fl0wers are yours; using them in commercial games does **not** need a
-commercial license (only the map data credits, such as OpenStreetMap, are required). The engine
-scripts written into game projects are MIT.
+at your option. You can use it in any project, open or closed, commercial or not. The levels,
+models and data files Fl0wers builds for you are yours (they carry their own data credits, see
+above). Unless you say otherwise, any contribution you send is licensed the same way, with no
+extra terms (sign off your commits, see [CONTRIBUTING.md](CONTRIBUTING.md)). The Fl0wers name and
+logo are not licensed with the code ([TRADEMARKS.md](TRADEMARKS.md)).
 
-## License
+**TR.** Fl0wers, MIT veya Apache-2.0 lisansıyla (hangisini seçerseniz) herkese ücretsizdir; açık ya
+da kapalı, ticari ya da değil, her projede kullanılabilir. Fl0wers ile yaptığınız seviyeler
+sizindir (yalnız harita veri kredileri, ör. OpenStreetMap, zorunludur). "Fl0wers" adı ve logosu
+kodla birlikte lisanslanmaz.
 
-Copyright (C) 2026 Kaan (github.com/cykaan).
-
-Fl0wers is free software: you can redistribute it and/or modify it under the terms of the GNU
-Affero General Public License as published by the Free Software Foundation, either version 3 of
-the License, or (at your option) any later version ([LICENSE](LICENSE)). It is distributed
-WITHOUT ANY WARRANTY. If you run a modified Fl0wers for others, including over a network, you
-must offer them its source code.
-
-The levels, models and data files Fl0wers builds for you are not covered by this licence (they
-carry their own data credits, see above). Contributions are accepted under the
-[Contributor License Agreement](CLA.md); see [CONTRIBUTING.md](CONTRIBUTING.md). The Fl0wers
-name and logo are not licensed with the code ([TRADEMARKS.md](TRADEMARKS.md)).
-
-Exception: the small engine scripts Fl0wers writes into game projects (the Unreal importer
-and editor panel, the Godot and Unity importers, in `crates/fl0wers-core/engines/`) are under
-the MIT licence ([engines/LICENSE-MIT](crates/fl0wers-core/engines/LICENSE-MIT)), so they can
-live in any game project, open or closed.
+The small engine scripts Fl0wers writes into game projects (`crates/fl0wers-core/engines/`) stay
+under the MIT licence ([engines/LICENSE-MIT](crates/fl0wers-core/engines/LICENSE-MIT)).

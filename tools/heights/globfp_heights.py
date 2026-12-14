@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Building heights for an OSM extract from 3D-GloBFP (Che et al. 2024, ESSD 16, 5357-5374;
 CC BY 4.0), written as a heights file that `fl0wers build --heights` reads.
 

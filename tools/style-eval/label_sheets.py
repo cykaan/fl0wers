@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Make contact sheets for hand-labelling building types from street panoramas.
 
 usage: label_sheets.py <area.osm> <meta.json> <img_dir> <out_dir>

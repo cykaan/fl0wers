@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Download OpenStreetMap data around a point.
 //!
 //! Overpass (made for reading map data) is tried first, with only what Fl0wers uses:

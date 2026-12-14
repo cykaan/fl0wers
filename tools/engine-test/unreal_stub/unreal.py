@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Stand-in for Unreal's Python module: enough to run the Fl0wers import script outside UE.
 Its glTF 'importer' reads the real GLB and moves positions as UE does: (x, z, y) * 100."""
 import json, os, struct

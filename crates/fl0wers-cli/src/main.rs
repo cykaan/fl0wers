@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `fl0wers` command-line tool.
 
 #[path = "../../fl0wers-mcp/src/chmfetch.rs"]
