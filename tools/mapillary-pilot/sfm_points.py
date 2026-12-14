@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Triangulate facade points from neighbouring panoramas (SIFT matches + Mapillary poses).
 Output: points.npz with world xyz, the image pair, and per-pair epipolar residuals."""
 import os, sys

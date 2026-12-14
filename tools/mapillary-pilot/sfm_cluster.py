@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Mapillary's own OpenSfM reconstruction instead of triangulating our own points.
 
 Every image's Graph API record has `sfm_cluster` (id + url of a zlib-compressed JSON). The

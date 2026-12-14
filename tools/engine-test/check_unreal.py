@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Dry-run the Unreal import script outside Unreal, against a stand-in `unreal` module
 (unreal_stub/unreal.py) whose glTF importer reads the real GLB the way UE does.
 

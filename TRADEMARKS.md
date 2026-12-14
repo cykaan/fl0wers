@@ -1,6 +1,6 @@
 # The Fl0wers name
 
-The code licence (AGPL-3.0-or-later) covers the code, not the name. "Fl0wers" and its logo are
+The code licence (MIT OR Apache-2.0) covers the code, not the name. "Fl0wers" and its logo are
 the project's name and mark, held by Kaan (github.com/cykaan).
 
 No permission is needed to say "Made with Fl0wers" or to use the "Made with Fl0wers" badge

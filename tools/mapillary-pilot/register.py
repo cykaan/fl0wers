@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Line each panorama up with the map by moving its point cloud, never the map (after Arnis).
 
 For every camera: its cluster points in the facade band (3-22 m above its ground, within R m)

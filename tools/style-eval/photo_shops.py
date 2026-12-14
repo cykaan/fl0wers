@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """What does a shop sell? Read it from the street photo of its front.
 
 usage: photo_shops.py <fl0wers> <area.osm> <crops_dir> <out.json> [--sure 0.6]

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! # fl0wers-core
 //!
 //! Builds game-level geometry from real map data (OpenStreetMap), headless and tiny.

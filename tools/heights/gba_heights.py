@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Building heights from GlobalBuildingAtlas (TUM 2025) for an OSM file.
 
 LICENCE: GBA.Height / GBA.LoD1 are CC BY-NC 4.0 - NO COMMERCIAL USE. The output file says
