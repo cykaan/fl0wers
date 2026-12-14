@@ -21,6 +21,9 @@ const HELP: &str = "fl0wers - build game-level geometry from OpenStreetMap data
 
 USAGE:
   fl0wers locate <place name>   print the place's lat,lon
+  fl0wers props [--props-dir <dir>] [--forma-tr <path>] [--rebuild]
+                             list the prop library; --rebuild remakes the ready-made .glb
+                             files of a library folder with Forma-TR
   fl0wers build <input.osm> [options]
   fl0wers build --place <name> | --at <lat,lon>  [--radius <m>] [options]
                              download the map for a place (OpenStreetMap) instead of a file
@@ -93,6 +96,13 @@ OPTIONS:
                              FL0WERS_NO_CREDIT=1)
       --keep-surface         keep the raw height data (by default the roofs and tree tops
                              that satellite heights include are removed under buildings/woods)
+      --props on|off         props: fountains, statues, monuments, clock towers, sebils and
+                             kiosks modelled with Forma-TR, placed where the map has them
+                             (default on; without Forma-TR the ready-made models are used)
+      --props-dir <dir>      your own prop library (props.toml + .sculta scripts), used
+                             before the built-in one
+      --forma-tr <path>      Forma-TR's `sculta` program (or its folder) to make props in the
+                             sizes the map gives (else FL0WERS_FORMA_TR, else sculta on PATH)
       --json                  print the report as JSON
   -h, --help                  show this help
   -V, --version               show version
@@ -251,6 +261,9 @@ const OUTPUT_FLAGS: &[(&str, bool)] = &[
     ("--json", false),
     ("--quiet", false),
     ("--list-styles", false),
+    // machine-specific paths: never stored in a level
+    ("--forma-tr", true),
+    ("--props-dir", true),
 ];
 
 /// The build's recipe: the version and every option that shapes the level (not where the
@@ -314,6 +327,170 @@ fn with_recipe(args: Vec<String>) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Turkish when the system (or FL0WERS_LANG) is Turkish.
+fn turkish() -> bool {
+    std::env::var("FL0WERS_LANG")
+        .ok()
+        .or_else(sys_locale::get_locale)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .starts_with("tr")
+}
+
+/// The prop library (a user's folder first, then the built-in one) and Forma-TR, if found.
+fn prop_setup(
+    dir: Option<&str>,
+    forma_tr: Option<&str>,
+) -> Result<fl0wers_core::props::Props, String> {
+    use fl0wers_core::props::{Library, Props};
+    let mut lib = Library::builtin();
+    if let Some(d) = dir {
+        lib = lib.after(Library::load_dir(std::path::Path::new(d)).map_err(|e| e.to_string())?);
+    }
+    let given = forma_tr.map(std::path::Path::new);
+    let props = Props::new(lib, given);
+    if let (Some(f), None) = (forma_tr, &props.sculta) {
+        eprintln!("note: --forma-tr {f}: no working sculta there; ready-made props are used");
+    }
+    Ok(props)
+}
+
+/// The summary line for props, if any were placed or skipped.
+fn props_line(r: &fl0wers_core::props::Report) -> Option<String> {
+    if r.placed.is_empty() && r.skipped.is_empty() {
+        return None;
+    }
+    let tr = turkish();
+    let mut out = format!(
+        "props: {}",
+        if r.placed.is_empty() {
+            "-".to_string()
+        } else {
+            r.placed
+                .iter()
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    );
+    let mut how = Vec::new();
+    if r.made > 0 {
+        how.push(format!(
+            "{} {}",
+            r.made,
+            if tr {
+                "Forma-TR ile üretildi"
+            } else {
+                "made with Forma-TR"
+            }
+        ));
+    }
+    if r.cached > 0 {
+        how.push(format!(
+            "{} {}",
+            r.cached,
+            if tr { "önbellekten" } else { "from the cache" }
+        ));
+    }
+    if r.ready > 0 {
+        how.push(format!(
+            "{} {}",
+            r.ready,
+            if tr { "hazır model" } else { "ready-made" }
+        ));
+    }
+    if !how.is_empty() {
+        out.push_str(&format!(" ({})", how.join(", ")));
+    }
+    if r.ready_instead > 0 {
+        out.push_str(&if tr {
+            format!(
+                " | {} tanesi haritadaki ölçü yerine hazır ölçüde (forma-tr yok)",
+                r.ready_instead
+            )
+        } else {
+            format!(
+                " | {} at the ready-made size, not the map's (no forma-tr)",
+                r.ready_instead
+            )
+        });
+    }
+    for (why, n) in &r.skipped {
+        let why = if tr && why == "forma-tr not found" {
+            "forma-tr bulunamadı".to_string()
+        } else {
+            why.clone()
+        };
+        out.push_str(&if tr {
+            format!(" | prop atlandı: {why} ({n})")
+        } else {
+            format!(" | prop skipped: {why} ({n})")
+        });
+    }
+    for n in &r.notes {
+        out.push_str(&format!("\n  note: {n}"));
+    }
+    Some(out)
+}
+
+/// `fl0wers props`: list the library; `--rebuild` remakes a folder's ready-made models.
+fn props_cmd(args: &[String]) -> Result<(), String> {
+    let (mut dir, mut forma_tr, mut rebuild) = (None, None, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--props-dir" => dir = Some(it.next().ok_or("--props-dir needs a folder")?.as_str()),
+            "--forma-tr" => forma_tr = Some(it.next().ok_or("--forma-tr needs a path")?.as_str()),
+            "--rebuild" => rebuild = true,
+            s => return Err(format!("unknown option '{s}'")),
+        }
+    }
+    let props = prop_setup(dir, forma_tr)?;
+    println!(
+        "forma-tr: {}",
+        props
+            .sculta
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "not found (ready-made models only)".into())
+    );
+    for r in &props.library.rules {
+        let m: Vec<String> = r.matches.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let p: Vec<String> = r
+            .params
+            .iter()
+            .map(|(k, keys)| format!("{k}<-{}", keys.join("|")))
+            .collect();
+        println!(
+            "{:12} {:40} {:20} {}",
+            r.name,
+            m.join(" "),
+            r.script,
+            p.join(" ")
+        );
+    }
+    if rebuild {
+        let d = dir.ok_or("--rebuild needs --props-dir (e.g. the repository's props folder)")?;
+        let sculta = props
+            .sculta
+            .clone()
+            .ok_or("--rebuild needs Forma-TR (--forma-tr)")?;
+        let own = fl0wers_core::props::Library::load_dir(std::path::Path::new(d))
+            .map_err(|e| e.to_string())?;
+        let mut done = std::collections::BTreeSet::new();
+        for r in &own.rules {
+            if !done.insert(r.script.clone()) {
+                continue;
+            }
+            let out =
+                std::path::Path::new(d).join(std::path::Path::new(&r.script).with_extension("glb"));
+            fl0wers_core::props::make_ready(&sculta, std::path::Path::new(d), r, &out)?;
+            println!("made {}", out.display());
+        }
+    }
+    Ok(())
+}
+
 fn run(args: Vec<String>) -> Result<(), String> {
     let args = with_recipe(args)?;
     let mut it = args.iter();
@@ -339,6 +516,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             return Ok(());
         }
         Some("openings") => return openings_cmd(&args[1..]),
+        Some("props") => return props_cmd(&args[1..]),
         Some(other) => return Err(format!("unknown command '{other}' (try --help)")),
     }
 
@@ -352,6 +530,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
     let mut quiet = false;
+    let mut props_on = true;
+    let mut props_dir: Option<&String> = None;
+    let mut forma_tr: Option<&String> = None;
     let mut interiors_around: Option<f64> = None;
     let mut save_osm: Option<&String> = None;
     let mut tile: Option<(i64, i64)> = None;
@@ -602,6 +783,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--canopy" => canopy = true,
             "--noncommercial" => allow_nc = true,
             "--quiet" => quiet = true,
+            "--props" => {
+                props_on = match need(&mut it, a)?.as_str() {
+                    "on" | "yes" | "1" | "true" => true,
+                    "off" | "no" | "0" | "false" => false,
+                    v => return Err(format!("--props must be on or off, got '{v}'")),
+                }
+            }
+            "--props-dir" => props_dir = Some(need(&mut it, a)?),
+            "--forma-tr" => forma_tr = Some(need(&mut it, a)?),
             "--pcg" => {
                 pcg_out = Some(need(&mut it, a)?);
                 opts.pcg = true;
@@ -643,6 +833,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if !opts.styles.styles.contains_key(id) {
             return Err(format!("unknown style '{id}' (see --list-styles)"));
         }
+    }
+    if props_on {
+        opts.props = Some(std::sync::Arc::new(prop_setup(
+            props_dir.map(|s| s.as_str()),
+            forma_tr.map(|s| s.as_str()),
+        )?));
     }
     if let Some(r) = opts.ruin.as_mut() {
         r.level = ruin_level.clamp(0.0, 1.0);
@@ -952,6 +1148,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     "bridges: {} buildings stand on a bridge deck",
                     st.on_bridges
                 );
+            }
+            if let Some(line) = st.props.as_ref().and_then(props_line) {
+                println!("{line}");
             }
             if !st.features.is_empty() {
                 println!(

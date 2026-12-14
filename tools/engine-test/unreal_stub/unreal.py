@@ -33,13 +33,25 @@ def _read_glb(path):
     jl = struct.unpack_from("<I", b, 12)[0]
     j = json.loads(b[20:20 + jl]); off = 20 + jl
     bl = struct.unpack_from("<I", b, off)[0]; binc = b[off + 8: off + 8 + bl]
+    # like UE 5.7's glTF import into assets (checked in the editor): one static mesh per node
+    # that has a mesh, named after the node ("." -> "_"), with the node's transform baked in
     out = []
     for node in j["nodes"]:
-        prim = j["meshes"][node["mesh"]]["primitives"][0]
-        acc = j["accessors"][prim["attributes"]["POSITION"]]; bv = j["bufferViews"][acc["bufferView"]]
-        o = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        pts = [struct.unpack_from("<3f", binc, o + 12 * i) for i in range(acc["count"])]
-        out.append((node["name"], pts))
+        if "mesh" not in node:
+            continue
+        t = node.get("translation", [0, 0, 0]); q = node.get("rotation", [0, 0, 0, 1])
+        x, y, z, w = q
+        r = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+             [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+             [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        pts = []
+        for prim in j["meshes"][node["mesh"]]["primitives"]:
+            acc = j["accessors"][prim["attributes"]["POSITION"]]; bv = j["bufferViews"][acc["bufferView"]]
+            o = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            for i in range(acc["count"]):
+                v = struct.unpack_from("<3f", binc, o + 12 * i)
+                pts.append(tuple(sum(r[a][b] * v[b] for b in range(3)) + t[a] for a in range(3)))
+        out.append((node["name"].replace(".", "_"), pts))
     return out
 class _Tools:
     def import_asset_tasks(self, tasks):
@@ -111,6 +123,16 @@ class SplineComponent(_Comp):
     def set_spline_point_type(self, i, t, update=True): assert 0 <= i < len(self.points)
     def update_spline(self): pass
 class SplineCoordinateSpace: WORLD = "world"
+class Transform:
+    def __init__(self, location=None, rotation=None, scale=None):
+        self.location, self.rotation, self.scale = location, rotation, scale
+INSTANCED = []
+class HierarchicalInstancedStaticMeshComponent(_Comp):
+    def __init__(self): self.mesh, self.instances = None, []; INSTANCED.append(self)
+    def set_static_mesh(self, m): assert isinstance(m, StaticMesh); self.mesh = m; return True
+    def add_instance(self, t, world_space=False):
+        assert isinstance(t, Transform) and isinstance(t.location, Vector) and isinstance(t.rotation, Rotator)
+        self.instances.append(t); return len(self.instances) - 1
 class SplinePointType: LINEAR = "linear"
 class AddNewSubobjectParams(_Props):
     def __init__(self, parent_handle=None, new_class=None, blueprint_context=None):

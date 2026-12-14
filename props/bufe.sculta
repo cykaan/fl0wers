@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Büfe / kiosk (shop=kiosk) — Forma-TR (sculta) betiği.
+# Değişkenler: en (m), derinlik (m), boy = toplam yükseklik (m).
+# Z yukarı, metre; taban z = 0, merkez (0, 0); satış penceresi -Y yüzünde.
+govde = box(en, derinlik, boy*0.88, z0=0) | mat("buf_boya", color=(0.85,0.2,0.15), roughness=0.6)
+pencere = box(en*0.7, 0.04, boy*0.35, z0=boy*0.38) | move(0, -derinlik/2-0.01, 0) | mat("cam", color=(0.55,0.7,0.78), roughness=0.05)
+tezgah = box(en*0.8, 0.35, 0.06, z0=boy*0.36) | move(0, -derinlik/2-0.17, 0) | mat("tezgah", color=(0.9,0.9,0.88), roughness=0.5)
+tente = box(en*1.05, 0.8, 0.06) | rot(-15, 0, 0) | move(0, -derinlik/2-0.38, boy*0.8) | mat("tente", color=(0.95,0.85,0.2), roughness=0.7)
+cati = box(en*1.08, derinlik*1.08, boy*0.12, z0=boy*0.88) | mat("cati", color=(0.25,0.25,0.27), roughness=0.6)

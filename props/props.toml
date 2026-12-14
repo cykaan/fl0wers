@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Fl0wers prop kütüphanesi: OSM etiketi -> Forma-TR (sculta) betiği.
+#
+# Her [[prop]] bir kural; bir nesneye ilk eşleşen kural uygulanır (dosyadaki sıra önemli).
+#   match   : etiketler; "*" değer "etiket var", "~metin" "değer bu metni içeriyor"
+#             (büyük/küçük harf fark etmez) demektir.
+#   unless  : bu etiket değerlerinden biri varsa kural uygulanmaz (ör. anıt değil plaket).
+#   script  : bu klasördeki .sculta betiği. Yanındaki aynı adlı .glb hazır modeldir
+#             (Forma-TR kurulu değilse varsayılan ölçülerle o kullanılır).
+#   params  : betik değişkeni = OSM etiketi (ya da sırayla denenecek etiket listesi).
+#             "_size" alan olarak çizilmiş nesnenin genişliği (alanın karekökü), "_diameter"
+#             aynı alandaki dairenin çapıdır.
+#   default : etiket yoksa ya da sayı değilse kullanılan değer (hazır .glb bu değerlerle üretilir).
+#   range   : değer bu aralığa kırpılır (haritadaki uç değerler modeli bozmasın).
+#
+# Fl0wers library of props: OSM tags -> Forma-TR (sculta) script. The first matching rule wins.
+
+[[prop]]
+name = "heykel"
+match = { tourism = "artwork", artwork_type = "statue" }
+script = "heykel.sculta"
+params = { boy = "height" }
+default = { boy = 4.0 }
+range = { boy = [2.0, 15.0] }
+
+[[prop]]
+name = "heykel"
+match = { historic = "memorial", memorial = "statue" }
+script = "heykel.sculta"
+params = { boy = "height" }
+default = { boy = 4.0 }
+range = { boy = [2.0, 15.0] }
+
+[[prop]]
+name = "heykel"
+match = { historic = "memorial", memorial = "bust" }
+script = "heykel.sculta"
+params = { boy = "height" }
+default = { boy = 4.0 }
+range = { boy = [2.0, 15.0] }
+
+# Saat kulesi, çoğu zaman yalnızca adıyla (historic=monument + name=... Saat Kulesi).
+# Genişlik alandan alınmaz: haritada çizilen alan çoğu zaman kulenin çevresindeki sekidir.
+[[prop]]
+name = "saat_kulesi"
+match = { historic = "*", name = "~saat kules" }
+script = "saat_kulesi.sculta"
+params = { boy = "height", en = "width" }
+default = { boy = 18.0, en = 3.5 }
+range = { boy = [6.0, 60.0], en = [1.5, 10.0] }
+
+[[prop]]
+name = "saat_kulesi"
+match = { historic = "*", name = "~clock tower" }
+script = "saat_kulesi.sculta"
+params = { boy = "height", en = "width" }
+default = { boy = 18.0, en = 3.5 }
+range = { boy = [6.0, 60.0], en = [1.5, 10.0] }
+
+[[prop]]
+name = "anit"
+match = { historic = "memorial" }
+unless = { memorial = ["plaque", "blue_plaque", "stolperstein", "bench", "ghost_bike", "tree", "grave", "war_grave"] }
+script = "anit.sculta"
+params = { boy = "height", taban = ["width", "_size"] }
+default = { boy = 6.0, taban = 2.0 }
+range = { boy = [1.5, 40.0], taban = [0.8, 12.0] }
+
+[[prop]]
+name = "anit"
+match = { historic = "monument" }
+script = "anit.sculta"
+params = { boy = "height", taban = ["width", "_size"] }
+default = { boy = 6.0, taban = 2.0 }
+range = { boy = [2.0, 60.0], taban = [1.0, 20.0] }
+
+[[prop]]
+name = "saat_kulesi"
+match = { man_made = "tower", "tower:type" = "clock" }
+script = "saat_kulesi.sculta"
+params = { boy = "height", en = "width" }
+default = { boy = 18.0, en = 3.5 }
+range = { boy = [6.0, 60.0], en = [1.5, 10.0] }
+
+[[prop]]
+name = "cesme"
+match = { amenity = "fountain" }
+script = "cesme.sculta"
+params = { cap = ["diameter", "_diameter"], boy = "height" }
+default = { cap = 3.0, boy = 2.5 }
+range = { cap = [1.0, 30.0], boy = [1.0, 8.0] }
+
+[[prop]]
+name = "sebil"
+match = { amenity = "drinking_water" }
+script = "sebil.sculta"
+params = { cap = ["diameter", "width"], boy = "height" }
+default = { cap = 1.6, boy = 3.2 }
+range = { cap = [1.0, 6.0], boy = [2.2, 8.0] }
+
+[[prop]]
+name = "bufe"
+match = { shop = "kiosk" }
+script = "bufe.sculta"
+params = { en = ["width", "_size"], derinlik = "depth", boy = "height" }
+default = { en = 2.6, derinlik = 2.0, boy = 2.8 }
+range = { en = [1.5, 8.0], derinlik = [1.2, 6.0], boy = [2.2, 4.5] }

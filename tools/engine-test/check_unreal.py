@@ -45,4 +45,13 @@ if os.environ.get("STUB_MIRROR") == "1":
     assert any("mirrored" in w for w in warns), warns
 else:
     assert not warns, warns
-print(dict(kinds))
+# props: one instanced component per model, an instance per placed copy, none at the origin
+import json  # noqa: E402
+man = json.load(open(os.path.join(pkg, "fl0wers_unreal.json"), encoding="utf-8"))
+models = man.get("props", [])
+want = sum(len(p["instances"]) for p in models)
+last_run = unreal.INSTANCED[len(unreal.INSTANCED) - len(models):] if models else []
+assert sum(len(c.instances) for c in last_run) == want, ([len(c.instances) for c in last_run], want)
+assert len([a for a in level if "fl0wers_prop" in _tags(a)]) == len(models)
+assert not any(a.mesh is not None and a.mesh.get_name().startswith("SM_prop_") for a in level), "prop mesh spawned at the origin"
+print(dict(kinds), "props", want)

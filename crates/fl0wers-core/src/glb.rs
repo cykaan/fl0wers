@@ -25,8 +25,25 @@ fn pad4(buf: &mut Vec<u8>, byte: u8) {
     }
 }
 
+/// How props are written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropNodes {
+    /// One node per placed copy, all pointing at the model's one mesh (glTF instancing;
+    /// Godot, Unity, Blender and viewers keep the mesh shared).
+    Instances,
+    /// One node per model at the origin and no placed copies: for importers that bake every
+    /// node into its own mesh (Unreal); the engine script places the instances from the
+    /// manifest.
+    Models,
+}
+
 /// Serialise a scene to GLB bytes.
 pub fn write(scene: &Scene) -> Vec<u8> {
+    write_with(scene, PropNodes::Instances)
+}
+
+/// Serialise a scene to GLB bytes, with props written as `props` says.
+pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut buffer_views = Vec::new();
     let mut accessors = Vec::new();
@@ -107,12 +124,99 @@ pub fn write(scene: &Scene) -> Vec<u8> {
         }));
         nodes.push(json!({"name": part.name, "mesh": i}));
     }
+    // Props: each model is one glTF mesh (a primitive per material, materials as the model
+    // made them), and every place it stands is a node pointing at that mesh, so engines import
+    // one mesh and many instances. Turns are about the vertical axis (glTF +y).
+    let mut prop_roots = Vec::new();
+    for set in &scene.props {
+        let mut prims = Vec::new();
+        for part in &set.parts {
+            let m = &part.mesh;
+            let pos: Vec<[f32; 3]> = m.positions.iter().map(|p| to_gltf(*p)).collect();
+            let nor: Vec<[f32; 3]> = m.normals.iter().map(|n| to_gltf(*n)).collect();
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for p in &pos {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let mut view = |bytes: &[u8], target: u32, bin: &mut Vec<u8>| -> usize {
+                pad4(bin, 0);
+                let off = bin.len();
+                bin.extend_from_slice(bytes);
+                buffer_views.push(json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len(), "target": target}));
+                buffer_views.len() - 1
+            };
+            let f3 = |v: &[[f32; 3]]| -> Vec<u8> {
+                v.iter()
+                    .flat_map(|p| p.iter().flat_map(|x| x.to_le_bytes()))
+                    .collect()
+            };
+            let idx: Vec<u8> = m.indices.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let vp = view(&f3(&pos), 34962, &mut bin);
+            let vn = view(&f3(&nor), 34962, &mut bin);
+            let vi = view(&idx, 34963, &mut bin);
+            let a0 = accessors.len();
+            accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi}));
+            accessors.push(json!({"bufferView": vn, "componentType": 5126, "count": nor.len(), "type": "VEC3"}));
+            accessors.push(json!({"bufferView": vi, "componentType": 5125, "count": m.indices.len(), "type": "SCALAR"}));
+            // the model's own material, unchanged, shared by models that use the same one
+            let key = format!("prop|{}", part.gltf_material);
+            let mi = match mat_index.get(&key) {
+                Some(&k) => k,
+                None => {
+                    let mut gm = part.gltf_material.clone();
+                    let want = format!("prop_{}", part.material.name);
+                    let taken = |n: &str| materials.iter().any(|m: &Value| m["name"] == json!(n));
+                    let name = if taken(&want) {
+                        format!("{want}_{}", materials.len())
+                    } else {
+                        want
+                    };
+                    gm["name"] = json!(name);
+                    materials.push(gm);
+                    mat_index.insert(key, materials.len() - 1);
+                    materials.len() - 1
+                }
+            };
+            prims.push(json!({"attributes": {"POSITION": a0, "NORMAL": a0 + 1}, "indices": a0 + 2, "material": mi}));
+        }
+        if prims.is_empty() {
+            continue;
+        }
+        meshes.push(json!({"name": set.name, "primitives": prims}));
+        let mesh_i = meshes.len() - 1;
+        if props == PropNodes::Models {
+            nodes.push(json!({"name": set.name, "mesh": mesh_i, "extras": {"prop": set.rule}}));
+            prop_roots.push(nodes.len() - 1);
+            continue;
+        }
+        let mut children = Vec::new();
+        for (k, inst) in set.instances.iter().enumerate() {
+            let p = inst.pos;
+            let (s, c) = (inst.yaw / 2.0).sin_cos();
+            nodes.push(json!({
+                "name": format!("{}_{}", set.name, k + 1),
+                "mesh": mesh_i,
+                "translation": [p[0], p[2], -p[1]],
+                "rotation": [0.0, s, 0.0, c],
+                "extras": {"osm": inst.osm, "prop": set.rule}
+            }));
+            children.push(nodes.len() - 1);
+        }
+        nodes.push(json!({"name": set.name, "children": children}));
+        prop_roots.push(nodes.len() - 1);
+    }
     pad4(&mut bin, 0);
 
+    // scene roots: the level parts, then one group node per prop model
+    let mut roots: Vec<usize> = (0..scene.parts.len()).collect();
+    roots.extend(prop_roots);
     let doc = json!({
         "asset": {"version": "2.0", "generator": concat!("fl0wers ", env!("CARGO_PKG_VERSION")), "copyright": scene.attribution},
         "scene": 0,
-        "scenes": [{"name": "fl0wers", "nodes": (0..nodes.len()).collect::<Vec<_>>()}],
+        "scenes": [{"name": "fl0wers", "nodes": roots}],
         "nodes": nodes,
         "meshes": meshes,
         "materials": materials,

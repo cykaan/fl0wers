@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Saat kulesi / clock tower (man_made=tower + tower:type=clock) — Forma-TR (sculta) betiği.
+# Değişkenler: boy = toplam yükseklik (m), en = gövde genişliği (m).
+# Z yukarı, metre; taban z = 0, merkez (0, 0); ön yüz +Y.
+kaide = box(en*1.25, en*1.25, 1.0, z0=0) | mat("kesme_tas", color=(0.76,0.70,0.60), roughness=0.85)
+govde = box(en, en, boy*0.72-1.0, z0=1.0) | mat("kesme_tas", color=(0.82,0.76,0.66), roughness=0.85)
+saat_kati = box(en*1.1, en*1.1, boy*0.13, z0=boy*0.72) | mat("kesme_tas", color=(0.76,0.70,0.60), roughness=0.85)
+kadranlar = [cyl(en*0.36, 0.06, axis=y, at=(0, en*0.55+0.03, boy*0.785)), cyl(en*0.36, 0.06, axis=y, at=(0, -en*0.55-0.03, boy*0.785)), cyl(en*0.36, 0.06, axis=x, at=(en*0.55+0.03, 0, boy*0.785)), cyl(en*0.36, 0.06, axis=x, at=(-en*0.55-0.03, 0, boy*0.785))] | mat("kadran", color=(0.95,0.93,0.85), roughness=0.3)
+akrep = box(0.06, 0.02, en*0.22, z0=boy*0.785) | move(0, en*0.55+0.07, 0) | mat("demir", color=(0.08,0.08,0.08), metallic=0.6, roughness=0.4)
+yelkovan = box(en*0.3, 0.02, 0.05, z0=boy*0.78) | move(en*0.15, en*0.55+0.08, 0) | mat("demir", color=(0.08,0.08,0.08), metallic=0.6, roughness=0.4)
+kornis = box(en*1.25, en*1.25, 0.15, z0=boy*0.85) | mat("kesme_tas", color=(0.76,0.70,0.60), roughness=0.85)
+cati = cone(en*0.85, 0, boy*0.15, z0=boy*0.85, segs=4, rot=(0,0,45)) | mat("kursun", color=(0.45,0.48,0.5), metallic=0.5, roughness=0.5)

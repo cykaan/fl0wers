@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Heykel / statue (tourism=artwork + artwork_type=statue; historic=memorial + memorial=statue)
+# — Forma-TR (sculta) betiği. Kaide üstünde ayakta, sade bir figür.
+# Değişkenler: boy = kaide dahil toplam yükseklik (m).
+# Z yukarı, metre; taban z = 0, merkez (0, 0); ön yüz -Y.
+kh = boy * 0.4
+fh = boy - kh
+kaide = box(fh*0.45, fh*0.45, kh, z0=0) | mat("granit", color=(0.5,0.5,0.5), roughness=0.7)
+bacaklar = box(fh*0.2, fh*0.1, fh*0.46, z0=kh) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)
+govde = loft([(kh+fh*0.46, [(-fh*0.11,-fh*0.06),(fh*0.11,-fh*0.06),(fh*0.11,fh*0.06),(-fh*0.11,fh*0.06)]), (kh+fh*0.8, [(-fh*0.14,-fh*0.07),(fh*0.14,-fh*0.07),(fh*0.14,fh*0.07),(-fh*0.14,fh*0.07)])]) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)
+kollar = box(fh*0.05, fh*0.06, fh*0.34, z0=kh+fh*0.44) | move(fh*0.17, 0, 0) | mirror(x) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)
+bas = sphere(fh*0.09, segs=20, rings=12, at=(0, 0, kh+fh*0.88)) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)

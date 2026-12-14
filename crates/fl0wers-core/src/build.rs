@@ -58,6 +58,8 @@ pub struct Scene {
     /// Written into the .glb's `extras`: where the level is on Earth (centre, ground height
     /// of z = 0, axes), data sources, and the recipe that rebuilds it.
     pub extras: serde_json::Value,
+    /// Props: Forma-TR models, each written once and placed many times (see `props`).
+    pub props: Vec<crate::props::PropSet>,
 }
 
 impl Scene {
@@ -73,6 +75,7 @@ impl Scene {
             attribution: self.attribution.clone(),
             extras: self.extras.clone(),
             pcg: self.pcg.clone(),
+            props: self.props.clone(),
         };
         let key = |v: i64| {
             if v < 0 {
@@ -151,6 +154,7 @@ impl Scene {
             attribution: self.attribution.clone(),
             extras: self.extras.clone(),
             pcg: self.pcg.clone(),
+            props: self.props.clone(),
         };
         for p in &self.parts {
             let mut m = Mesh::default();
@@ -186,7 +190,14 @@ impl Scene {
     }
 
     pub fn tri_count(&self) -> usize {
-        self.parts.iter().map(|p| p.mesh.tri_count()).sum()
+        self.parts.iter().map(|p| p.mesh.tri_count()).sum::<usize>()
+            + self
+                .props
+                .iter()
+                .map(|s| {
+                    s.instances.len() * s.parts.iter().map(|p| p.mesh.tri_count()).sum::<usize>()
+                })
+                .sum::<usize>()
     }
     pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
         let mut acc: Option<([f32; 3], [f32; 3])> = None;
@@ -271,6 +282,9 @@ pub struct BuildOptions {
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
     /// When each spot was first built up (WSF Evolution): a style hint for untyped buildings.
     pub settled: Option<std::sync::Arc<crate::settled::Settled>>,
+    /// Props (fountains, statues, kiosks... modelled with Forma-TR) in place of the simple
+    /// street-object shapes. None: no props.
+    pub props: Option<std::sync::Arc<crate::props::Props>>,
 }
 
 impl Default for BuildOptions {
@@ -303,6 +317,7 @@ impl Default for BuildOptions {
             clean_ground: true,
             canopy: None,
             settled: None,
+            props: None,
         }
     }
 }
@@ -321,6 +336,8 @@ pub struct Stats {
     pub on_bridges: usize,
     /// Other things drawn from the map, by kind (bridges, kiosks, benches, parks...).
     pub features: BTreeMap<String, usize>,
+    /// What the prop pass placed, made or skipped (with props on).
+    pub props: Option<crate::props::Report>,
     pub buildings: usize,
     pub building_parts: usize,
     pub outlines_hidden_by_parts: usize,
@@ -1333,7 +1350,29 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     });
     // On real terrain the ground grid is coarse, so lay covers a little higher (roads: 0.25).
     let fz = |x: f64, y: f64| gz(x, y) + if base.is_some() { 0.15 } else { 0.0 };
-    let feats = crate::features::build(osm, &proj, &fz, feat_clip, &is_bld, &opts.street_objects);
+    // Props take the map objects they have a model for; the street-object pass skips those.
+    let mut placer = opts
+        .props
+        .as_deref()
+        .map(|p| crate::props::Placer::new(p, &gz));
+    let mut claim = |spot: crate::props::Spot| placer.as_mut().is_some_and(|pl| pl.place(spot));
+    let feats = crate::features::build(
+        osm,
+        &proj,
+        &fz,
+        feat_clip,
+        &is_bld,
+        &opts.street_objects,
+        &mut claim,
+    );
+    let (prop_sets, prop_report) = match placer {
+        Some(pl) => {
+            let (s, r) = pl.finish();
+            (s, Some(r))
+        }
+        None => (Vec::new(), None),
+    };
+    st.props = prop_report;
     for (k, n) in &feats.counts {
         st.features.insert(k.to_string(), *n);
     }
@@ -2246,7 +2285,10 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     }
 
     // 5. Assemble the scene in a fixed order.
-    let mut scene = Scene::default();
+    let mut scene = Scene {
+        props: prop_sets,
+        ..Default::default()
+    };
     for (name, (m, mesh)) in bins.0 {
         if !mesh.indices.is_empty() {
             scene.parts.push(Part {

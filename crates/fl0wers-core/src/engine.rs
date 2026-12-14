@@ -61,6 +61,18 @@ impl Engine {
         }
     }
 
+    /// A model's turn about the vertical, `ccw` radians counter-clockwise seen from above in
+    /// Fl0wers, as this engine's rotation of the imported mesh in degrees (Unreal yaw, Godot
+    /// rotation about +Y, Unity rotation about +Y): the mesh keeps its own axes as imported.
+    pub fn turn(self, ccw: f64) -> f64 {
+        let d = ccw.to_degrees();
+        let t = match self {
+            Engine::Unreal | Engine::Unity => -d,
+            Engine::Godot => d,
+        };
+        (((t + 540.0) % 360.0 - 180.0) * 100.0).round() / 100.0
+    }
+
     /// Compass heading (degrees clockwise from north) as this engine's yaw in degrees.
     pub fn yaw(self, heading: f64) -> f64 {
         let y = match self {
@@ -132,6 +144,19 @@ pub fn manifest(
         "attribution": scene.attribution,
         "scene_bounds": bounds(e, slo, shi),
         "nodes": scene.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        // Props: one mesh each (the glTF mesh named `mesh`, vertices relative to its base),
+        // placed at every instance: `position`, then the mesh turned by `turn` degrees about
+        // the vertical. `yaw` is the way the model's front faces, as for markers.
+        "props": scene.props.iter().map(|s| json!({
+            "mesh": s.name,
+            "prop": s.rule,
+            "instances": s.instances.iter().map(|i| json!({
+                "osm": i.osm,
+                "position": e.point(i.pos),
+                "yaw": e.yaw(180.0 - i.yaw.to_degrees()),
+                "turn": e.turn(i.yaw),
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
     });
     if let Some(g) = scene.gameplay.as_ref() {
         // Navigation covers the walkable grid, from just under the lowest ground to the
@@ -189,7 +214,13 @@ pub fn write_package(
 ) -> std::io::Result<Vec<std::path::PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let glb = dir.join("level.glb");
-    std::fs::write(&glb, crate::glb::write(scene))?;
+    // Unreal's glTF import bakes each node into its own mesh asset: give it each prop model
+    // once, and the import script instances it from the manifest.
+    let props = match e {
+        Engine::Unreal => crate::glb::PropNodes::Models,
+        _ => crate::glb::PropNodes::Instances,
+    };
+    std::fs::write(&glb, crate::glb::write_with(scene, props))?;
     let man = dir.join(format!("fl0wers_{}.json", e.name()));
     let text = serde_json::to_string_pretty(&manifest(e, scene, centre, ground_base, "level.glb"))
         .unwrap_or_default();

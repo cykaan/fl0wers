@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Sebil (amenity=drinking_water) — Forma-TR (sculta) betiği. Küçük, sekizgen, kubbeli.
+# Değişkenler: cap = genişlik (m), boy = toplam yükseklik (m).
+# Z yukarı, metre; taban z = 0, merkez (0, 0).
+yr = cap / 2
+sekil = 8
+seki = cyl(yr*1.15, 0.25, z0=0, segs=sekil) | mat("tas", color=(0.82,0.78,0.70), roughness=0.85)
+govde = cyl(yr, boy*0.62-0.25, z0=0.25, segs=sekil) | mat("mermer", color=(0.93,0.92,0.88), roughness=0.4)
+lule = cyl(0.03, 0.18, axis=y, at=(0, -yr-0.05, 0.85)) | mat("pirinc", color=(0.78,0.62,0.3), metallic=0.9, roughness=0.3)
+kurna = box(0.45, 0.25, 0.12, z0=0.25) | move(0, -yr-0.1, 0) | mat("mermer", color=(0.93,0.92,0.88), roughness=0.4)
+sacak = cyl(yr*1.25, 0.12, z0=boy*0.62, segs=sekil) | mat("tas", color=(0.82,0.78,0.70), roughness=0.85)
+kubbe = sphere(yr*0.95, segs=24, rings=12) | intersect(box(cap*2, cap*2, cap, z0=0)) | move(0, 0, boy*0.62+0.12) | scale(1, 1, 1) | mat("kursun", color=(0.45,0.48,0.5), metallic=0.5, roughness=0.5)
+alem = cyl(0.03, boy - (boy*0.62+0.12+yr*0.95), z0=boy*0.62+0.12+yr*0.95, segs=8) | mat("pirinc", color=(0.78,0.62,0.3), metallic=0.9, roughness=0.3)

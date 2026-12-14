@@ -542,6 +542,7 @@ pub fn build(
     clip: Option<[f64; 4]>,
     is_building: &dyn Fn(&Tags) -> bool,
     extra: &[([f64; 2], Tags)],
+    claim: &mut dyn FnMut(crate::props::Spot) -> bool,
 ) -> Features {
     let mut f = Features::default();
     let mut bins = Bins {
@@ -1041,17 +1042,18 @@ pub fn build(
 
     // ---- point features ------------------------------------------------------------------
     // Points from nodes, and small areas by their middle.
-    let mut points: Vec<(P2, &Tags, Option<f64>)> = Vec::new(); // (where, tags, footprint size)
-    for n in osm.nodes.values() {
+    // (where, tags, footprint size, OSM object)
+    let mut points: Vec<(P2, &Tags, Option<f64>, String)> = Vec::new();
+    for (id, n) in &osm.nodes {
         if n.tags.is_empty() {
             continue;
         }
-        points.push((proj.xy(n.lat, n.lon), &n.tags, None));
+        points.push((proj.xy(n.lat, n.lon), &n.tags, None, format!("node/{id}")));
     }
     // Objects seen in street photos that the map lacks (same kind not already close by).
     let mut seen: Vec<(P2, &'static str)> = points
         .iter()
-        .filter_map(|(p, t, _)| kind_key(t).map(|k| (*p, k.0)))
+        .filter_map(|(p, t, _, _)| kind_key(t).map(|k| (*p, k.0)))
         .collect();
     for (ll, t) in extra {
         let Some((k, r)) = kind_key(t) else { continue };
@@ -1063,7 +1065,7 @@ pub fn build(
             continue;
         }
         seen.push((p, k));
-        points.push((p, t, None));
+        points.push((p, t, None, "photo".to_string()));
     }
     // Lit streets (lit=yes) get lamps along their edge where none are mapped or seen.
     let lamp_tags: Tags = [
@@ -1111,7 +1113,7 @@ pub fn build(
         }
     }
     for p in &lit_lamps {
-        points.push((*p, &lamp_tags, None));
+        points.push((*p, &lamp_tags, None, "lit street".to_string()));
     }
     for w in &osm.ways {
         if w.refs.len() < 4 || w.refs.first() != w.refs.last() || is_building(&w.tags) {
@@ -1121,7 +1123,8 @@ pub fn build(
         let interesting = is(t, "shop", &["kiosk"])
             || is(t, "historic", &["memorial", "monument"])
             || is(t, "tourism", &["artwork"])
-            || is(t, "amenity", &["fountain", "shelter"]);
+            || is(t, "amenity", &["fountain", "shelter"])
+            || (is(t, "man_made", &["tower"]) && is(t, "tower:type", &["clock"]));
         if !interesting {
             continue;
         }
@@ -1131,7 +1134,7 @@ pub fn build(
                 r.iter().map(|p| p[1]).sum::<f64>() / r.len() as f64,
             ];
             let size = (mesh::signed_area(&r).abs()).sqrt();
-            points.push((c, t, Some(size)));
+            points.push((c, t, Some(size), format!("way/{}", w.id)));
         }
     }
 
@@ -1207,13 +1210,23 @@ pub fn build(
         }
         (q, away)
     };
-    for (p0, t, size) in points {
+    for (p0, t, size, osm_id) in points {
         if !in_clip(p0) {
             continue;
         }
         let movable =
             size.is_none() && !is(t, "barrier", &["bollard"]) && !t.contains_key("bridge");
         let (p, away) = if movable { to_kerb(p0) } else { (p0, None) };
+        // a Forma-TR prop stands here instead of the simple shape
+        if claim(crate::props::Spot {
+            p,
+            tags: t,
+            size,
+            away,
+            osm: osm_id,
+        }) {
+            continue;
+        }
         let g = gz(p[0], p[1]);
         let yaw = num(t, "direction")
             .map(|d| (90.0 - d).to_radians())

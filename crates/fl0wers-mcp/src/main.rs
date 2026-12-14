@@ -366,6 +366,19 @@ impl Server {
                 o.settled = Some(Arc::new(g));
             }
         }
+        if a["props"].as_bool() != Some(false) {
+            let mut lib = fl0wers_core::props::Library::builtin();
+            if let Some(d) = a["props_dir"].as_str() {
+                lib = lib.after(
+                    fl0wers_core::props::Library::load_dir(std::path::Path::new(d))
+                        .map_err(|e| e.to_string())?,
+                );
+            }
+            o.props = Some(Arc::new(fl0wers_core::props::Props::new(
+                lib,
+                a["forma_tr"].as_str().map(std::path::Path::new),
+            )));
+        }
         if a["canopy"].as_bool() == Some(true) {
             let bbox = match o.clip {
                 Some((c, r)) => {
@@ -751,6 +764,21 @@ fn report(st: &Stats) -> String {
             r.collapsed, r.ivy_walls, r.broken_windows, r.cracks, r.potholes, r.cars, r.minibuses, r.burnt, r.barricades, r.plants
         ));
     }
+    if let Some(r) = st
+        .props
+        .as_ref()
+        .filter(|r| !r.placed.is_empty() || !r.skipped.is_empty())
+    {
+        s.push_str(&format!(
+            "\nProps (Forma-TR models): {} ({} made with Forma-TR, {} from the cache, {} ready-made{}){}.",
+            r.placed.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "),
+            r.made,
+            r.cached,
+            r.ready,
+            if r.ready_instead > 0 { format!("; {} at the ready-made size because Forma-TR is not installed", r.ready_instead) } else { String::new() },
+            r.skipped.iter().map(|(k, v)| format!("; skipped {v}: {k}")).collect::<String>()
+        ));
+    }
     if !st.features.is_empty() {
         s.push_str(&format!(
             "\nAlso on the map: {}.",
@@ -872,6 +900,9 @@ fn tools() -> Value {
                     "osm_path": {"type": "string", "description": "Use this local .osm XML file instead of downloading."},
                     "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
+                    "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Forma-TR where the map has them. Without Forma-TR the ready-made models are used. Default true."},
+                    "props_dir": {"type": "string", "description": "Your own prop library folder (props.toml + .sculta scripts), used before the built-in one."},
+                    "forma_tr": {"type": "string", "description": "Path to Forma-TR's sculta program (or its folder) to make props in the sizes the map gives. Default: FL0WERS_FORMA_TR, else sculta on PATH."},
                     "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},

@@ -80,10 +80,22 @@ pub fn render_focus(
         }
     };
     let light = norm([-0.45, -0.25, 0.85]);
+    // props drawn at every place they stand
+    let prop_parts: Vec<crate::build::Part> = scene
+        .props
+        .iter()
+        .flat_map(|s| s.expanded())
+        .map(|(material, mesh)| crate::build::Part {
+            name: String::new(),
+            material,
+            mesh,
+        })
+        .collect();
+    let parts: Vec<&crate::build::Part> = scene.parts.iter().chain(prop_parts.iter()).collect();
 
     // Fit all vertices to the frame.
     let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-    for p in scene.parts.iter().flat_map(|p| p.mesh.positions.iter()) {
+    for p in parts.iter().flat_map(|p| p.mesh.positions.iter()) {
         if let Some((c, rad)) = focus {
             if (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) > rad * rad {
                 continue;
@@ -114,7 +126,7 @@ pub fn render_focus(
 
     let mut depth = vec![f32::MAX; w * w];
     let mut nbuf = vec![[0.0f32; 3]; w * w];
-    for part in &scene.parts {
+    for part in &parts {
         let m = &part.mesh;
         for t in m.indices.chunks(3) {
             let (a, b, c) = (
