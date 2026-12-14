@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Props: special objects (fountains, statues, monuments, clock towers, sebils, kiosks)
 //! modelled with Forma-TR and placed where the map has them.
 //!

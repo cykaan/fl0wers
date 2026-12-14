@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Saat kulesi / clock tower (man_made=tower + tower:type=clock) — Forma-TR (sculta) betiği.
 # Değişkenler: boy = toplam yükseklik (m), en = gövde genişliği (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0); ön yüz +Y.

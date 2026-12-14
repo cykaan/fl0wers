@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Anıt / memorial, monument (historic=memorial|monument) — Forma-TR (sculta) betiği.
 # Değişkenler: boy = toplam yükseklik (m), taban = kaide genişliği (m).
 # Z yukarı, metre; taban z = 0, merkez (0, 0).
