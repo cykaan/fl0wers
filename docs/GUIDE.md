@@ -1,0 +1,536 @@
+# Fl0wers — full guide
+
+The short version is the [README](../README.md). This page has every option, format and engine detail.
+
+**Real places, game-ready, in seconds.** Fl0wers turns OpenStreetMap data into game levels:
+buildings at their real footprints and heights with windows, balconies, shop fronts and roofs,
+roads, bridges, trees, street furniture and real terrain. It writes `.glb` files that Unreal,
+Unity, Godot and Blender open, and ready-made packages for Unreal (with an editor menu),
+Godot and Unity. It is a small headless program in Rust, made to be driven by people and by AI
+agents alike. No GPU, no editor needed.
+
+![Nine tiles of Ankara streamed as one World Partition level in Unreal Engine 5.7](unreal_open_world_ankara.png)
+
+*Ankara, nine 500 m tiles built by Fl0wers and opened as one World Partition level in Unreal Engine 5.7.*
+
+## Quick start
+
+1. Download `fl0wers` for your system from the [Releases](https://github.com/cykaan/fl0wers/releases) page (or build it:
+   `cargo install --git https://github.com/cykaan/fl0wers fl0wers-cli`).
+2. Build a place:
+
+   ```sh
+   fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto -o kizilay.glb -p kizilay.png
+   ```
+
+3. Open `kizilay.glb` in any 3D tool, or make an Unreal package instead:
+   `fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto --unreal kizilay_ue`
+   and run its `fl0wers_unreal_import.py` in the Unreal editor (Tools > Execute Python Script),
+   or install the Fl0wers editor menu (see [Game engines](#game-engines-unreal-first)).
+
+Useful extras: `--canopy` (real trees from a 1 m canopy map), `--settled auto` (district age as a
+style hint), `--ruin abandoned` (aged and post-apocalyptic cities), `--season autumn`,
+`--tile i,j` for seamless 500 m tiles. `fl0wers --help` lists everything.
+
+**Street photos (optional).** Fl0wers can place lamps, signs and benches that Mapillary located
+from street photos. Get a free token at https://www.mapillary.com/dashboard/developers and put it
+in `~/.config/fl0wers/mapillary_token.txt` (Windows: `%APPDATA%\Fl0wers\mapillary_token.txt`)
+or the `FL0WERS_MAPILLARY_TOKEN` environment variable. Keep it outside any project you share.
+
+**Contributing.** Fl0wers is built in the open and contributions are welcome: building styles
+from your region, engine integrations, fixes, test places. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+Licence: MIT OR Apache-2.0; the levels it makes are yours, with their data credits.
+
+## Gallery
+
+![Sample neighbourhood](ornek_mahalle.png)
+
+*Synthetic sample neighbourhood (`examples/ornek_mahalle.osm`), rendered by Fl0wers itself.*
+
+| Mosque from parts | Village houses | Han with a courtyard |
+| --- | --- | --- |
+| ![](yakin_cami.png) | ![](yakin_evler.png) | ![](yakin_han.png) |
+
+Real data, Malatya centre: Mapillary photo (rectified) / rules only / with photo evidence
+
+![](karsilastirma_kuyumcu.jpg)
+
+| Balconies | Shop fronts on the avenue |
+| --- | --- |
+| ![](cephe_balkon.png) | ![](cephe_bulvar.png) |
+
+## Use it from an AI agent (MCP)
+
+`fl0wers-mcp` is an MCP server: an agent such as Claude can build a level from any real
+place in one call. It downloads the OpenStreetMap data itself (Overpass, or the OSM API as
+a fallback), builds the level, writes `.glb` + `.png` and shows the agent the preview.
+
+![Sultanahmet, built by an agent with one build_level call, then render_level close-up](sultanahmet_mcp.png)
+
+Tools:
+
+| Tool | What it does |
+| --- | --- |
+| `build_level` | `lat`, `lon`, `radius_m` (or `osm_path`), options (storeys, facade detail, photo evidence, styles). `terrain: "auto"` downloads the real ground (Copernicus GLO-30, 30 m) and caches it. Returns the report and the preview image. |
+| `render_level` | Looks at a built level again: `view` (`iso`, `top`, `iso:<bearing>`), `focus` on a point, `size`. No rebuild. |
+| `list_levels` | Levels built in this session and their files. |
+| `list_styles` | The building styles Fl0wers can draw, what each looks like, and the JSON format for a new one. |
+| `define_style` | Adds a style for the session from a JSON description (optionally saved as a file). |
+| `preview_style` | Draws a style on a small made-up street and returns the picture. |
+
+`build_level` takes `style` (every building in one style) or `style_for` (`{"<way id>": "<style>"}`).
+An agent can describe a style it has never seen, check it and use it, all in one conversation:
+[`tools/style-examples/safranbolu_house.json`](../tools/style-examples/safranbolu_house.json) was
+written that way from a two-sentence description.
+
+![A Safranbolu house style written by an agent, on the preview street](phase4_safranbolu_preview.png)
+
+Claude Desktop (`claude_desktop_config.json`), with the binary from the
+[releases page](https://github.com/cykaan/fl0wers/releases) or `cargo build --release`:
+
+```json
+{
+  "mcpServers": {
+    "fl0wers": { "command": "C:\\tools\\fl0wers\\fl0wers-mcp.exe" }
+  }
+}
+```
+
+Then ask, for example: *"Build a 250 m level around Sultanahmet Mosque and show me the courtyard."*
+Levels are written to `./fl0wers-out` (or `out_dir`). The binary is about 2.8 MB.
+
+## Status
+
+Early (v0.8). This is the first working slice:
+
+- [x] OSM XML (`.osm`) reader
+- [x] Local metre projection around the data's centre
+- [x] Buildings at their real footprints (any polygon), height from `height`, else `building:levels` x storey height, else a default
+- [x] Simple 3D Buildings: `building:part`, `min_height` / `building:min_level` (outlines with parts are drawn by their parts)
+- [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone, mansard, sawtooth (gambrel and round map to the nearest shape); right-angled L/T/U outlines get cross roofs, with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
+- [x] Courtyards from multipolygon relations (inner rings)
+- [x] `building:colour` and `roof:colour` (hex or common names)
+- [x] Rule-based facades (OSM rarely maps them): windows with sills on every storey, an entrance door with a canopy, shop windows with awnings on the ground floor of shops, railed balconies on apartments; walls touching a neighbour stay blind. Deterministic per building. `--facade-detail low` keeps only panes and balcony slabs; `--no-facades` turns them off.
+- [x] Facades from street photos: `--facade-evidence file.json` replaces the rules on walls that were seen in Mapillary panoramas (storey heights, windows per storey, spacing, sizes, shop fronts); storey counts from photos fill in missing `building:levels`. Attribution is written into the `.glb`. See `tools/mapillary-pilot`.
+- [x] Real ground: `--terrain area.asc` (height grid in lat/lon, e.g. Copernicus GLO-30 cut with `tools/dem/make_asc.py`). The ground becomes a height mesh, each building stands on the lowest point of its footprint (the downhill side shows a plinth, the uphill side runs into the slope), roads and trees follow the ground. The data credit goes into the `.glb`.
+- [x] Photo evidence at true positions: walls whose real plane was measured from several photos (and the photos agree) carry `"anchored": true`; their windows are placed where they were seen instead of being centred. Photo balconies (open or glazed, `"balconies": [{u, z, w, depth, glazed}]`) replace the rule balconies on that wall.
+- [x] Roof guessing when OSM has no `roof:shape`: small houses hipped, minarets conical, mosques get a lead dome, the rest flat (`--no-roof-guess` turns it off)
+- [x] Road ribbons with widths from `width` or `highway` type
+- [x] Trees at `natural=tree` points
+- [x] `.glb` export (one node and material per part, Y-up metres)
+- [x] CPU preview renderer (`iso` and `top` views)
+- [x] Deterministic output: same input, same bytes
+
+- [x] Places of worship (also when drawn by `building:part`s inside a mosque outline): pointed-arch windows and a portal, no balconies or shop fronts
+- [x] Building styles as data: each building gets a style (`apartment`, `house`, `shop_apartment`, `generic`, `mosque`, `plain`) with a confidence and a reason; when the map says too little it is drawn `plain` (no balconies or shop fronts that could be wrong). Styles are JSON packs (`crates/fl0wers-core/styles/`); add your own with `--style-pack`, see every decision with `--styles-report`. Windows can be rectangular, round-arched or pointed-arched.
+- [x] Turkish historic fabric: `ottoman_house` (upper storeys projecting over the street, rows of tall narrow windows, small ground-floor windows, hipped tile roof with wide eaves, painted walls) and `kulliye` (cut stone, round-arched windows, portal, rows of small domes on the roof, an arcade round the courtyard). Chosen from timber material, historic tags, Ottoman monument names (medrese, hamam, türbe, han…) and, in Turkey, from being in a historic quarter (landmarks within 200 m). Measured on a hand-labelled set: `tools/style-eval`.
+- [x] Modern Turkey: workshop halls (roller doors, sawtooth roofs), stores and malls, offices (ribbon windows), public buildings, gecekondu, TOKİ tower blocks. Buildings without a type take a style from the land-use area they stand in and the size of their neighbours. Measured with a hold-out test: `tools/style-eval`.
+- [x] Around Turkey: outside it, everyday houses and blocks of flats take the country's own style — Levant/Iraq concrete blocks and flat-roofed courtyard houses (Syria, Iraq, Jordan, Arabia, Egypt), the Lebanese triple-arch house, Greek and Cypriot *polykatoikia* and whitewashed houses, Iranian brick, Armenian tuff, Caucasian houses with timber balconies, and Soviet panel blocks (Caucasus, Bulgaria). The country comes from rough Natural Earth outlines (public domain) built into Fl0wers.
+- [x] World styles (chosen from tags such as `building:architecture`, or set by an agent): church (also picked for Christian places of worship), European city block, Soviet panel block, Mediterranean house, timber-frame house. Styles may set their own storey height and assumed storeys.
+- [x] MCP server (`fl0wers-mcp`): agents build levels from real places, download included, and can define, preview and apply their own building styles
+
+- [x] Gameplay layer (`--gameplay file.json`, MCP `gameplay: true`): a walkability grid (2 m cells: building, open ground, road, too steep; plus heights on real terrain), cover points every 4 m along walls (corners marked), loot points at doors by kind of building (shop, home, workshop, office, public, landmark), and spawn points spread over the open ground. `--gameplay-markers` shows them as coloured posts.
+
+![Gameplay markers in Malatya: yellow cover, blue loot at a door, green spawn](gameplay_malatya.png)
+
+- [x] Enterable buildings (`--interiors`, MCP `interiors: true`): doors stand open (the hole goes through the wall; shop fronts keep one bay open), and four-sided and L-shaped buildings get an inner wall lining, floor, ceiling and rooms split by partition walls, each with a doorway so every room can be reached. The layout follows what the building is: ministries and public offices (from `building=government/public/civic`, `office=government`, `government=*`, or names such as "...Bakanlığı", "...Müdürlüğü", "Ministry"), office blocks, schools, hospitals and hotels get a double-loaded corridor plan - a corridor down the middle, rooms on both sides with their doors on it, the entrance room (lobby with a security desk, reception, school hall) opening wide onto it, a stair room behind the lobby, a meeting room and toilets on every floor; a ministry's ground floor also holds a waiting room and an archive and its top floor the minister's office with a secretariat; hotel floors are guest rooms, hospital floors wards with a nurse station, school floors classrooms. Homes and shops keep the plans below. L-shaped buildings are laid out the way such plans usually are: the corner is the hub (entrance hall, and the stairs on blocks of several storeys; a large corner keeps a hall strip and gives the rest to rooms), the longer wing holds the day rooms (living room, kitchen; the shop floor on a shop) and the shorter wing the bedrooms and bathroom, each wing opening onto the hub. Four-sided buildings of two or more storeys that are deep enough get a stair hall behind the entrance (a straight flight per storey, a landing at the back, holes in the floors) and every floor fitted out, up to eight. Shops are fitted out for their trade: bakery (counter with display glass, ovens), grocery (shelf rows, till), café and restaurant (tables and chairs, counter), butcher (counter, cold room), pharmacy, clothes (rails, fitting room), hardware (tall racks), barber (mirror wall, chairs, waiting bench), phone/electronics (display tables), bank/office (service counter, desks). The trade comes from the map (`shop=*`, `amenity=*`, also shops mapped as points inside the building), else from a street photo (`--shop-file`, made by `tools/style-eval/photo_shops.py`), else Fl0wers picks one. Other rooms are furnished too, kept clear of every doorway: living room (sofa, TV unit, shelf, armchair, coffee table), kitchen (counter, fridge, table), bedroom (bed, wardrobe, desk), bathroom, storage racks, office desks, meeting table, classroom desks, ward beds, workbenches. Rooms are named by building kind (living room, kitchen, bedroom, bathroom; shop floor, storage; workshop; open office; hall, classroom). With `--gameplay`, rooms go into the gameplay file and each room gets a loot point. `--cutaway <m>` cuts the preview at a height to look inside. Each fitted building's insides are their own nodes in the `.glb` (`interior_<way id>_walls`, `_furniture`, `_floors`, `_ceilings`), so a game can stream them in and out by distance; `--interiors-near lat,lon,r` (MCP `interiors_near`) fits out only the buildings around a point - in Levent (1 km², 841 buildings) the level drops from 1.16 M to 0.43 M triangles with a 150 m radius.
+
+![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
+
+![Shops fitted by trade: bakery, café, barber, butcher, phone shop, clothes](shops.png)
+
+![A furnished first floor: living room and bedroom, cut at 5.6 m](interiors_furnished.png)
+
+![L-shaped blocks in Ankara: hall and stairs in the corner, day rooms and bedrooms in the wings](interiors_l_shaped.png)
+
+![A ministry annex in Ankara (TBMM Genel Sekreterlik): lobby with security desk and benches, offices with desks off the corridor, stairs; top floor with the minister's office](interiors_ministry.png)
+
+Planned next: a short pipe language
+for agents (`fl0wers-lang`), facade rules that place modular kit pieces, damage states,
+`.osm.pbf` input and an Unreal level manifest.
+
+## Style language (Turkish or English)
+
+Building looks live in style files (`crates/fl0wers-core/styles/*.json`; add your own with
+`--style-pack`, agents with `define_style`), no code needed. Besides bay rhythm, window shape,
+ground floor, balconies, jetty (cumba), roof and colours, a style can lay out storeys bay by
+bay (`"katlar": [{"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"}]`), give the
+street front, the back and the sides their own rules (`"cepheler": {"arka": {...}}`), draw
+values per building by weight (`"kirma:3 | besik:1"`, `"#e8dcc4:3"`) and read them from the
+map (`"etiket(roof:shape) | duz"`). Keys and words can be Turkish or English. The street front
+is found by looking out from each wall across open ground for a street within 30 m. The
+apartment, Ottoman house and mosque styles are written this way as examples
+(`fl0wers build --list-styles`; the full format: `define_style` help / `style::FORMAT_HELP`).
+
+## Trees
+
+Trees come in species: broadleaf (plane, linden, oak, maple...), pine and other conifers in
+tiers, stone pine (fıstık çamı) with its umbrella crown, poplar, cypress, birch, olive and
+fruit trees, weeping willow, palm. The map's species, genus, taxon or leaf_type tags decide
+when they are there (Latin, English or Turkish names); otherwise a mix fitting the climate is
+chosen per tree, the same every build (no palms in Ankara; olives, cypresses and palms on the
+southern coasts). Heights and crowns vary tree by tree. `--season autumn` colours the leaves,
+`--season winter` leaves broadleaf trees bare; abandoned and post-apocalyptic places have
+dead trees. Each species is its own node (`trees_<species>`, `tree_trunks...`). See
+docs/trees_species_summer.png, docs/trees_autumn.png, docs/trees_winter.png.
+
+With real terrain, the climate cools 0.65 °C per 100 m: low coasts keep olives, cypresses and
+palms; mountain slopes turn to conifer forest, and near the tree line to spruce, fir and birch.
+
+`--canopy` (MCP `canopy`) adds the trees OpenStreetMap lacks, from Meta and WRI's 1 m
+canopy height map (CC BY 4.0): crowns are found from the distance to the canopy's edge (no AI
+model), off buildings, never on top of a map tree, and every tree gets its measured height.
+Only the rows needed are read from the 78 km source tiles (cached). Kızılay, 400 m radius:
+782 trees added to the 226 on the map, 36 map trees got their real height; about 10 s.
+
+## Aged, abandoned, post-apocalyptic
+
+`--ruin aged|abandoned|apocalyptic` (agents: `"ruin"`; the Unreal menu: "Şehrin hâli") turns
+the real place into an older or ruined one, from the map and a seed (`--ruin-seed`), scaled by
+`--ruin-level 0..1`: dirt and faded colours, broken windows, ivy climbing walls, collapsed
+upper storeys with rubble heaps, cracked roads with potholes and weeds, abandoned and rusting
+cars and dolmuş minibuses (some across the lanes, some on flat tyres), burnt wrecks, litter,
+barricades across streets, bushes over parks. Wrecks, rubble and barricades become cover
+points in the gameplay layer. See docs/ruin_apocalyptic_kizilay.png and
+docs/ruin_ivy_broken_windows.png.
+
+## Big and odd-shaped buildings inside
+
+Buildings too big (over 3000 m²) or too odd in shape for the room-and-hall plans get a ring
+plan, the way malls, ministries and office blocks are laid out: rooms in a band round the
+outside walls, a corridor ring inside them with a door into every room, and a core in the
+middle with the stairs (in a mall: an atrium). Curved or notched outlines are straightened for
+the plan while the partitions still run out to the real walls. Rooms follow the building's
+program: shops of mixed trades in a mall (shop=mall, or a retail building named AVM, çarşı,
+pasaj), offices with a director's office, ministries with a minister's office, classrooms,
+wards, guest rooms; toilets and a meeting room on every floor. See docs/interiors_mall_ring.png
+(Kızılay AVM, cut open at head height).
+
+## Everything else on the map
+
+Besides buildings, roads and trees, Fl0wers draws what the map shows around them: bridges and
+viaducts (deck, railings, pillars; roads ramp up to them), footbridges with stairs, tunnels left
+out, railways and tram lines, walls, fences and hedges, kiosks (büfe), bus shelters and stops,
+benches, street lamps, traffic lights and signs, fountains, monuments, bins, post boxes, booths,
+advertising columns and billboards, hydrants, bollards, flagpoles, masts, poles, street cabinets,
+playgrounds, and ground covers: parks and grass, woods (with trees), water and rivers, squares
+and pavements, parking areas, pitches, sand; tree rows. Each kind is its own node in the GLB
+(`bridges`, `stairs`, `kiosks`, `street_furniture`, `ground_green`...), so a game can swap in
+its own models. Underground buildings (metro halls) are not drawn on the surface; buildings standing
+on a bridge deck (a metrobus station on a viaduct) are put up on the deck.
+
+Where the map is silent, Fl0wers adds street objects it can be sure of: lamps, benches, bins,
+hydrants, traffic lights, signs, poles, cabinets, post boxes and bollards that Mapillary has
+located from many street photos (set `FL0WERS_MAPILLARY_TOKEN` or `FL0WERS_MAPILLARY_TOKEN_FILE`
+to a free Mapillary token, or put it in `%APPDATA%\Fl0wers\mapillary_token.txt` / `~/.config/fl0wers/mapillary_token.txt`, outside any game project), skipping any already mapped close by; and lamps along streets the
+map marks as lit (`lit=yes`). The report counts them separately ("seen in street photos",
+"along lit streets").
+
+## Prop'lar: Forma-TR ile özel nesneler / Props: special objects made with Forma-TR
+
+![Konak Meydanı, İzmir: saat kulesi, çeşmeler, anıt ve büfe Forma-TR modelleriyle (© OpenStreetMap katkıcıları)](props-konak.png)
+
+![Yerleşik prop kütüphanesi / built-in props](props-kutuphane.png)
+
+![Kent eşyası prop'ları / street-thing props](props-kent-esyasi.png)
+
+**TR.** Fl0wers'ın kendi kurallarıyla iyi çizemediği özel nesneler — çeşme, heykel, büst, yontu,
+anıt, saat kulesi, sebil, büfe; ATM, direkte güvenlik kamerası, metro girişi, taksi durağı, dış
+asansör, umumi tuvalet, bisiklet parkı, şarj istasyonu, otopark makinesi ve dış masası olan
+kafe/lokantaların şemsiyeli masaları — [Forma-TR](https://github.com/cykaan/forma-tr) betikleriyle modellenir ve
+haritada durdukları yere konur (`--props on`, varsayılan). Her nesne `props/` klasöründe bir
+`.sculta` betiği ve yanında hazır bir `.glb` modelidir; `props/props.toml` hangi OSM etiketinin
+hangi betiğe gittiğini söyler.
+
+- Forma-TR kuruluysa (`--forma-tr <yol>`, `FL0WERS_FORMA_TR` ya da PATH'te `sculta`) model
+  haritadaki ölçülerle üretilir: `diameter=4` betiğin başına `cap = 4.0` olarak eklenir. Aynı
+  betik ve aynı ölçü bir kez üretilir, sonra önbellekten okunur. Her çalıştırmanın 10 sn sınırı
+  vardır; hata olursa hazır model kullanılır, bina üretimi durmaz.
+- Forma-TR yoksa hazır modeller varsayılan ölçüleriyle kullanılır. Hazır modeli de olmayan bir
+  prop atlanır ve özet satırında "prop atlandı: forma-tr bulunamadı" yazar; o nesne eskisi gibi
+  basit şekliyle çizilir.
+- Bina çizgisinin içinde işaretlenmiş nesneler (bankanın ATM'si, kafenin masaları, taksi durağı)
+  binanın en yakın yola bakan duvarının 1,2 m önüne alınır ve yola döner; `indoor`, `level`
+  (0 dışı) ya da `location=indoor` etiketliler yerinde kalır.
+- Nesneler üst üste gelmez: bir prop başka bir prop'a ya da bina duvarına değiyorsa en yakın boş
+  yere biraz kaydırılır, yer yoksa konmaz; basit şekiller (bank, lamba) prop'ların altına
+  çizilmez. Haritada parçalarıyla 3B çizilmiş bir anıt ya da saat kulesine ikinci bir model
+  konmaz.
+- Model tabanı araziye (ayak izinin en alçak noktasına) oturur; yönü OSM `direction`
+  etiketinden, yoksa yol kenarındaki nesnelerde yola bakacak şekilde. Malzemeler ve renkler
+  modelden olduğu gibi gelir; ışık ve kamera düğümleri yok sayılır.
+- `.glb`'de her model tek mesh, her yerleşim o mesh'i kullanan bir düğümdür. Unreal paketi her
+  model için bir HierarchicalInstancedStaticMesh kurar (Fl0wers/Props); Godot ve Unity aynı
+  mesh'i paylaşan düğümler olarak alır. Manifestteki `props` listesi konum ve dönüşleri motor
+  birimleriyle verir.
+
+**Heykeller aslına benzer.** Fl0wers her heykelin pozunu (ayakta, kolu kalkık, oturan, atlı,
+grup, büst, hayvan, figür olmayan yontu), boyunu, kaidesini, figür sayısını ve malzemesini
+(bronz, patinalı bronz, taş, mermer, beton, altın, çelik) haritadaki etiketlerden ve addan
+bulur ("Atlı Atatürk Heykeli" atlı, "Atatürk ve İnönü Heykeli" ikili grup, "Boğa Heykeli" hayvan).
+`--heykel-wikidata` Wikidata'dan (CC0) heykelin türünü, boyunu ve malzemesini de okur.
+`--heykel-ayari <dosya.json>` her heykel için düzeltme verir (OSM kimliği, Wikidata kimliği ya da
+ada göre; örnek: `props/heykeller.ornek.json`), haritadan önce gelir; `"poz": "yok"` o nesneye
+heykel koymaz. `--heykel-listesi <dosya.json>` bulunan heykelleri ve her birinin neden öyle
+çizildiğini aynı biçimde yazar: düzeltip `--heykel-ayari` ile geri vermek yeter. Modeller
+heykelin genel biçimini verir (poz, oran, kaide, malzeme); yüz ve kıyafet gibi ayrıntılar,
+heykeltıraşın eserini kopyalamamak için çizilmez.
+
+**Statues look like the real ones** in pose, size, pedestal, number of figures and material, from
+the map's tags and name, Wikidata (`--heykel-wikidata` / `--statues-wikidata`) and a settings file
+(`--heykel-ayari` / `--statues`, see `props/heykeller.ornek.json`); `--heykel-listesi` /
+`--statues-list` writes what was found, ready to correct. Faces and clothing are not modelled.
+
+**Kendi prop'unu eklemek:** bir klasöre betiğini (`bank.sculta`, değişkenleri `uzunluk` gibi
+skaler isimlerle kullanır, değer atamaz) ve bir `props.toml` koy:
+
+```toml
+[[prop]]
+match = { amenity = "bench" }        # "*" her değer, "~metin" metni içeren değer
+script = "bank.sculta"
+params = { uzunluk = "length" }      # betik değişkeni = OSM etiketi
+default = { uzunluk = 1.8 }
+range = { uzunluk = [1.0, 6.0] }
+```
+
+`fl0wers build ... --props-dir <klasör>` bu kuralları yerleşik kütüphaneden önce dener;
+`fl0wers props --props-dir <klasör> --forma-tr <yol> --rebuild` hazır `.glb`'leri üretir,
+`fl0wers props` kütüphaneyi listeler.
+
+**EN.** Special objects that Fl0wers' own rules draw poorly — fountains, statues, busts,
+sculptures, monuments, clock towers, sebils, kiosks; ATMs, CCTV poles, metro entrances, taxi
+stands, outdoor lifts, public toilets, bike racks, EV chargers, parking ticket machines and the
+outdoor tables of cafés and restaurants with outdoor seating — are modelled with Forma-TR scripts and placed where the map has them
+(`--props on`, the default). Each is a `.sculta` script in `props/` with a ready-made `.glb`
+beside it; `props/props.toml` maps OSM tags to scripts. With Forma-TR installed
+(`--forma-tr`, `FL0WERS_FORMA_TR` or `sculta` on PATH) a model is made in the sizes the map
+gives (cached; 10 s limit per run). Without it the ready-made models are used; a prop with none
+is skipped ("prop skipped: forma-tr not found") and the object keeps its simple shape. Things mapped
+inside a building outline (a bank's ATM, a café's tables) are moved 1.2 m out in front of the
+wall facing the nearest road (not when tagged indoor, a non-zero level or location=indoor).
+Nothing is drawn on top of anything else: a prop that would touch another
+prop or a wall moves to the nearest free spot (or is left out), simple shapes keep clear of
+props, and a landmark the map already models in building parts gets no second model.
+Models sit on the lowest ground under them, turn by OSM `direction` (or face the road), keep their own
+materials, and are written as one mesh with many instances (an HISM per model in Unreal). Add
+your own with `--props-dir` (a `props.toml` and scripts, as above).
+
+**Lisans / Licence.** Forma-TR is GPL-3.0-or-later, Fl0wers MIT OR Apache-2.0. Fl0wers does not
+contain or link Forma-TR: it runs the separate `sculta` program and reads the `.glb` files it
+writes, which is not combining the two programs' code. The scripts and ready-made models in
+`props/` are part of Fl0wers and under Fl0wers' licence. Forma-TR is optional.
+
+## Same recipe, same level
+
+Every random choice (style draws, tree shapes, which buildings fall in a ruin) takes its seed
+from the object's OSM id or real position plus the name of the stage, never from the scene
+centre or from a shared stream. The same building gets the same draw in any area or tile,
+and changing one stage (say `--ruin-seed`) leaves the rest of the city as it was.
+
+Each `.glb` carries its recipe and location in the glTF `extras`: the options it was built
+with, the centre (WGS84), the sea-level height of z = 0, the axes and the data credits.
+`fl0wers build --recipe old.glb -o new.glb` builds it again (byte-identical with the same
+version and map data; options given on the command line win, e.g. `--ruin-seed 8`). The MCP
+`build_level` tool takes `recipe` the same way.
+
+## When a district was built (style hint)
+
+`--settled auto` (MCP `settled`) reads DLR's World Settlement Footprint Evolution (30 m,
+1985-2015, CC BY 4.0): the year each spot was first built up. Where the map gives a building
+neither type nor height, a new district tells what it probably is: blocks among blocks in
+districts built up after 2003 become TOKİ-style blocks, mid-size buildings in districts from
+1995 on become apartment blocks. Old towns get no hint. In the hold-out test with storey
+counts erased, Kayaşehir went from 12% to 83% right styles, with nothing made worse
+(tools/style-eval).
+
+## Ground under buildings and woods
+
+Satellite height grids (Copernicus GLO-30, SRTM) measure roofs and tree crowns, so towns and
+woods sit on a swollen ground. Fl0wers masks buildings (with a 12 m margin, since a 30 m pixel
+smears a roof) and woods, and rebuilds the ground there from the terrain around them (an
+opening filter, then a smooth fill); the ground only ever goes down. The report says how much
+was lowered. `--keep-surface` keeps the raw grid.
+
+## Game engines (Unreal first)
+
+`--unreal <dir>` (agents: `"engine": "unreal"`) writes a folder you can hand to Unreal Engine 5:
+
+* `level.glb`: the level (Unreal's glTF importer reads it as is);
+* `fl0wers_unreal.json`: spawns, cover, loot, rooms, building interiors and a navigation box,
+  already in Unreal's units and axes (centimetres; X east, Y south, Z up; yaw 0 = east);
+* `fl0wers_unreal_import.py`: run it in the editor (Tools > Execute Python Script). It imports
+  the level with walkable collision, places PlayerStarts, TargetPoints tagged `fl0wers_cover`,
+  `fl0wers_loot`, `fl0wers_room` (plus `loot_shop`, `room_kitchen`, `way_<osm id>`...), a
+  NavMeshBoundsVolume, and a sun and sky if the level has none. Running it again replaces the
+  previous import, and it is one undo step. After import it checks that the ground landed where
+  the markers expect it and says so in the Output Log.
+
+**Inside the editor:** copy `editor_panel/init_unreal.py`, `editor_panel/fl0wers_panel.py` and
+`fl0wers.exe` into `<Project>/Content/Python/` and restart Unreal. A **Fl0wers** menu appears;
+"Fetch a real place" asks for a place name (or latitude/longitude), radius, interiors and real
+terrain, then downloads, builds and imports it into the open level (about a minute; tested in
+UE 5.7 with Kızılay, Ankara: docs/unreal_kizilay_panel.png). The command line does the same:
+`fl0wers build --place "Kızılay, Ankara" --radius 250 --terrain auto --unreal out/`.
+
+**Big maps, square by square:** the menu's "add to map" lays every fetch out on a 500 m grid
+from the map's first point (kept in `Saved/Fl0wers/origin.json`), so places fetched one after
+another line up and never overlap; a request bigger than one square fetches all the squares it
+touches, and fetching a square again replaces only that square. The command line does the
+same with `--origin lat,lon[,height] --tile i,j --tile-size 500`: neighbouring squares share
+their ground edge vertex for vertex. `fl0wers locate "<place>"` prints a place's lat,lon.
+For open worlds the menu's "New open-world map" makes a World Partition level; the squares
+it gets are split into 250 m cells (`--chunk`), each its own actor, so Unreal only loads the
+cells near the player. Tested in UE 5.7: nine squares of central Ankara (1.5 x 1.5 km) in one
+World Partition map, see docs/unreal_open_world_ankara.png. Kinds of marker with more than 600
+points in a square (often cover and rooms) stay in the square's fl0wers_unreal.json for game
+code to read, instead of thousands of editor actors.
+
+`--godot <dir>` and `--unity <dir>` write the same package for Godot 4 (an EditorScript: collision,
+a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers > Import Level;
+needs glTFast or UnityGLTF; markers carry a `Fl0wersMarker` component).
+The Unreal script is tested in Unreal Engine 5.7 (import, markers on the ground, collision,
+re-run, lights; see docs/unreal_57.png); `tools/engine-test/check_unreal.py` dry-runs it outside
+Unreal on every CI run. The Godot and Unity scripts still want a first try in their editors.
+
+### Level as data for Unreal PCG
+
+`--pcg <file.json>` (MCP `pcg`; always in engine packages as `fl0wers_pcg.json`) describes the
+level for procedural tools: every building's footprint, ground and top height, storeys, style
+(and why), settlement year and the edges that face a street; every road's centre line with
+class (arterial, collector, local, path), width and bridge flag; every tree with species and
+height. The Unreal importer turns it into two actors under Fl0wers/PCG full of tagged spline
+components (`fl0wers_building`, `style_apartment`, `top_1500`, `levels_5`, `front_2`...;
+`fl0wers_road`, `class_collector`, `width_700`...) that a PCG graph reads with Get Spline
+Data, so a game can rebuild or dress the city with its own assets, LODs and World Partition.
+Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road splines with their tags.
+
+## Numbers (release build, one laptop-class CPU core)
+
+| Measure | Result |
+| --- | --- |
+| Binary size | ~0.67 MB |
+| 1 km2 synthetic grid, 2,304 buildings, no facades: build / with `.glb` | ~20 ms / ~30 ms |
+| Same with full facades (1.38 M triangles, 79 MB `.glb`) | ~170 ms / ~0.7 s |
+| Same with `--facade-detail low` (456 k triangles, 26 MB `.glb`) | ~67 ms / ~0.23 s |
+
+## Usage
+
+```sh
+cargo build --release
+./target/release/fl0wers build examples/ornek_mahalle.osm -o mahalle.glb -p mahalle.png
+```
+
+```
+OK [1.8 ms build, 303.0 ms total] buildings=71 roads=9 (3.44 km) trees=80 tris=4180 size=480x342x42 m
+heights: 20 from height tag, 43 from building:levels, 14 default
+shapes: 6 parts (1 outlines drawn by their parts), 1 courtyards | roofs: cone=2 dome=5 flat=57 gabled=3 hipped=7 onion=1 pyramidal=1 skillion=1 | 17 from tag, 4 guessed, 1 simplified
+facades: 3100 windows, 56 doors, 152 shop windows, 570 balconies, 27 blind party walls
+```
+
+With real ground (`--terrain`):
+
+```sh
+python tools/dem/make_asc.py Copernicus_DSM_COG_10_N38_00_E038_00_DEM.tif examples/malatya_pilot.osm examples/malatya_pilot_dem.asc
+./target/release/fl0wers build examples/malatya_pilot.osm --terrain examples/malatya_pilot_dem.asc -o malatya.glb -p malatya.png
+```
+
+```
+terrain: ground at the centre 975 m above sea level, 35.6 m relief across the level, 42 buildings on a slope
+```
+
+Options: `--view iso|top`, `--size <px>`, `--focus <lat,lon,r>` (close-up preview),
+`--default-levels <n>`, `--level-height <m>`, `--tree-height <m>`, `--no-roof-guess`,
+`--facade-detail <full|low>`, `--no-facades`, `--facade-evidence <file.json>`, `--terrain <file.asc>`, `--style-pack <file.json>`, `--styles-report <file.json>`, `--style <id>`, `--style-for <way>=<id>`, `--list-styles`, `--heights <file.json>`, `--view iso:<bearing>`, `--json`. Run `fl0wers --help` for the full list.
+
+## Layout
+
+- `crates/fl0wers-core`: OSM reader, projection, building shapes and roofs (`roof.rs`), facades (`facade.rs`), GLB writer, preview renderer
+- `crates/fl0wers-cli`: the `fl0wers` command
+- `crates/fl0wers-mcp`: the MCP server (`fl0wers-mcp`)
+- `props/`: the built-in prop library (Forma-TR scripts, ready-made `.glb`, `props.toml`)
+- `tools/`: elevation grid cutter (`dem/`) and the street-photo facade pipeline (`mapillary-pilot/`)
+
+See [ROADMAP.md](../ROADMAP.md) for how Fl0wers will draw every kind of building in its own style.
+
+## Data licence note
+
+OpenStreetMap data is © OpenStreetMap contributors and licensed under the ODbL.
+Levels you build from OSM data carry that attribution requirement. Copernicus DEM GLO-30 is
+free to use with its credit line (written next to the grid by `make_asc.py` and into the `.glb`).
+Mapillary photos are CC BY-SA 4.0 (credit the photographers; the evidence file lists them).
+Credits for the pictures and map extracts in this repository: [docs/CREDITS.md](CREDITS.md).
+
+## Kredi / Credit
+
+**TR.** Fl0wers ile yaptığınız seviyeler, modeller ve görseller sizindir. Fl0wers'a kredi vermek
+zorunlu değil ama rica ediyoruz: oyununuzun jeneriğinde, videonuzun açıklamasında ya da
+sayfanızda "Made with Fl0wers" yazarsanız çok seviniriz. **Harita verisinin kredisi ise
+zorunludur:** OpenStreetMap verisi kullanan her seviyede "© OpenStreetMap contributors"
+yazmalıdır (ve kullandıysanız Copernicus, Mapillary gibi diğer kaynakların kredileri; Fl0wers
+bunları her dosyaya ve rapora yazar).
+
+**EN.** The levels, models and pictures you make with Fl0wers are yours. A credit to Fl0wers is
+not required but is kindly asked for: "Made with Fl0wers" in your game's credits, your video's
+description or your page makes us very happy. **The map data credit is required:** any level
+built from OpenStreetMap data must say "© OpenStreetMap contributors" (plus the other sources
+you used, such as Copernicus or Mapillary; Fl0wers writes them into every file and report).
+
+Example credit line / Örnek kredi satırı:
+
+```
+Level built with Fl0wers — github.com/cykaan/fl0wers · Map data © OpenStreetMap contributors
+```
+
+Badge / Rozet ([light](../assets/made-with-fl0wers.svg), [dark](../assets/made-with-fl0wers-dark.svg),
+PNG: [light](../assets/made-with-fl0wers.png), [dark](../assets/made-with-fl0wers-dark.png)):
+
+[![Made with Fl0wers](../assets/made-with-fl0wers.svg)](https://github.com/cykaan/fl0wers)
+
+Markdown:
+
+```markdown
+[![Made with Fl0wers](https://raw.githubusercontent.com/cykaan/fl0wers/main/assets/made-with-fl0wers.svg)](https://github.com/cykaan/fl0wers)
+```
+
+HTML (light and dark page):
+
+```html
+<a href="https://github.com/cykaan/fl0wers">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/cykaan/fl0wers/main/assets/made-with-fl0wers-dark.svg">
+    <img alt="Made with Fl0wers" src="https://raw.githubusercontent.com/cykaan/fl0wers/main/assets/made-with-fl0wers.svg" height="28">
+  </picture>
+</a>
+```
+
+Fl0wers also signs its own files, without changing what you see: `.glb` files carry
+`asset.generator = "fl0wers <version>"` and the data credits; preview `.png` files carry
+"Software: Fl0wers <version>" and the data credits in their text fields; levels imported into
+Unreal, Godot or Unity carry "Made with Fl0wers <version>" as an actor tag, metadata on the
+"Fl0wers" node, or a `Fl0wersMarker` (category `credit`) on the "Fl0wers" object — visible in
+the editor, never in the game. After a build the command line shows a one-line credit request;
+`--quiet` or `FL0WERS_NO_CREDIT=1` turns it off (it never appears in `--json` output or MCP
+answers).
+
+## License / Lisans
+
+Copyright (c) 2026 Kaan (github.com/cykaan) and the Fl0wers contributors.
+
+Fl0wers is dual-licensed under either of
+
+- MIT licence ([LICENSE-MIT](../LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](../LICENSE-APACHE))
+
+at your option. You can use it in any project, open or closed, commercial or not. The levels,
+models and data files Fl0wers builds for you are yours (they carry their own data credits, see
+above). Unless you say otherwise, any contribution you send is licensed the same way, with no
+extra terms (sign off your commits, see [CONTRIBUTING.md](../CONTRIBUTING.md)). The Fl0wers name and
+logo are not licensed with the code ([TRADEMARKS.md](../TRADEMARKS.md)).
+
+**TR.** Fl0wers, MIT veya Apache-2.0 lisansıyla (hangisini seçerseniz) herkese ücretsizdir; açık ya
+da kapalı, ticari ya da değil, her projede kullanılabilir. Fl0wers ile yaptığınız seviyeler
+sizindir (yalnız harita veri kredileri, ör. OpenStreetMap, zorunludur). "Fl0wers" adı ve logosu
+kodla birlikte lisanslanmaz.
+
+The small engine scripts Fl0wers writes into game projects (`crates/fl0wers-core/engines/`) stay
+under the MIT licence ([engines/LICENSE-MIT](../crates/fl0wers-core/engines/LICENSE-MIT)).
