@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Real ground for `build_level` (`terrain: "auto"`): downloads the Copernicus GLO-30 tiles
 //! (1°x1°, ~30 m cells, free and open) covering the level from the public AWS bucket, and cuts
 //! them to a height grid around it. Tiles are cached in `<out_dir>/dem/`.

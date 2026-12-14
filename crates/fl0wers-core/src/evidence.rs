@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Facade evidence observed in street-level photos (e.g. Mapillary), produced by an
 //! external detection step and read here as JSON:
 //!
