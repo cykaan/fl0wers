@@ -1,7 +1,9 @@
 name: release
+# Publish a release on GitHub (Releases > Draft a new release, tag v0.8.0 and so on):
+# this builds Windows, Linux and macOS packages and attaches them to it.
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
 permissions:
   contents: write
 jobs:
