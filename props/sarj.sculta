@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Elektrikli araç şarj istasyonu (amenity=charging_station) — Forma-TR (sculta) betiği.
+# Değişkenler: boy (m). Ekran ve fişler -Y yüzünde.
+taban = box(0.7, 0.5, 0.12, z0=0) | mat("beton", color=(0.62,0.62,0.6), roughness=0.85)
+govde = box(0.5, 0.3, boy-0.12, z0=0.12) | mat("sarj_beyaz", color=(0.92,0.93,0.93), roughness=0.35)
+serit = box(0.52, 0.32, 0.12, z0=boy*0.8) | mat("sarj_yesil", color=(0.1,0.65,0.35), roughness=0.4)
+ekran = box(0.26, 0.03, 0.2, z0=boy*0.6) | move(0, -0.16, 0) | mat("atm_ekran", color=(0.08,0.2,0.3), roughness=0.05)
+fis = box(0.1, 0.1, 0.16, z0=boy*0.35) | move(0.14, -0.18, 0) | mirror(x) | mat("fis_siyah", color=(0.08,0.08,0.08), roughness=0.6)

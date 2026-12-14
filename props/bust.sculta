@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Büst (historic=memorial + memorial=bust) — Forma-TR (sculta) betiği. Kaide üstünde baş ve omuzlar.
+# Değişkenler: boy = kaide dahil toplam yükseklik (m). Ön yüz -Y.
+kh = boy * 0.66
+b = boy - kh
+seki = box(boy*0.55, boy*0.55, 0.2, z0=0) | mat("granit", color=(0.55,0.55,0.55), roughness=0.75)
+kaide = box(boy*0.3, boy*0.3, kh-0.2, z0=0.2) | mat("mermer", color=(0.9,0.89,0.85), roughness=0.4)
+yazi = box(boy*0.2, 0.02, boy*0.1, z0=kh*0.55) | move(0, -boy*0.15-0.01, 0) | mat("bronz", color=(0.55,0.42,0.2), metallic=0.85, roughness=0.35)
+omuz = loft([(kh, [(-b*0.42,-b*0.16),(b*0.42,-b*0.16),(b*0.42,b*0.16),(-b*0.42,b*0.16)]), (kh+b*0.42, [(-b*0.3,-b*0.14),(b*0.3,-b*0.14),(b*0.3,b*0.14),(-b*0.3,b*0.14)])]) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)
+boyun = cyl(b*0.1, b*0.14, z0=kh+b*0.42, segs=16) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)
+bas = sphere(b*0.2, segs=20, rings=12, at=(0, 0, kh+b*0.74)) | mat("bronz", color=(0.36,0.27,0.17), metallic=0.85, roughness=0.4)

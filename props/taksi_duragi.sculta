@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Taksi durağı (amenity=taxi) — Forma-TR (sculta) betiği. Kulübe, çatıda sarı "TAKSİ"
+# levhası ve önünde bank. Kapı ve pencere -Y yüzünde. Değişkenler: en (m), boy (m).
+govde = box(en, 2.0, boy*0.8, z0=0) | mat("durak_beyaz", color=(0.9,0.9,0.88), roughness=0.5)
+pencere = box(en*0.55, 0.04, boy*0.35, z0=boy*0.4) | move(-en*0.15, -1.01, 0) | mat("cam", color=(0.55,0.7,0.78), roughness=0.05)
+kapi = box(0.8, 0.04, boy*0.72, z0=0) | move(en/2-0.6, -1.01, 0) | mat("kapi_koyu", color=(0.3,0.32,0.35), roughness=0.5)
+cati = box(en+0.3, 2.3, boy*0.05, z0=boy*0.8) | mat("cati_koyu", color=(0.3,0.3,0.32), roughness=0.6)
+levha = box(en*0.8, 0.15, boy*0.15, z0=boy*0.85) | mat("taksi_sari", color=(0.97,0.8,0.05), roughness=0.4)
+bank = box(1.6, 0.45, 0.45, z0=0) | move(-en*0.15, -1.4, 0) | mat("bank_ahsap", color=(0.55,0.38,0.22), roughness=0.7)

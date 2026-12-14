@@ -35,6 +35,66 @@ use std::time::{Duration, Instant};
 const BUILTIN_TOML: &str = include_str!("../../../props/props.toml");
 const BUILTIN_FILES: &[(&str, &str, &[u8])] = &[
     (
+        "atm.sculta",
+        include_str!("../../../props/atm.sculta"),
+        include_bytes!("../../../props/atm.glb"),
+    ),
+    (
+        "bust.sculta",
+        include_str!("../../../props/bust.sculta"),
+        include_bytes!("../../../props/bust.glb"),
+    ),
+    (
+        "yontu.sculta",
+        include_str!("../../../props/yontu.sculta"),
+        include_bytes!("../../../props/yontu.glb"),
+    ),
+    (
+        "kamera.sculta",
+        include_str!("../../../props/kamera.sculta"),
+        include_bytes!("../../../props/kamera.glb"),
+    ),
+    (
+        "metro_girisi.sculta",
+        include_str!("../../../props/metro_girisi.sculta"),
+        include_bytes!("../../../props/metro_girisi.glb"),
+    ),
+    (
+        "taksi_duragi.sculta",
+        include_str!("../../../props/taksi_duragi.sculta"),
+        include_bytes!("../../../props/taksi_duragi.glb"),
+    ),
+    (
+        "asansor.sculta",
+        include_str!("../../../props/asansor.sculta"),
+        include_bytes!("../../../props/asansor.glb"),
+    ),
+    (
+        "wc.sculta",
+        include_str!("../../../props/wc.sculta"),
+        include_bytes!("../../../props/wc.glb"),
+    ),
+    (
+        "bisiklet.sculta",
+        include_str!("../../../props/bisiklet.sculta"),
+        include_bytes!("../../../props/bisiklet.glb"),
+    ),
+    (
+        "sarj.sculta",
+        include_str!("../../../props/sarj.sculta"),
+        include_bytes!("../../../props/sarj.glb"),
+    ),
+    (
+        "otopark_saati.sculta",
+        include_str!("../../../props/otopark_saati.sculta"),
+        include_bytes!("../../../props/otopark_saati.glb"),
+    ),
+    (
+        "masa_takimi.sculta",
+        include_str!("../../../props/masa_takimi.sculta"),
+        include_bytes!("../../../props/masa_takimi.glb"),
+    ),
+    (
         "cesme.sculta",
         include_str!("../../../props/cesme.sculta"),
         include_bytes!("../../../props/cesme.glb"),
@@ -1150,6 +1210,56 @@ mod tests {
         let lib = Library::builtin();
         let name = |kv: &[(&str, &str)]| lib.rule_for(&tags(kv)).map(|r| r.name.clone());
         assert_eq!(name(&[("amenity", "fountain")]).as_deref(), Some("cesme"));
+        assert_eq!(name(&[("amenity", "atm")]).as_deref(), Some("atm"));
+        assert_eq!(
+            name(&[("historic", "memorial"), ("memorial", "bust")]).as_deref(),
+            Some("bust")
+        );
+        assert_eq!(
+            name(&[("tourism", "artwork"), ("artwork_type", "sculpture")]).as_deref(),
+            Some("yontu")
+        );
+        assert_eq!(
+            name(&[("man_made", "surveillance")]).as_deref(),
+            Some("kamera")
+        );
+        // a camera on a wall is not a camera pole
+        assert_eq!(
+            name(&[("man_made", "surveillance"), ("camera:mount", "wall")]),
+            None
+        );
+        assert_eq!(
+            name(&[("railway", "subway_entrance")]).as_deref(),
+            Some("metro_girisi")
+        );
+        assert_eq!(
+            name(&[("amenity", "taxi")]).as_deref(),
+            Some("taksi_duragi")
+        );
+        assert_eq!(name(&[("highway", "elevator")]).as_deref(), Some("asansor"));
+        assert_eq!(name(&[("amenity", "toilets")]).as_deref(), Some("wc"));
+        assert_eq!(
+            name(&[("amenity", "bicycle_parking")]).as_deref(),
+            Some("bisiklet")
+        );
+        assert_eq!(
+            name(&[("amenity", "charging_station")]).as_deref(),
+            Some("sarj")
+        );
+        assert_eq!(
+            name(&[
+                ("amenity", "vending_machine"),
+                ("vending", "parking_tickets")
+            ])
+            .as_deref(),
+            Some("otopark_saati")
+        );
+        // tables outside only where the café has outdoor seating
+        assert_eq!(
+            name(&[("amenity", "cafe"), ("outdoor_seating", "yes")]).as_deref(),
+            Some("masa_takimi")
+        );
+        assert_eq!(name(&[("amenity", "cafe")]), None);
         assert_eq!(name(&[("historic", "monument")]).as_deref(), Some("anit"));
         assert_eq!(name(&[("historic", "memorial")]).as_deref(), Some("anit"));
         assert_eq!(
@@ -1172,10 +1282,6 @@ mod tests {
         assert_eq!(
             name(&[("historic", "monument"), ("name", "İzmir Saat Kulesi")]).as_deref(),
             Some("saat_kulesi")
-        );
-        assert_eq!(
-            name(&[("historic", "memorial"), ("memorial", "bust")]).as_deref(),
-            Some("heykel")
         );
         assert_eq!(name(&[("shop", "kiosk")]).as_deref(), Some("bufe"));
         // not props: a plain tower, a painting, a plaque
@@ -1259,14 +1365,15 @@ mod tests {
             let d = rule.default_values();
             assert!(lo[2].abs() < 1e-4, "{}: base at {}", rule.name, lo[2]);
             // height is the script's `boy` (metres, along z): proves Y-up -> Z-up and units
-            let boy = d["boy"] as f32;
-            assert!(
-                (hi[2] - boy).abs() < 0.05 * boy,
-                "{}: {} tall, boy {}",
-                rule.name,
-                hi[2],
-                boy
-            );
+            if let Some(boy) = d.get("boy").map(|b| *b as f32) {
+                assert!(
+                    (hi[2] - boy).abs() < 0.05 * boy,
+                    "{}: {} tall, boy {}",
+                    rule.name,
+                    hi[2],
+                    boy
+                );
+            }
             // and footprint stays around the origin, within a few metres
             assert!(lo[0] > -20.0 && hi[0] < 20.0 && lo[1] > -20.0 && hi[1] < 20.0);
         }

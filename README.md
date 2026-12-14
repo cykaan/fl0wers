@@ -229,8 +229,12 @@ map marks as lit (`lit=yes`). The report counts them separately ("seen in street
 
 ![Yerleşik prop kütüphanesi / built-in props](docs/props-kutuphane.png)
 
-**TR.** Fl0wers'ın kendi kurallarıyla iyi çizemediği özel nesneler — çeşme, heykel, anıt, saat
-kulesi, sebil, büfe — [Forma-TR](https://github.com/cykaan/forma-tr) betikleriyle modellenir ve
+![Kent eşyası prop'ları / street-thing props](docs/props-kent-esyasi.png)
+
+**TR.** Fl0wers'ın kendi kurallarıyla iyi çizemediği özel nesneler — çeşme, heykel, büst, yontu,
+anıt, saat kulesi, sebil, büfe; ATM, direkte güvenlik kamerası, metro girişi, taksi durağı, dış
+asansör, umumi tuvalet, bisiklet parkı, şarj istasyonu, otopark makinesi ve dış masası olan
+kafe/lokantaların şemsiyeli masaları — [Forma-TR](https://github.com/cykaan/forma-tr) betikleriyle modellenir ve
 haritada durdukları yere konur (`--props on`, varsayılan). Her nesne `props/` klasöründe bir
 `.sculta` betiği ve yanında hazır bir `.glb` modelidir; `props/props.toml` hangi OSM etiketinin
 hangi betiğe gittiğini söyler.
@@ -242,6 +246,9 @@ hangi betiğe gittiğini söyler.
 - Forma-TR yoksa hazır modeller varsayılan ölçüleriyle kullanılır. Hazır modeli de olmayan bir
   prop atlanır ve özet satırında "prop atlandı: forma-tr bulunamadı" yazar; o nesne eskisi gibi
   basit şekliyle çizilir.
+- Bina çizgisinin içinde işaretlenmiş nesneler (bankanın ATM'si, kafenin masaları, taksi durağı)
+  binanın en yakın yola bakan duvarının 1,2 m önüne alınır ve yola döner; `indoor`, `level`
+  (0 dışı) ya da `location=indoor` etiketliler yerinde kalır.
 - Model tabanı araziye (ayak izinin en alçak noktasına) oturur; yönü OSM `direction`
   etiketinden, yoksa yol kenarındaki nesnelerde yola bakacak şekilde. Malzemeler ve renkler
   modelden olduğu gibi gelir; ışık ve kamera düğümleri yok sayılır.
@@ -266,14 +273,18 @@ range = { uzunluk = [1.0, 6.0] }
 `fl0wers props --props-dir <klasör> --forma-tr <yol> --rebuild` hazır `.glb`'leri üretir,
 `fl0wers props` kütüphaneyi listeler.
 
-**EN.** Special objects that Fl0wers' own rules draw poorly — fountains, statues, monuments, clock
-towers, sebils, kiosks — are modelled with Forma-TR scripts and placed where the map has them
+**EN.** Special objects that Fl0wers' own rules draw poorly — fountains, statues, busts,
+sculptures, monuments, clock towers, sebils, kiosks; ATMs, CCTV poles, metro entrances, taxi
+stands, outdoor lifts, public toilets, bike racks, EV chargers, parking ticket machines and the
+outdoor tables of cafés and restaurants with outdoor seating — are modelled with Forma-TR scripts and placed where the map has them
 (`--props on`, the default). Each is a `.sculta` script in `props/` with a ready-made `.glb`
 beside it; `props/props.toml` maps OSM tags to scripts. With Forma-TR installed
 (`--forma-tr`, `FL0WERS_FORMA_TR` or `sculta` on PATH) a model is made in the sizes the map
 gives (cached; 10 s limit per run). Without it the ready-made models are used; a prop with none
-is skipped ("prop skipped: forma-tr not found") and the object keeps its simple shape. Models sit
-on the lowest ground under them, turn by OSM `direction` (or face the road), keep their own
+is skipped ("prop skipped: forma-tr not found") and the object keeps its simple shape. Things mapped
+inside a building outline (a bank's ATM, a café's tables) are moved 1.2 m out in front of the
+wall facing the nearest road (not when tagged indoor, a non-zero level or location=indoor).
+Models sit on the lowest ground under them, turn by OSM `direction` (or face the road), keep their own
 materials, and are written as one mesh with many instances (an HISM per model in Unreal). Add
 your own with `--props-dir` (a `props.toml` and scripts, as above).
 

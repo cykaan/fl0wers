@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Dış mekân asansörü (highway=elevator) — Forma-TR (sculta) betiği. Cam kabin ve çelik çerçeve.
+# Değişkenler: boy (m). Kapı -Y yüzünde.
+cam = box(1.6, 1.6, boy-0.3, z0=0) | mat("cam_asansor", color=(0.6,0.75,0.8), roughness=0.05)
+d = cyl(0.06, boy-0.3, z0=0, segs=8) | move(0.8, 0.8, 0) | mirror(x) | mirror(y) | mat("celik", color=(0.4,0.42,0.45), metallic=0.8, roughness=0.35)
+tepe = box(1.8, 1.8, 0.3, z0=boy-0.3) | mat("celik", color=(0.4,0.42,0.45), metallic=0.8, roughness=0.35)
+kapi = box(0.9, 0.05, 2.1, z0=0) | move(0, -0.82, 0) | mat("celik_parlak", color=(0.78,0.8,0.82), metallic=0.95, roughness=0.2)

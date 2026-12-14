@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# ATM / bankamatik (amenity=atm) — Forma-TR (sculta) betiği. Kaldırımda duran tek başına ATM.
+# Değişkenler: boy (m). Z yukarı, metre; taban z = 0, merkez (0, 0); ekran -Y yüzünde.
+govde = box(0.9, 0.75, boy*0.88, z0=0) | mat("atm_govde", color=(0.16,0.32,0.62), roughness=0.5)
+ust = box(0.95, 0.8, boy*0.12, z0=boy*0.88) | mat("atm_tabela", color=(0.95,0.95,0.95), roughness=0.4)
+gomme = box(0.7, 0.1, boy*0.45, z0=boy*0.33) | move(0, -0.36, 0) | mat("atm_metal", color=(0.62,0.64,0.66), metallic=0.7, roughness=0.35)
+ekran = box(0.36, 0.03, 0.27, z0=boy*0.58) | rot(-12, 0, 0) | move(0, -0.42, 0) | mat("atm_ekran", color=(0.08,0.2,0.3), roughness=0.05)
+tus = box(0.32, 0.18, 0.04, z0=boy*0.46) | rot(-25, 0, 0) | move(0, -0.47, 0) | mat("atm_tus", color=(0.25,0.25,0.27), roughness=0.5)
+siper = box(0.8, 0.35, 0.05, z0=boy*0.84) | move(0, -0.52, 0) | mat("atm_govde", color=(0.16,0.32,0.62), roughness=0.5)

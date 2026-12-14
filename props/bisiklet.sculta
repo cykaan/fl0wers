@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Bisiklet parkı / kiralama (amenity=bicycle_parking|bicycle_rental) — Forma-TR (sculta) betiği.
+# Ters U demirlerden bir sıra. Değişkenler: uzunluk (m).
+taban = box(uzunluk, 0.9, 0.04, z0=0) | mat("beton", color=(0.62,0.62,0.6), roughness=0.85)
+u = torus(0.35, 0.03, segs=24, rings=8) | rot(90, 0, 0) | intersect(box(1, 0.2, 0.5, z0=0)) | move(0, 0, 0.55) | mat("bisiklet_demir", color=(0.3,0.33,0.36), metallic=0.7, roughness=0.4)
+ayak = cyl(0.03, 0.56, z0=0, segs=8) | move(0.35, 0, 0) | mirror(x) | mat("bisiklet_demir", color=(0.3,0.33,0.36), metallic=0.7, roughness=0.4)
+u2 = torus(0.35, 0.03, segs=24, rings=8) | rot(90, 0, 0) | intersect(box(1, 0.2, 0.5, z0=0)) | move(1.1, 0, 0.55) | mirror(x) | mat("bisiklet_demir", color=(0.3,0.33,0.36), metallic=0.7, roughness=0.4)
+ayak2 = cyl(0.03, 0.56, z0=0, segs=8) | move(1.45, 0, 0) | mirror(x) | mat("bisiklet_demir", color=(0.3,0.33,0.36), metallic=0.7, roughness=0.4)
+ayak3 = cyl(0.03, 0.56, z0=0, segs=8) | move(0.75, 0, 0) | mirror(x) | mat("bisiklet_demir", color=(0.3,0.33,0.36), metallic=0.7, roughness=0.4)

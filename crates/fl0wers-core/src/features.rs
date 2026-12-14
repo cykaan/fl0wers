@@ -344,6 +344,18 @@ fn subdivide(
     }
 }
 
+/// Distance from `p` to the segment `a`–`b`.
+fn seg_d(p: P2, a: P2, b: P2) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 < 1e-12 {
+        0.0
+    } else {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+    };
+    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+}
+
 fn inside(ring: &[P2], p: P2) -> bool {
     let mut c = false;
     let n = ring.len();
@@ -1210,13 +1222,95 @@ pub fn build(
         }
         (q, away)
     };
+    // Shop and street things mapped inside a building outline (an ATM in a bank's wall, a
+    // café's tables, a taxi stand drawn on the building it uses) are moved out in front:
+    // 1.2 m past the wall that faces the nearest road, facing away from the wall.
+    let mut bld: Vec<Vec<P2>> = Vec::new();
+    let mut bgrid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for w in &osm.ways {
+        if w.refs.len() < 4 || w.refs.first() != w.refs.last() || !is_building(&w.tags) {
+            continue;
+        }
+        let Some(r) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        let i = bld.len();
+        let (x0, x1) = r
+            .iter()
+            .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+        let (y0, y1) = r
+            .iter()
+            .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+        for gx in (x0 / 25.0).floor() as i64..=(x1 / 25.0).floor() as i64 {
+            for gy in (y0 / 25.0).floor() as i64..=(y1 / 25.0).floor() as i64 {
+                bgrid.entry((gx, gy)).or_default().push(i);
+            }
+        }
+        bld.push(r);
+    }
+    let road_d = |p: P2| -> f64 {
+        let (cx, cy) = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        let mut best = f64::MAX;
+        for gx in cx - 1..=cx + 1 {
+            for gy in cy - 1..=cy + 1 {
+                for &i in cgrid.get(&(gx, gy)).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    let (a, b, half) = carriage[i];
+                    best = best.min(seg_d(p, a, b) - half);
+                }
+            }
+        }
+        best
+    };
+    let out_of_building = |p: P2| -> Option<(P2, P2)> {
+        let key = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        let r = bgrid
+            .get(&key)?
+            .iter()
+            .map(|&i| &bld[i])
+            .find(|r| inside(r, p))?;
+        let ccw = mesh::signed_area(r) > 0.0;
+        let mut best: Option<(f64, P2, P2)> = None;
+        for k in 0..r.len() {
+            let (a, b) = (r[k], r[(k + 1) % r.len()]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if l < 1.5 {
+                continue;
+            }
+            // outward normal
+            let n = if ccw {
+                [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]
+            } else {
+                [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+            };
+            let t = (((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (l * l))
+                .clamp(0.15, 0.85);
+            let foot = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            let q = [foot[0] + n[0] * 1.2, foot[1] + n[1] * 1.2];
+            // the wall nearest a road wins; then the one nearest the mapped point
+            let score = road_d(q).min(60.0) + 0.3 * (p[0] - foot[0]).hypot(p[1] - foot[1]);
+            if best.is_none_or(|b| score < b.0) {
+                best = Some((score, q, n));
+            }
+        }
+        best.map(|b| (b.1, b.2))
+    };
     for (p0, t, size, osm_id) in points {
         if !in_clip(p0) {
             continue;
         }
         let movable =
             size.is_none() && !is(t, "barrier", &["bollard"]) && !t.contains_key("bridge");
-        let (p, away) = if movable { to_kerb(p0) } else { (p0, None) };
+        let indoor = is(t, "indoor", &["yes", "room", "area", "corridor"])
+            || is(t, "location", &["indoor", "underground"])
+            || t.get("level").is_some_and(|l| l.trim() != "0")
+            || t.contains_key("entrance")
+            || t.contains_key("building");
+        let (p, away) = match (movable && !indoor).then(|| out_of_building(p0)).flatten() {
+            // `away` points away from the road, i.e. back to the wall
+            Some((q, n)) => (q, Some([-n[0], -n[1]])),
+            None if movable => to_kerb(p0),
+            None => (p0, None),
+        };
         // a Forma-TR prop stands here instead of the simple shape
         if claim(crate::props::Spot {
             p,
@@ -1719,6 +1813,36 @@ mod tests {
             .bounds()
             .unwrap();
         assert!(b.1[2] > 4.5, "{b:?}");
+    }
+
+    #[test]
+    fn a_thing_mapped_inside_a_building_stands_in_front_of_it() {
+        // a road running east and a building north of it; a phone box mapped in its middle
+        let xml = r#"<osm>
+<node id="1" lat="39.9200" lon="32.8495"/><node id="2" lat="39.9200" lon="32.8515"/>
+<way id="100"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+<node id="11" lat="39.9202" lon="32.8502"/><node id="12" lat="39.9202" lon="32.8505"/>
+<node id="13" lat="39.9204" lon="32.8505"/><node id="14" lat="39.9204" lon="32.8502"/>
+<way id="200"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="building" v="yes"/></way>
+<node id="20" lat="39.9203" lon="32.85035"><tag k="amenity" v="telephone"/></node>
+</osm>"#;
+        let (scene, st) = crate::build_from_osm(xml, &Default::default()).unwrap();
+        let k = 111_195.0;
+        let wall_y = (39.9202 - st.centre[0]) * k;
+        let road_y = (39.9200 - st.centre[0]) * k;
+        let b = scene
+            .parts
+            .iter()
+            .find(|p| p.name == "street_furniture")
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
+        // out in front: between the street-facing (south) wall and the road
+        assert!(
+            (b.1[1] as f64) < wall_y && (b.0[1] as f64) > road_y + 2.0,
+            "{b:?}, wall {wall_y}"
+        );
     }
 
     #[test]
