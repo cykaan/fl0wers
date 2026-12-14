@@ -721,7 +721,7 @@ pub fn export(
         // big triangles (flat ground, squares) are split until they fit a tile cell and can
         // be cut at the area's edge
         let mut stack: Vec<(usize, Tri)> = Vec::new();
-        for t in m.indices.chunks_exact(3) {
+        for t in m.indices.as_chunks::<3>().0 {
             let v = [t[0] as usize, t[1] as usize, t[2] as usize];
             if !flat && !ruined.is_empty() {
                 let c = local([
@@ -1048,7 +1048,7 @@ pub fn export(
     // water: from the level's water surfaces
     for part in scene.parts.iter().filter(|p| p.material.name == "water") {
         let m = &part.mesh;
-        for t in m.indices.chunks_exact(3) {
+        for t in m.indices.as_chunks::<3>().0 {
             let tri: Vec<P> = t
                 .iter()
                 .map(|i| {

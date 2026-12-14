@@ -750,7 +750,7 @@ pub fn read_glb(bytes: &[u8]) -> Result<Vec<PropPart>, String> {
             let det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2])
                 + m[8] * (m[1] * m[6] - m[5] * m[2]);
             let flip = det < 0.0;
-            for t in idx.chunks_exact(3) {
+            for t in idx.as_chunks::<3>().0 {
                 let tri = if flip {
                     [t[0], t[2], t[1]]
                 } else {
