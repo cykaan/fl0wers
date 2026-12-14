@@ -1,0 +1,21 @@
+{
+  "kimlik": "iran_brick",
+  "ad": "İran tuğla binası",
+  "takma_adlar": ["persian_brick", "iranian_brick", "iran_apartment"],
+  "aciklama": "İran şehirlerinin (Tebriz, Kirmanşah, Urmiye) sarı-kahve tuğla kaplı ev ve apartmanı: düz çatı, sokak cephesinde dikdörtgen pencereler ve küçük çıkma balkonlar, zemin katta demir kapı.",
+  "bolgeler": ["IR"],
+  "kat_yuksekligi": 3.1,
+  "varsayilan_kat": 3,
+  "akslar": {"en_az": 2.6, "en_cok": 3.4, "kenar": 0.8},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.5, "en_dar": 0.8, "en_genis": 1.3, "alt": 0.9, "ust": 2.3, "denizlik": true},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.35, "en_az_kat": 3, "derinlik": 0.8},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "pencere pencere balkon"},
+    {"katlar": "hepsi", "cephe": "arka", "tekrar": "pencere duvar"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "duvar"}
+  ],
+  "cati": {"bicim": "duz"},
+  "renkler": ["#c49a6c:3", "#b8875a:3", "#d2ab7e:2", "#a87a52:2", "#c9a27a"]
+}

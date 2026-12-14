@@ -277,6 +277,54 @@ pub fn ground_grid(lo: [f64; 2], hi: [f64; 2], step: f64, z: impl Fn(f64, f64) -
     m
 }
 
+/// Split polyline segments only where the ground `h` bends under them (down to `min_len`
+/// pieces), so a draped ribbon follows slopes without extra points on flat ground.
+pub fn densify_on(line: &[[f64; 2]], min_len: f64, h: &dyn Fn(f64, f64) -> f64) -> Vec<[f64; 2]> {
+    #[allow(clippy::too_many_arguments)]
+    fn split(
+        a: [f64; 2],
+        b: [f64; 2],
+        ha: f64,
+        hb: f64,
+        min_len: f64,
+        h: &dyn Fn(f64, f64) -> f64,
+        out: &mut Vec<[f64; 2]>,
+        depth: u32,
+    ) {
+        let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        let hm = h(m[0], m[1]);
+        let q = [a[0] + (b[0] - a[0]) * 0.25, a[1] + (b[1] - a[1]) * 0.25];
+        let r = [a[0] + (b[0] - a[0]) * 0.75, a[1] + (b[1] - a[1]) * 0.75];
+        let bent = (hm - (ha + hb) / 2.0).abs() > 0.05
+            || (h(q[0], q[1]) - (0.75 * ha + 0.25 * hb)).abs() > 0.05
+            || (h(r[0], r[1]) - (0.25 * ha + 0.75 * hb)).abs() > 0.05;
+        if l <= min_len || depth > 12 || !bent {
+            out.push(a);
+            return;
+        }
+        split(a, m, ha, hm, min_len, h, out, depth + 1);
+        split(m, b, hm, hb, min_len, h, out, depth + 1);
+    }
+    let mut out = Vec::with_capacity(line.len());
+    for s in line.windows(2) {
+        split(
+            s[0],
+            s[1],
+            h(s[0][0], s[0][1]),
+            h(s[1][0], s[1][1]),
+            min_len,
+            h,
+            &mut out,
+            0,
+        );
+    }
+    if let Some(&l) = line.last() {
+        out.push(l);
+    }
+    out
+}
+
 /// Split long polyline segments so a draped ribbon follows the ground.
 pub fn densify(line: &[[f64; 2]], max_len: f64) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(line.len());
@@ -298,6 +346,16 @@ pub fn densify(line: &[[f64; 2]], max_len: f64) -> Vec<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn densify_on_adds_points_only_on_slopes() {
+        let line = [[0.0, 0.0], [100.0, 0.0]];
+        assert_eq!(densify_on(&line, 3.0, &|_, _| 5.0).len(), 2);
+        // a bump in the middle: points are added around it
+        let bump = |x: f64, _: f64| if (40.0..60.0).contains(&x) { 2.0 } else { 0.0 };
+        let d = densify_on(&line, 3.0, &bump);
+        assert!(d.len() > 4 && d.len() < 40, "{}", d.len());
+    }
 
     #[test]
     fn extrude_square_is_closed_on_top_and_sides() {

@@ -803,7 +803,14 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 19] = [
+pub const BUILTIN: [&str; 26] = [
+    include_str!("../styles/arab_block.json"),
+    include_str!("../styles/arab_house.json"),
+    include_str!("../styles/lebanese_house.json"),
+    include_str!("../styles/polykatoikia.json"),
+    include_str!("../styles/iran_brick.json"),
+    include_str!("../styles/caucasus_house.json"),
+    include_str!("../styles/armenian_tuff.json"),
     include_str!("../styles/church.json"),
     include_str!("../styles/european_block.json"),
     include_str!("../styles/soviet_panel.json"),
@@ -886,6 +893,9 @@ pub struct Facts<'a> {
     pub neighbour_area: f64,
     /// The level lies in Turkey.
     pub turkey: bool,
+    /// The country the level lies in (ISO code), for the lands around Turkey (see
+    /// [`country`]); None outside them.
+    pub country: Option<&'static str>,
     /// Landmarks of a historic quarter within 200 m (see [`is_landmark`]).
     pub landmarks: usize,
     /// Footprint area in square metres.
@@ -968,6 +978,106 @@ const TURKEY: [(f64, f64); 22] = [
     (38.2, 26.3),
     (39.5, 26.1),
 ];
+
+/// Rough country outlines for 10-50°N, 15-63°E (the Balkans, Turkey, the Caucasus, Iran,
+/// the Levant, Iraq, Arabia, Egypt): Natural Earth 1:50m, public domain, simplified.
+type Outline = (&'static str, Vec<(f64, f64)>);
+static COUNTRIES: std::sync::OnceLock<Vec<Outline>> = std::sync::OnceLock::new();
+
+/// The country (ISO code) at a point in the lands around Turkey, or None.
+pub fn country(lat: f64, lon: f64) -> Option<&'static str> {
+    let all = COUNTRIES.get_or_init(|| {
+        include_str!("ulkeler.txt")
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+            .filter_map(|l| {
+                let mut it = l.split(' ');
+                let iso = it.next()?;
+                let ring = it
+                    .filter_map(|p| {
+                        let (a, b) = p.split_once(',')?;
+                        Some((a.parse().ok()?, b.parse().ok()?))
+                    })
+                    .collect();
+                Some((iso, ring))
+            })
+            .collect()
+    });
+    let hit = |ring: &[(f64, f64)]| {
+        let mut inside = false;
+        let n = ring.len();
+        for i in 0..n {
+            let (a, b) = (ring[i], ring[(i + n - 1) % n]);
+            if (a.0 > lat) != (b.0 > lat) && lon < a.1 + (lat - a.0) / (b.0 - a.0) * (b.1 - a.1) {
+                inside = !inside;
+            }
+        }
+        inside
+    };
+    if let Some((iso, _)) = all.iter().find(|(_, r)| hit(r)) {
+        return Some(iso);
+    }
+    // the coarse outline can miss a cape, a harbour or a small island: the nearest coast
+    // within about 15 km
+    let k = lat.to_radians().cos();
+    all.iter()
+        .map(|(iso, r)| {
+            // distance to the outline's edges, in degrees of latitude
+            let d = (0..r.len())
+                .map(|i| {
+                    let (a, b) = (r[i], r[(i + 1) % r.len()]);
+                    let (ax, ay, bx, by) = ((a.1 - lon) * k, a.0 - lat, (b.1 - lon) * k, b.0 - lat);
+                    let (dx, dy) = (bx - ax, by - ay);
+                    let l2 = dx * dx + dy * dy;
+                    let t = if l2 > 0.0 {
+                        (-(ax * dx + ay * dy) / l2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    (ax + t * dx).hypot(ay + t * dy)
+                })
+                .fold(f64::MAX, f64::min);
+            (d, *iso)
+        })
+        .filter(|(d, _)| *d < 0.15)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, iso)| iso)
+}
+
+/// The regional style for a building outside Turkey, by country: `home` for a house (one or
+/// two storeys), else a block of flats of `storeys`.
+fn regional(country: &str, home: bool, storeys: f64) -> Option<&'static str> {
+    Some(match country {
+        "GR" | "CY" => {
+            if home {
+                "mediterranean_house"
+            } else {
+                "polykatoikia"
+            }
+        }
+        "LB" if home => "lebanese_house",
+        "SY" | "IQ" | "JO" | "LB" | "IL" | "PS" | "SA" | "KW" | "AE" | "QA" | "BH" | "OM"
+        | "YE" | "EG" => {
+            if home {
+                "arab_house"
+            } else {
+                "arab_block"
+            }
+        }
+        "IR" => "iran_brick",
+        "AM" if home || storeys < 5.0 => "armenian_tuff",
+        "GE" | "AM" | "AZ" | "RU" | "BG" | "UA" | "RO" | "MD" => {
+            if !home && storeys >= 4.0 {
+                "soviet_panel"
+            } else if home && country != "BG" && country != "RO" {
+                "caucasus_house"
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    })
+}
 
 pub fn in_turkey(lat: f64, lon: f64) -> bool {
     let n = TURKEY.len();
@@ -1124,6 +1234,57 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             0.8,
             "shop or shop-like amenity in the map",
         );
+    }
+    // 3c. outside Turkey: the country's everyday houses and blocks of flats, for buildings
+    // the map calls homes or gives no type
+    if let Some(c) = f.country.filter(|_| !f.turkey) {
+        let homes = matches!(
+            b,
+            "yes"
+                | "house"
+                | "detached"
+                | "semidetached_house"
+                | "terrace"
+                | "residential"
+                | "apartments"
+                | "bungalow"
+                | "villa"
+                | "farm"
+        );
+        let quiet_zone = matches!(f.zone, None | Some("residential" | "commercial" | "retail"));
+        if homes && quiet_zone && !f.is_part && !t.contains_key("historic") {
+            let storeys = if f.levels_known {
+                f.levels
+            } else if matches!(
+                b,
+                "house" | "detached" | "semidetached_house" | "bungalow" | "villa" | "farm"
+            ) || f.area < 150.0
+            {
+                2.0
+            } else {
+                4.0
+            };
+            let home = storeys <= 2.0 && !matches!(b, "apartments");
+            if let Some(id) = regional(c, home, storeys).filter(|id| set.styles.contains_key(*id)) {
+                return choice(
+                    id,
+                    if f.levels_known || b != "yes" {
+                        0.6
+                    } else {
+                        0.5
+                    },
+                    format!(
+                        "{} in {c}: the country's usual {}",
+                        if b == "yes" {
+                            "building of unknown type".to_string()
+                        } else {
+                            format!("building={b}")
+                        },
+                        if home { "house" } else { "block of flats" }
+                    ),
+                );
+            }
+        }
     }
     // 4. historic buildings
     let old = get("start_date")
@@ -1349,6 +1510,7 @@ mod tests {
                     neighbours: 0,
                     neighbour_area: 0.0,
                     turkey: true,
+                    country: Some("TR"),
                     landmarks: 0,
                     area,
                     is_part: false,
@@ -1382,6 +1544,7 @@ mod tests {
             neighbours: 4,
             neighbour_area: 600.0,
             turkey: true,
+            country: Some("TR"),
             landmarks: 0,
             area: 700.0,
             is_part: false,
@@ -1407,10 +1570,84 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 19);
+        assert_eq!(s.styles.len(), 26);
+        assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
+        assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
         assert_eq!(s.get("mosque").rows.len(), 2);
+    }
+
+    #[test]
+    fn countries_around_turkey() {
+        // the game's cities outside Turkey, and a few beyond the map
+        for (lat, lon, iso) in [
+            (33.5138, 36.2765, "SY"), // Şam
+            (36.2021, 37.1343, "SY"), // Halep
+            (33.3152, 44.3661, "IQ"), // Bağdat
+            (36.3456, 43.1575, "IQ"), // Musul
+            (33.8938, 35.5018, "LB"), // Beyrut
+            (32.5568, 35.8469, "JO"), // İrbid
+            (32.7940, 34.9896, "IL"), // Hayfa
+            (38.0800, 46.2919, "IR"), // Tebriz
+            (40.1792, 44.4991, "AM"), // Erivan
+            (41.7151, 44.8271, "GE"), // Tiflis
+            (41.6168, 41.6367, "GE"), // Batum
+            (40.6828, 46.3606, "AZ"), // Gence
+            (39.2089, 45.4122, "AZ"), // Nahçıvan
+            (43.2141, 27.9147, "BG"), // Varna
+            (35.1856, 33.3823, "CY"), // Lefkoşa
+            (34.9182, 33.6233, "CY"), // Larnaka
+            (36.4341, 28.2176, "GR"), // Rodos
+            (39.1101, 26.5547, "GR"), // Midilli
+            (37.9838, 23.7275, "GR"), // Atina
+            (24.7136, 46.6753, "SA"), // Riyad
+            (43.0367, 44.6678, "RU"), // Vladikavkaz
+            (41.0082, 28.9784, "TR"), // İstanbul
+        ] {
+            assert_eq!(country(lat, lon), Some(iso), "{lat},{lon}");
+        }
+        assert_eq!(country(48.8566, 2.3522), None); // Paris: outside the table
+    }
+
+    #[test]
+    fn regional_styles_outside_turkey() {
+        let s = StyleSet::default();
+        let d = |kv: &[(&str, &str)], c: &'static str, levels: Option<f64>, area: f64| {
+            let t = tags(kv);
+            detect(
+                &s,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: levels.unwrap_or(3.0),
+                    levels_known: levels.is_some(),
+                    zone: None,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
+                    turkey: false,
+                    country: Some(c),
+                    landmarks: 0,
+                    area,
+                    is_part: false,
+                    settled: None,
+                },
+            )
+            .style
+        };
+        let b = |v| [("building", v)];
+        assert_eq!(d(&b("apartments"), "GR", Some(5.0), 400.0), "polykatoikia");
+        assert_eq!(d(&b("house"), "CY", None, 120.0), "mediterranean_house");
+        assert_eq!(d(&b("yes"), "SY", Some(6.0), 350.0), "arab_block");
+        assert_eq!(d(&b("yes"), "IQ", None, 90.0), "arab_house");
+        assert_eq!(d(&b("house"), "LB", None, 140.0), "lebanese_house");
+        assert_eq!(d(&b("yes"), "IR", None, 300.0), "iran_brick");
+        assert_eq!(d(&b("apartments"), "GE", Some(9.0), 600.0), "soviet_panel");
+        assert_eq!(d(&b("house"), "GE", None, 120.0), "caucasus_house");
+        assert_eq!(d(&b("apartments"), "AM", Some(4.0), 500.0), "armenian_tuff");
+        // types with their own style keep it; Turkey keeps its rules
+        assert_eq!(d(&b("industrial"), "SY", None, 900.0), "industrial");
+        assert_eq!(d(&b("apartments"), "TR", Some(5.0), 400.0), "apartment");
     }
 
     #[test]
@@ -1429,6 +1666,7 @@ mod tests {
                     neighbours: 0,
                     neighbour_area: 0.0,
                     turkey: true,
+                    country: Some("TR"),
                     landmarks: 0,
                     area: 150.0,
                     is_part: false,

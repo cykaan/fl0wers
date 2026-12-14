@@ -39,7 +39,7 @@ pub struct Relation {
     pub tags: Tags,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct OsmData {
     pub nodes: BTreeMap<i64, Node>, // ordered: keeps output deterministic
     pub ways: Vec<Way>,

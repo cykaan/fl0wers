@@ -1,0 +1,21 @@
+{
+  "kimlik": "arab_house",
+  "ad": "Avlulu düz damlı ev (Suriye, Irak, Ürdün)",
+  "takma_adlar": ["courtyard_house", "mudbrick_house", "arab_courtyard_house", "levant_house"],
+  "aciklama": "Bir-iki katlı, içe dönük ev: sokağa sağır duvar, birkaç küçük ve yüksek pencere, tek kapı; düz toprak ya da beton dam; kerpiç ve kum renkleri. Eski şehirlerde ve köylerde sık.",
+  "bolgeler": ["SY", "IQ", "JO", "PS", "IL", "SA", "KW", "AE", "QA", "BH", "OM", "YE", "EG", "IR"],
+  "kat_yuksekligi": 3.1,
+  "varsayilan_kat": 1,
+  "akslar": {"en_az": 3.0, "en_cok": 4.5, "kenar": 1.0},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.25, "en_dar": 0.45, "en_genis": 0.8, "alt": 1.6, "ust": 2.4, "denizlik": false},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "duvar pencere kapı duvar"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "duvar pencere"},
+    {"katlar": "hepsi", "cephe": "arka", "tekrar": "duvar"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "duvar duvar pencere"}
+  ],
+  "cati": {"bicim": "duz"},
+  "renkler": ["#c9a978:3", "#d4b98c:3", "#bfa07a:2", "#dccaa6:2", "#b8966a", "#e3d6bd"]
+}

@@ -1,0 +1,22 @@
+{
+  "kimlik": "armenian_tuff",
+  "ad": "Ermeni tüf taşı binası",
+  "takma_adlar": ["tuff", "yerevan_tuff", "armenian_stone"],
+  "aciklama": "Erivan ve Gümrü'nün pembe, turuncu ve siyah tüf taşından ev ve apartmanı: kesme taş cephe, zemin katta kemerli pencereler, üst katlarda dikdörtgen pencereler ve taş korkuluklu balkonlar, düz ya da kırma çatı.",
+  "bolgeler": ["AM"],
+  "kat_yuksekligi": 3.2,
+  "varsayilan_kat": 3,
+  "akslar": {"en_az": 2.6, "en_cok": 3.4, "kenar": 0.8},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.5, "en_dar": 0.8, "en_genis": 1.2, "alt": 0.9, "ust": 2.4, "denizlik": true},
+  "zemin_pencereleri": {"alt": 0.8, "ust": 2.8, "genislik": 0.5},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.4, "en_az_kat": 3, "derinlik": 1.0},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "pencere balkon"},
+    {"katlar": "hepsi", "cephe": "arka", "tekrar": "pencere duvar"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "duvar pencere"}
+  ],
+  "cati": {"bicim": "etiket(roof:shape) | duz:2 | kirma:1"},
+  "renkler": ["#c98a6e:3", "#b5735c:2", "#d9a27c:2", "#8a5a4a", "#4a3f3c", "#d7b08f"]
+}

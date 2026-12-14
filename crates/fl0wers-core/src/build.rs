@@ -285,6 +285,25 @@ pub struct BuildOptions {
     /// Props (fountains, statues, kiosks... modelled with Forma-TR) in place of the simple
     /// street-object shapes. None: no props.
     pub props: Option<std::sync::Arc<crate::props::Props>>,
+    /// Building outlines from outside the map (satellite footprints), added where the map
+    /// has no building.
+    pub footprints: Option<std::sync::Arc<ExtraFootprints>>,
+    /// Surface-minus-terrain heights (e.g. GEM-15) for buildings with no height on the map
+    /// and none in `heights`.
+    pub height_grid: Option<std::sync::Arc<crate::heightgrid::HeightGrid>>,
+    /// Leave out buildings first built up after this year (needs `settled`), to show a
+    /// place as it was, e.g. 2004.
+    pub built_by: Option<u16>,
+}
+
+/// Footprints to add where the map has no building, with their source.
+#[derive(Debug, Clone, Default)]
+pub struct ExtraFootprints {
+    pub list: Vec<crate::footprints::Footprint>,
+    /// Short source name for the ways' tag, e.g. "microsoft".
+    pub label: String,
+    /// Credit line for the attribution.
+    pub credit: String,
 }
 
 impl Default for BuildOptions {
@@ -318,6 +337,9 @@ impl Default for BuildOptions {
             canopy: None,
             settled: None,
             props: None,
+            footprints: None,
+            height_grid: None,
+            built_by: None,
         }
     }
 }
@@ -338,6 +360,10 @@ pub struct Stats {
     pub features: BTreeMap<String, usize>,
     /// What the prop pass placed, made or skipped (with props on).
     pub props: Option<crate::props::Report>,
+    /// Satellite footprints added where the map had no building.
+    pub footprints: Option<crate::footprints::Merge>,
+    /// Buildings left out because they were built after `built_by`.
+    pub newer_dropped: usize,
     pub buildings: usize,
     pub building_parts: usize,
     pub outlines_hidden_by_parts: usize,
@@ -388,6 +414,8 @@ pub struct Stats {
     pub heights_from_photo: usize,
     /// Heights taken from another dataset (`--heights`).
     pub heights_from_dataset: usize,
+    /// Heights read from the height grid (`BuildOptions::height_grid`).
+    pub heights_from_grid: usize,
     /// Dataset heights dropped because they contradict a low-rise style.
     pub heights_dataset_rejected: usize,
     pub roads: usize,
@@ -981,7 +1009,61 @@ fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
 
 /// Build a scene from parsed OSM data.
 pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
-    let mut st = Stats::default();
+    let extra = opts.footprints.as_ref().filter(|f| !f.list.is_empty());
+    let cut = opts.built_by.zip(opts.settled.as_ref());
+    if extra.is_none() && cut.is_none() {
+        return build_map(osm, opts, None);
+    }
+    let mut more = osm.clone();
+    // buildings the map lacks, from satellite footprints
+    let m = extra.map(|e| {
+        (
+            crate::footprints::merge(&mut more, &e.list, &e.label),
+            e.credit.clone(),
+        )
+    });
+    // buildings that were not there yet in the chosen year
+    let mut dropped = 0;
+    if let Some((year, g)) = cut {
+        let nodes = &more.nodes;
+        more.ways.retain(|w| {
+            if !w.tags.contains_key("building") && !w.tags.contains_key("building:part") {
+                return true;
+            }
+            let pts: Vec<[f64; 2]> = w
+                .refs
+                .iter()
+                .filter_map(|r| nodes.get(r))
+                .map(|n| [n.lat, n.lon])
+                .collect();
+            // only outlines 30 m pixels cannot miss count as built after 2015 on bare ground:
+            // a small village house may simply be too small for the data
+            let k = 111_195.0 * pts.first().map_or(1.0, |p| p[0].to_radians().cos());
+            let area = pts
+                .windows(2)
+                .map(|e| (e[0][1] * e[1][0] - e[1][1] * e[0][0]) * k * 111_195.0)
+                .sum::<f64>()
+                .abs()
+                / 2.0;
+            let newer = g.year_of(&pts, area >= 400.0).is_some_and(|y| y > year);
+            dropped += newer as usize;
+            !newer
+        });
+    }
+    let (scene, mut st) = build_map(&more, opts, m);
+    st.newer_dropped = dropped;
+    (scene, st)
+}
+
+fn build_map(
+    osm: &OsmData,
+    opts: &BuildOptions,
+    footprints: Option<(crate::footprints::Merge, String)>,
+) -> (Scene, Stats) {
+    let mut st = Stats {
+        footprints: footprints.as_ref().map(|f| f.0),
+        ..Default::default()
+    };
     let lh = opts.level_height;
 
     let (mut lat_s, mut lon_s) = (0.0, 0.0);
@@ -1218,6 +1300,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
     // Context for choosing styles: the country, and landmarks of a historic quarter
     // (named Ottoman monuments, historic or heritage objects, notable places of worship, museums).
     let turkey = style::in_turkey(st.centre[0], st.centre[1]);
+    let country = style::country(st.centre[0], st.centre[1]);
     let mut landmarks: Vec<P2> = Vec::new();
     for nd in osm.nodes.values() {
         if style::is_landmark(&nd.tags) {
@@ -1462,6 +1545,15 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         } else {
             None
         };
+        // then the height grid (GEM-15 and the like)
+        let mut grid_height = false;
+        if ds_height.is_none() && levels.is_none() && parse_num(t, "height").is_none() {
+            if let Some(g) = opts.height_grid.as_ref() {
+                let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
+                ds_height = g.height_for(&ring);
+                grid_height = ds_height.is_some();
+            }
+        }
         let area = mesh::signed_area(&c.outer).abs();
 
         // Style: decided before the roof and colours, which it may set.
@@ -1494,6 +1586,7 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     neighbours: nb_n,
                     neighbour_area: nb_a,
                     turkey,
+                    country,
                     landmarks: near,
                     area,
                     is_part: c.is_part,
@@ -1623,6 +1716,8 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         let wall_top = if let Some(h) = tag_h.or(ds_height) {
             if tag_h.is_some() {
                 st.heights_from_tag += 1;
+            } else if grid_height {
+                st.heights_from_grid += 1;
             } else {
                 st.heights_from_dataset += 1;
             }
@@ -1722,6 +1817,13 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                     g.year_of(&pts, false)
                 }),
                 "seed": bseed(c, "pcg"),
+                "roof": format!("{shape:?}").to_ascii_lowercase(),
+                "wall_colour": [wall_c[0], wall_c[1], wall_c[2]],
+                "worship": worship,
+                "minaret": minaret,
+                "historic": t.contains_key("historic") || t.contains_key("heritage"),
+                "name": t.get("name").cloned(),
+                "footprint_source": t.get(crate::footprints::SOURCE_TAG).cloned(),
             }));
         }
         if opts.gameplay && min_z < 0.5 {
@@ -2163,7 +2265,11 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
                         "line": line.iter().map(|p| [r2(p[0]), r2(p[1]), r2(gz(p[0], p[1]) + lift)]).collect::<Vec<_>>(),
                     }));
                 }
-                let mut r = mesh::ribbon(&mesh::densify(&line, 3.0), width, lift);
+                let mut r = mesh::ribbon(
+                    &mesh::densify_on(&line, 3.0, &|x, y| gz(x, y) + ramp(x, y)),
+                    width,
+                    lift,
+                );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
             }
@@ -2445,6 +2551,12 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         }
     }
     scene.attribution = "Map data (c) OpenStreetMap contributors, ODbL".to_string();
+    if let Some((m, credit)) = footprints.as_ref().filter(|f| f.0.added > 0) {
+        let _ = m;
+        scene
+            .attribution
+            .push_str(&format!("; building footprints: {credit}"));
+    }
     if let (Some(t), Some(_)) = (terrain.as_ref(), base) {
         scene.attribution.push_str(&format!(
             "; elevation: {}",
@@ -2468,6 +2580,15 @@ pub fn build(osm: &OsmData, opts: &BuildOptions) -> (Scene, Stats) {
         .filter(|_| st.trees_from_canopy + st.tree_heights_from_canopy > 0)
     {
         scene.attribution.push_str(&format!("; {}", c.source));
+    }
+    if let Some(g) = opts
+        .height_grid
+        .as_ref()
+        .filter(|_| st.heights_from_grid > 0)
+    {
+        scene
+            .attribution
+            .push_str(&format!("; building heights: {}", g.source));
     }
     if let Some(h) = opts
         .heights
@@ -2595,5 +2716,49 @@ mod tests {
         assert_eq!(rings.len(), 1);
         assert_eq!(rings[0].first(), rings[0].last());
         assert_eq!(rings[0].len(), 7);
+    }
+
+    #[test]
+    fn built_by_leaves_out_newer_buildings() {
+        // two 10 m houses side by side: the west one on ground built up in 1990, the east
+        // one on ground first built up in 2010
+        let sq = |id: i64, lon: f64| {
+            let d = 0.0001;
+            format!(
+                r#"<node id="{a}" lat="40.0" lon="{l0}"/><node id="{b}" lat="40.0" lon="{l1}"/><node id="{c}" lat="40.0001" lon="{l1}"/><node id="{e}" lat="40.0001" lon="{l0}"/>
+<way id="{id}"><nd ref="{a}"/><nd ref="{b}"/><nd ref="{c}"/><nd ref="{e}"/><nd ref="{a}"/><tag k="building" v="house"/></way>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                e = id * 10 + 4,
+                l0 = lon,
+                l1 = lon + d
+            )
+        };
+        let xml = format!(
+            r#"<osm version="0.6">{}{}</osm>"#,
+            sq(1, 30.0),
+            sq(2, 30.001)
+        );
+        let osm = crate::osm::parse(&xml).unwrap();
+        let g = crate::settled::Settled {
+            lon0: 29.999,
+            lat0: 40.001,
+            px: 0.001,
+            w: 3,
+            h: 2,
+            data: vec![1990, 1990, 2010, 1990, 1990, 2010],
+            source: String::new(),
+        };
+        let mut o = BuildOptions {
+            settled: Some(std::sync::Arc::new(g)),
+            ..Default::default()
+        };
+        assert_eq!(build(&osm, &o).1.buildings, 2);
+        o.built_by = Some(2004);
+        let (_, st) = build(&osm, &o);
+        assert_eq!((st.buildings, st.newer_dropped), (1, 1));
+        o.built_by = Some(2012);
+        assert_eq!(build(&osm, &o).1.newer_dropped, 0);
     }
 }

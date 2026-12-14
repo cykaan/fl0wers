@@ -156,6 +156,25 @@ pub fn terrain_for(bbox: [f64; 4], margin_m: f64, cache: &Path) -> Result<Terrai
 
 /// Extent of all nodes in an OSM XML file: [south, west, north, east].
 pub fn osm_bbox(xml: &str) -> Option<[f64; 4]> {
+    // the area the map was cut for, when the file says so: downloads include whole ways
+    // that run far outside it (a river, a long road)
+    if let Some(i) = xml.find("<bounds ") {
+        let tag = &xml[i..i + xml[i..].find('>').unwrap_or(0)];
+        let attr = |k: &str| -> Option<f64> {
+            let j = tag.find(&format!("{k}=\""))? + k.len() + 2;
+            tag[j..].split('"').next()?.parse().ok()
+        };
+        if let (Some(s), Some(w), Some(n), Some(e)) = (
+            attr("minlat"),
+            attr("minlon"),
+            attr("maxlat"),
+            attr("maxlon"),
+        ) {
+            if s < n && w < e {
+                return Some([s, w, n, e]);
+            }
+        }
+    }
     let d = fl0wers_core::osm::parse(xml).ok()?;
     let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     for n in d.nodes.values() {
@@ -172,6 +191,15 @@ pub fn osm_bbox(xml: &str) -> Option<[f64; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bbox_prefers_the_files_bounds() {
+        let xml = r#"<osm><bounds minlat="38.1" minlon="27.1" maxlat="38.2" maxlon="27.2"/>
+<node id="1" lat="37.0" lon="26.0"/><node id="2" lat="38.15" lon="27.15"/></osm>"#;
+        assert_eq!(osm_bbox(xml), Some([38.1, 27.1, 38.2, 27.2]));
+        let bare = r#"<osm><node id="1" lat="37.0" lon="26.0"/><node id="2" lat="38.0" lon="27.0"/></osm>"#;
+        assert_eq!(osm_bbox(bare), Some([37.0, 26.0, 38.0, 27.0]));
+    }
+
     #[test]
     fn tile_names() {
         assert_eq!(

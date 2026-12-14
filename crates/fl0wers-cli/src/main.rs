@@ -7,6 +7,12 @@ mod chmfetch;
 #[path = "../../fl0wers-mcp/src/dem.rs"]
 #[allow(dead_code)]
 mod dem;
+#[path = "../../fl0wers-mcp/src/gemfetch.rs"]
+#[allow(dead_code)]
+mod gemfetch;
+#[path = "../../fl0wers-mcp/src/msfetch.rs"]
+#[allow(dead_code)]
+mod msfetch;
 #[path = "../../fl0wers-mcp/src/osmfetch.rs"]
 #[allow(dead_code)]
 mod osmfetch;
@@ -84,12 +90,29 @@ OPTIONS:
                              holding it); options given here override it
       --fresh                download the map again even if a copy from the last week is
                              cached (map downloads are kept for 7 days)
+      --piap <dir>           also write a Persistent in a Pocket scene into <dir>: <id>.json,
+                             <id>.bin, <id>_bina.bin, <id>_agac.bin (facades are left to the
+                             game's kit unless --piap-facades); --piap-id <id> names it,
+                             --piap-box s,w,n,e sets the area, --piap-ayar <ayar.json> reads
+                             entry, walkable area, game buildings and colours from PIAP
+                             settings, and war damage (fighting points, front lines,
+                             barricades, protected buildings); --piap-no-damage leaves
+                             every building intact
+      --footprints auto|<file>
+                             add the buildings the map lacks from satellite footprints:
+                             auto = Microsoft Global ML Building Footprints (ODbL, cached),
+                             or a GeoJSON-lines file (.gz allowed); the map's buildings win
+      --height-grid auto|off building heights where the map has none from Google's GEM-15
+                             (15 m surface minus terrain, CC BY 4.0, commercial use allowed;
+                             only the tiles over the area are read, cached)
       --canopy               add the trees the map lacks and give every tree its real height,
                              from Meta/WRI's 1 m canopy height map (a few MB per km², cached)
       --settled auto|<file.tif>
                              when each spot was first built up (DLR World Settlement Footprint
                              Evolution, 30 m, 1985-2015): a style hint for buildings the map
                              gives neither type nor height (new districts: blocks, TOKİ)
+      --built-by <year>      leave out buildings first built up after that year (e.g. 2004),
+                             by the same data; turns --settled auto on if it is not given
       --pcg <file.json>      also write the level as data for procedural tools (Unreal PCG and
                              the like): footprints, heights, styles, street fronts, road centre
                              lines with class and width, trees (engine packages get it too)
@@ -549,7 +572,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut radius = 250.0_f64;
     let mut terrain_auto = false;
     let mut canopy = false;
+    let mut footprints: Option<&String> = None;
+    let mut height_grid = false;
+    let mut piap_dir: Option<&String> = None;
+    let mut piap_id: Option<&String> = None;
+    let mut piap_ayar: Option<&String> = None;
+    let mut piap_box: Option<[f64; 4]> = None;
+    let mut piap_facades = false;
+    let mut piap_damage = true;
     let mut settled: Option<&String> = None;
+    let auto = "auto".to_string();
     let mut pcg_out: Option<&String> = None;
     let mut allow_nc = false;
     let mut quiet = false;
@@ -807,6 +839,27 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--keep-surface" => opts.clean_ground = false,
             "--canopy" => canopy = true,
+            "--footprints" => footprints = Some(need(&mut it, a)?),
+            "--piap" => piap_dir = Some(need(&mut it, a)?),
+            "--piap-id" => piap_id = Some(need(&mut it, a)?),
+            "--piap-ayar" => piap_ayar = Some(need(&mut it, a)?),
+            "--piap-facades" => piap_facades = true,
+            "--piap-no-damage" => piap_damage = false,
+            "--piap-box" => {
+                let v = need(&mut it, a)?;
+                let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if p.len() != 4 || p[0] >= p[2] || p[1] >= p[3] {
+                    return Err(format!("--piap-box wants south,west,north,east, got '{v}'"));
+                }
+                piap_box = Some([p[0], p[1], p[2], p[3]]);
+            }
+            "--height-grid" => {
+                height_grid = match need(&mut it, a)?.as_str() {
+                    "auto" | "gem15" | "on" => true,
+                    "off" => false,
+                    v => return Err(format!("--height-grid must be auto or off, got '{v}'")),
+                }
+            }
             "--noncommercial" => allow_nc = true,
             "--quiet" => quiet = true,
             "--props" => {
@@ -826,6 +879,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 opts.pcg = true;
             }
             "--settled" => settled = Some(need(&mut it, a)?),
+            "--built-by" => {
+                let v = need(&mut it, a)?;
+                let y: u16 = v.parse().ok().filter(|y| (1985..=2015).contains(y)).ok_or_else(|| {
+                    format!("--built-by wants a year from 1985 to 2015 (the data's span), got '{v}'")
+                })?;
+                opts.built_by = Some(y);
+            }
             "--fresh" => osmfetch::FRESH.store(true, std::sync::atomic::Ordering::Relaxed),
             "--terrain" if it.clone().next().map(|x| x.as_str()) == Some("auto") => {
                 it.next();
@@ -965,7 +1025,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             h.licence
         );
     }
-    if let Some(src) = settled {
+    if let Some(src) = settled.or(opts.built_by.map(|_| &auto)) {
         let bbox = match opts.clip {
             Some((c, r)) => {
                 let (dla, dlo) = (
@@ -984,6 +1044,93 @@ fn run(args: Vec<String>) -> Result<(), String> {
         match got {
             Ok(g) => opts.settled = Some(std::sync::Arc::new(g)),
             Err(e) => eprintln!("note: {e}; styles from the map only"),
+        }
+    }
+    // PIAP scene: the area, centred; level data on; the game dresses facades itself
+    let piap_area = if piap_dir.is_some() {
+        let b = match (piap_box, opts.clip) {
+            (Some(b), _) => b,
+            (None, Some((c, r))) => {
+                let (dla, dlo) = (r / 111_195.0, r / (111_195.0 * c[0].to_radians().cos()));
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            (None, None) => dem::osm_bbox(&xml).ok_or("--piap: the map has no nodes")?,
+        };
+        if opts.origin.is_none() {
+            opts.origin = Some(([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], None));
+        }
+        opts.pcg = true;
+        if !piap_facades {
+            opts.facades = false;
+        }
+        Some(b)
+    } else {
+        None
+    };
+    if let Some(src) = footprints {
+        let bbox = match opts.clip {
+            Some((c, r)) => {
+                let (dla, dlo) = (
+                    r * 1.05 / 111_195.0,
+                    r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
+                );
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            None => dem::osm_bbox(&xml).ok_or("footprints: the map has no nodes")?,
+        };
+        let got = if src == "auto" {
+            msfetch::footprints_for(bbox, &std::env::temp_dir().join("fl0wers-msb"))
+                .map(|l| (l, msfetch::CREDIT.to_string(), "microsoft"))
+        } else {
+            std::fs::read(src.as_str())
+                .map_err(|e| format!("cannot read {src}: {e}"))
+                .and_then(|b| {
+                    let text = if b.starts_with(&[0x1f, 0x8b]) {
+                        msfetch::gunzip(&b)?
+                    } else {
+                        b
+                    };
+                    Ok((
+                        fl0wers_core::footprints::parse_geojsonl(
+                            &String::from_utf8_lossy(&text),
+                            bbox,
+                        ),
+                        format!(
+                            "building footprints from {}",
+                            std::path::Path::new(src.as_str())
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("a file")
+                        ),
+                        "file",
+                    ))
+                })
+        };
+        match got {
+            Ok((list, credit, label)) => {
+                opts.footprints = Some(std::sync::Arc::new(fl0wers_core::build::ExtraFootprints {
+                    list,
+                    label: label.to_string(),
+                    credit,
+                }))
+            }
+            Err(e) => eprintln!("note: {e}; buildings from the map only"),
+        }
+    }
+    if height_grid {
+        let bbox = match opts.clip {
+            Some((c, r)) => {
+                let (dla, dlo) = (
+                    r * 1.05 / 111_195.0,
+                    r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
+                );
+                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+            }
+            None => dem::osm_bbox(&xml).ok_or("height grid: the map has no nodes")?,
+        };
+        match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
+            Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
+            Err(e) => eprintln!("note: {e}; heights from the map and guesses only"),
         }
     }
     if canopy {
@@ -1036,6 +1183,53 @@ fn run(args: Vec<String>) -> Result<(), String> {
     if let (Some(f), Some(r)) = (statue_list, st.props.as_ref()) {
         std::fs::write(f, fl0wers_core::statue::Settings::template(&r.statues))
             .map_err(|e| format!("{f}: {e}"))?;
+    }
+    if let (Some(dir), Some(bbox)) = (piap_dir, piap_area) {
+        let id = piap_id
+            .map(|s| s.as_str())
+            .or_else(|| {
+                std::path::Path::new(dir.as_str())
+                    .file_name()
+                    .and_then(|n| n.to_str())
+            })
+            .unwrap_or("sahne")
+            .to_string();
+        let settings: serde_json::Value = match piap_ayar {
+            Some(f) => serde_json::from_str(
+                &std::fs::read_to_string(f.as_str())
+                    .map_err(|e| format!("cannot read {f}: {e}"))?,
+            )
+            .map_err(|e| format!("{f}: {e}"))?,
+            None => serde_json::Value::Null,
+        };
+        let files = fl0wers_core::piap::export(&scene, &id, bbox, &settings, piap_damage)?;
+        let d = std::path::Path::new(dir.as_str());
+        std::fs::create_dir_all(d).map_err(|e| format!("{dir}: {e}"))?;
+        for (name, bytes) in [
+            (format!("{id}.json"), files.json.as_bytes()),
+            (format!("{id}.bin"), &files.mesh[..]),
+            (format!("{id}_bina.bin"), &files.buildings[..]),
+            (format!("{id}_agac.bin"), &files.trees[..]),
+        ] {
+            std::fs::write(d.join(&name), bytes).map_err(|e| format!("{name}: {e}"))?;
+        }
+        let r = &files.report;
+        eprintln!(
+            "piap: {id} -> {dir}: {} building records, {} trees, {} game buildings, {} sections in {} tiles, {:.0}% of the walking grid blocked",
+            r.records, r.trees, r.game_buildings, r.sections, r.tiles, r.blocked_share * 100.0
+        );
+        if r.states[1] + r.states[2] > 0 {
+            eprintln!(
+                "piap: war damage: {} intact, {} damaged, {} ruined",
+                r.states[0], r.states[1], r.states[2]
+            );
+        }
+        if let Some(y) = opts.built_by {
+            eprintln!(
+                "piap: built by {y}: {} newer buildings left out",
+                st.newer_dropped
+            );
+        }
     }
     if let serde_json::Value::Object(m) = &mut scene.extras {
         m.insert("recipe".into(), recipe_of(&args[1..]));
@@ -1150,10 +1344,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
         }
         println!(
-            "heights: {} from height tag, {} from building:levels, {} from another dataset ({} dropped as too tall for the style), {} default{}",
+            "heights: {} from height tag, {} from building:levels, {} from another dataset, {} from the height grid ({} dropped as too tall for the style), {} default{}",
             st.heights_from_tag,
             st.heights_from_levels,
             st.heights_from_dataset,
+            st.heights_from_grid,
             st.heights_dataset_rejected,
             st.heights_default,
             if st.skipped_buildings > 0 {
@@ -1190,6 +1385,18 @@ fn run(args: Vec<String>) -> Result<(), String> {
                         .map(|(k, v)| format!("{k} {v}"))
                         .collect::<Vec<_>>()
                         .join(", ")
+                );
+            }
+            if let Some(y) = opts.built_by {
+                println!(
+                    "built by {y}: {} newer buildings left out",
+                    st.newer_dropped
+                );
+            }
+            if let Some(f) = st.footprints {
+                println!(
+                    "footprints: {} buildings added from satellite outlines ({} already on the map, {} unusable)",
+                    f.added, f.on_map, f.dropped
                 );
             }
             if st.trees_from_canopy + st.tree_heights_from_canopy > 0 {

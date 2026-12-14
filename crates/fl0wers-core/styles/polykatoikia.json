@@ -1,0 +1,21 @@
+{
+  "kimlik": "polykatoikia",
+  "ad": "Polikatikya (Yunan/Kıbrıs apartmanı)",
+  "takma_adlar": ["greek_apartment", "cypriot_apartment", "polykatoikies"],
+  "aciklama": "Yunanistan ve Kıbrıs'ın betonarme apartmanı: her katta cepheyi boydan boya saran balkonlar, cam balkon kapıları, beyaz ve krem sıva, düz çatı. Zemin katta çoğu zaman dükkân ya da pilotili giriş.",
+  "bolgeler": ["GR", "CY"],
+  "kat_yuksekligi": 3.0,
+  "varsayilan_kat": 5,
+  "akslar": {"en_az": 2.6, "en_cok": 3.4, "kenar": 0.5},
+  "pencereler": {"bicim": "dikdortgen", "genislik": 0.6, "en_dar": 0.9, "en_genis": 1.6, "alt": 0.3, "ust": 2.4, "denizlik": false},
+  "zemin": "giris",
+  "balkonlar": {"olasilik": 0.95, "en_az_kat": 2, "derinlik": 1.5},
+  "katlar": [
+    {"katlar": "0", "cephe": "on", "dizilim": "pencere kapı pencere"},
+    {"katlar": "1+", "cephe": "on", "tekrar": "balkon"},
+    {"katlar": "1+", "cephe": "arka", "tekrar": "balkon pencere"},
+    {"katlar": "hepsi", "cephe": "yan", "tekrar": "duvar pencere"}
+  ],
+  "cati": {"bicim": "etiket(roof:shape) | duz"},
+  "renkler": ["#f3f0e8:3", "#efe6d0:2", "#e8e2d6:2", "#f2e9d8", "#ddd8cc"]
+}
