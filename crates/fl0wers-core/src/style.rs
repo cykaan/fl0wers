@@ -1794,6 +1794,7 @@ mod language_tests {
                     area,
                     is_part: false,
                     settled: None,
+                    country: Some("TR"),
                 },
             )
             .style
@@ -1872,6 +1873,7 @@ mod language_tests {
                     area: 150.0,
                     is_part: false,
                     settled,
+                    country: Some("TR"),
                 },
             )
             .style
