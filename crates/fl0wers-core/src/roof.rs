@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Building shapes beyond flat boxes: walls with varying tops and the roof shapes of
 //! OSM's Simple 3D Buildings scheme (flat, gabled, hipped, pyramidal, skillion,
 //! dome, onion, cone; gambrel/mansard/round fall back to the nearest shape).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Stable random seeds, one per stage and object.
 //!
 //! Every random choice (style draws, tree shapes, ruin damage) takes its seed from

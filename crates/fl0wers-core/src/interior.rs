@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Enterable ground floors: door openings cut through the outer walls, inner wall linings,
 //! floor and ceiling, and rooms split off by partition walls with doorways (a binary space
 //! partition, so every room can be reached). Four-sided footprints only for now.

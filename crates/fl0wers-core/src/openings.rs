@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Find windows, doors and shop fronts in a rectified facade photo, by rule (no AI model,
 //! so no licence trouble). The photo is front-on at a known scale (pixels per metre), its
 //! bottom row at the foot of the wall.

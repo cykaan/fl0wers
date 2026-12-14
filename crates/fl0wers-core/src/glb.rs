@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Binary glTF 2.0 (.glb) writer.
 //!
 //! One node + mesh per scene part, one PBR material each. Internal Z-up metres are

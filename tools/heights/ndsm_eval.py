@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """How well do heights measured from Copernicus GLO-30 itself (surface minus the ground
 under the building, cleaned as fl0wers does) match the heights the map already has?
 Commercial use of GLO-30 is allowed. Usage: ndsm_eval.py <map.osm> <GLO-30 tile.tif> [gba heights.json]"""
