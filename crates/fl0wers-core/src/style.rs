@@ -997,6 +997,20 @@ pub fn choice(style: &str, confidence: f32, reason: impl Into<String>) -> Choice
     }
 }
 
+/// Signs that a small building is modern, so it is not drawn as an old Ottoman house even in
+/// a historic quarter: a hotel or office use, a modern-architecture tag, more than three
+/// storeys, or ground first built on after 1950 (WSF settlement age).
+fn looks_modern(t: &Tags, f: &Facts) -> bool {
+    let get = |k: &str| t.get(k).map(String::as_str);
+    matches!(
+        get("tourism"),
+        Some("hotel" | "hostel" | "guest_house" | "motel")
+    ) || t.contains_key("office")
+        || get("building:architecture") == Some("modern")
+        || (f.levels_known && f.levels > 3.0)
+        || f.settled.is_some_and(|y| y >= 1950)
+}
+
 /// Choose a style for a building that gets facades.
 pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     let t = f.tags;
@@ -1018,6 +1032,16 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     if let Some(a) = get("building:architecture") {
         if let Some(s) = set.find(a) {
             return choice(&s.id, 0.95, format!("building:architecture={a}"));
+        }
+    }
+    // 2a. the map says the building is used as offices: building:office=yes, or an office=*
+    // tag on the building outline itself (a government office is left to the public rules)
+    if set.styles.contains_key("office") && b == "yes" && !f.is_part {
+        if get("building:office") == Some("yes") {
+            return choice("office", 0.9, "building:office=yes");
+        }
+        if let Some(kind) = get("office").filter(|k| *k != "government") {
+            return choice("office", 0.8, format!("office={kind} on the building"));
         }
     }
     // 3. Ottoman monuments: medreses, hans, hamams, tombs
@@ -1112,7 +1136,7 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         "yes" | "house" | "detached" | "residential" | "terrace" | "semidetached_house"
     );
     let ottoman = f.turkey && set.styles.contains_key("ottoman_house");
-    if ottoman && house_type && low && f.area < 700.0 && !f.is_part {
+    if ottoman && house_type && low && f.area < 700.0 && !f.is_part && !looks_modern(t, f) {
         if get("building:material") == Some("wood") {
             return choice(
                 "ottoman_house",
@@ -1151,8 +1175,23 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         }
         Some("commercial" | "retail") if typeless => {
             let z = f.zone.unwrap_or("");
+            // A dense cluster of big footprints: an office district, not a shopping street.
+            let office_cluster = f.neighbours >= 4 && f.neighbour_area > 400.0;
             if f.levels_known && f.levels >= 8.0 {
-                return choice("office", 0.6, format!("{z} area, {:.0} storeys", f.levels));
+                let conf = if office_cluster { 0.7 } else { 0.6 };
+                return choice("office", conf, format!("{z} area, {:.0} storeys", f.levels));
+            }
+            // Mid-rise (5-7 storeys) is an office only with a big footprint among other big
+            // buildings; otherwise it is the usual shops-below, flats-above block.
+            if f.levels_known && f.levels >= 5.0 && f.area >= 500.0 && office_cluster {
+                return choice(
+                    "office",
+                    0.6,
+                    format!(
+                        "{z} area, {:.0} storeys, large footprint in an office cluster",
+                        f.levels
+                    ),
+                );
             }
             if big_low {
                 return choice("commercial", 0.6, format!("{z} area, large low building"));
@@ -1167,6 +1206,23 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
                     ),
                 );
             }
+            // No height data: a very big footprint in an office cluster is most likely a tower.
+            if f.area >= 600.0 && office_cluster {
+                return choice(
+                    "office",
+                    0.5,
+                    format!("{z} area, large building in dense cluster"),
+                );
+            }
+            // A mid-size building among others in a commercial area is not an old house, even
+            // near landmarks: draw it plain rather than letting the historic-quarter rule take it.
+            if f.area >= 300.0 && f.neighbours >= 2 && f.neighbour_area > 200.0 {
+                return choice(
+                    "plain",
+                    0.5,
+                    format!("{z} area, building among others: not enough to tell"),
+                );
+            }
         }
         Some("residential")
             if typeless && f.area < 150.0 && (!f.levels_known || f.levels <= 2.0) =>
@@ -1176,12 +1232,14 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         _ => {}
     }
     // 4b. a historic quarter in Turkey: small houses of unknown style are most likely old houses
+    // (not when the building looks modern)
     if ottoman
         && house_type
         && low
         && f.area < 700.0
         && !f.is_part
         && f.landmarks >= HISTORIC_QUARTER
+        && !looks_modern(t, f)
     {
         return choice(
             "ottoman_house",
@@ -1470,6 +1528,133 @@ mod tests {
 #[cfg(test)]
 mod language_tests {
     use super::*;
+
+    #[test]
+    fn offices_need_a_tag_or_a_real_office_district() {
+        let s = StyleSet::default();
+        let d = |kv: &[(&str, &str)],
+                 zone: Option<&'static str>,
+                 levels: Option<f64>,
+                 area: f64,
+                 nb: (usize, f64)| {
+            let t: Tags = kv
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            detect(
+                &s,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: levels.unwrap_or(3.0),
+                    levels_known: levels.is_some(),
+                    zone,
+                    neighbours: nb.0,
+                    neighbour_area: nb.1,
+                    turkey: true,
+                    landmarks: 0,
+                    area,
+                    is_part: false,
+                    settled: None,
+                },
+            )
+            .style
+        };
+        let yes = [("building", "yes")];
+        // an office tag on the outline wins anywhere, a government office does not
+        assert_eq!(
+            d(
+                &[("building", "yes"), ("office", "company")],
+                None,
+                None,
+                300.0,
+                (0, 0.0)
+            ),
+            "office"
+        );
+        assert_eq!(
+            d(
+                &[("building", "yes"), ("building:office", "yes")],
+                None,
+                None,
+                300.0,
+                (0, 0.0)
+            ),
+            "office"
+        );
+        assert_ne!(
+            d(
+                &[("building", "yes"), ("office", "government")],
+                None,
+                None,
+                300.0,
+                (0, 0.0)
+            ),
+            "office"
+        );
+        // a 6-storey block on a shopping street stays shops-below, flats-above
+        assert_eq!(
+            d(&yes, Some("commercial"), Some(6.0), 300.0, (5, 250.0)),
+            "shop_apartment"
+        );
+        // the same height with a big footprint among big neighbours is an office
+        assert_eq!(
+            d(&yes, Some("commercial"), Some(6.0), 900.0, (5, 800.0)),
+            "office"
+        );
+        // towers are offices
+        assert_eq!(
+            d(&yes, Some("commercial"), Some(12.0), 300.0, (0, 0.0)),
+            "office"
+        );
+        // an untyped building with neighbours outside any zone is not called commercial
+        assert_ne!(d(&yes, None, None, 200.0, (3, 400.0)), "commercial");
+    }
+
+    #[test]
+    fn modern_buildings_are_not_ottoman_houses() {
+        let s = StyleSet::default();
+        let d = |kv: &[(&str, &str)], levels: Option<f64>, settled: Option<u16>| {
+            let t: Tags = kv
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            detect(
+                &s,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: levels.unwrap_or(2.0),
+                    levels_known: levels.is_some(),
+                    zone: None,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
+                    turkey: true,
+                    landmarks: 0,
+                    area: 150.0,
+                    is_part: false,
+                    settled,
+                },
+            )
+            .style
+        };
+        let old = [("building", "yes"), ("historic", "yes")];
+        assert_eq!(d(&old, Some(2.0), None), "ottoman_house");
+        assert_ne!(
+            d(
+                &[
+                    ("building", "yes"),
+                    ("historic", "yes"),
+                    ("tourism", "hotel")
+                ],
+                None,
+                None
+            ),
+            "ottoman_house"
+        );
+        assert_ne!(d(&old, Some(5.0), None), "ottoman_house");
+        assert_ne!(d(&old, None, Some(1990)), "ottoman_house");
+    }
 
     #[test]
     fn turkish_pack_with_floors_sides_and_draws() {

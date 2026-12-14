@@ -3,6 +3,11 @@
 
 usage: holdout.py <fl0wers binary> <area.osm> [<area.osm> ...]
 
+FL0WERS_KEEP_TAGS="office building:office"  keep these tags (normally erased) to measure
+    how well Fl0wers uses them when a mapper did add them.
+FL0WERS_TAG_TRUTH=1  also score building=yes ways that carry office=* or
+    building:office=yes, as offices.
+
 Buildings whose type the map already gives (building=industrial, apartments, office, ...) are
 the answer key. A copy of the map is written with those types erased (building=yes), Fl0wers
 builds it, and its style choice is compared with the erased type. Storey counts and other tags
@@ -53,13 +58,21 @@ def main():
         for w in tree.getroot().iter('way'):
             tags = {t.get('k'): t for t in w.findall('tag')}
             b = tags.get('building')
-            if b is None or b.get('v') not in CLASS:
+            if b is None:
                 continue
-            truth[w.get('id')] = CLASS[b.get('v')]
+            tagged_office = 'office' in tags or (
+                'building:office' in tags and tags['building:office'].get('v') == 'yes')
+            if b.get('v') in CLASS:
+                truth[w.get('id')] = CLASS[b.get('v')]
+            elif os.environ.get('FL0WERS_TAG_TRUTH') and b.get('v') == 'yes' and tagged_office:
+                truth[w.get('id')] = 'office'
+            else:
+                continue
             b.set('v', 'yes')
             erase = ERASE + (('building:levels', 'height', 'roof:levels') if os.environ.get('FL0WERS_ERASE_LEVELS') else ())
+            keep = tuple(os.environ.get('FL0WERS_KEEP_TAGS', '').split())
             for k, t in tags.items():
-                if k.startswith(erase):
+                if k.startswith(erase) and not (keep and k.startswith(keep)):
                     w.remove(t)
         name = os.path.basename(osm).split('.')[0]
         p = os.path.join(tmp, name + '.osm')
