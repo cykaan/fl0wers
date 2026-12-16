@@ -22,8 +22,8 @@ apartment block at confidence 0.55, with the reason in `--styles-report`.
 Why not before: 3D-GloBFP heights were tested the same way in old Istanbul and put 2-3 storey
 wooden houses at 20-35 m (see the comment in build.rs). Historic quarters stay excluded.
 
-Grid heights are footprint means, so under a pitched roof the walls now stop a third of the
-roof's height below the grid height (not the whole roof height).
+Grid heights are footprint means, roof included (see the second pass below for how they
+become storeys).
 
 ## Storey counts (same day, second pass)
 
@@ -34,8 +34,9 @@ buildings (exact 14%, mean error 2.3 storeys). Looking at the cells under each b
   the 2023 earthquake, which GEM-15 still sees as bare ground (2.5-5 m). A large footprint
   (200 m² or more) that the grid puts under 5 m is now not trusted; the usual guess is used.
 - A grid height is a mean over the footprint, roof included. It is now turned into whole
-  storeys the way a tagged `height` is (`(h - 1.5) / 3`, rounded), and the walls carry
-  exactly that many floors (before: h / 3 with a third of the roof taken off).
+  storeys with `(h - 1.5) / 3`, rounded (1.5 m allowed for the roof), and the walls carry
+  exactly that many floors; a pitched roof sits on top, and since the grid sees only about a
+  third of a roof's rise as its mean, the total stays near the grid value.
 - Other estimators (highest cell, coverage-weighted mean, cell mean / coverage) and a fitted
   metres-per-storey were tried on held-out halves; none beat the 75th percentile by more
   than noise, so it stays.

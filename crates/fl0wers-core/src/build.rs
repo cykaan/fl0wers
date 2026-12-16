@@ -1738,8 +1738,10 @@ fn build_map(
                 st.heights_from_dataset += 1;
             }
             if tag_h.is_none() && grid_height {
-                // A grid height is a footprint mean, roof included: turned into whole storeys
-                // the way a tagged height is, so the walls carry exactly that many floors.
+                // A grid height is a mean over the footprint, roof included. storeys_of allows
+                // 1.5 m for the roof and rounds to whole storeys; the walls carry exactly that
+                // many floors and a pitched roof sits on top, whose mean over the footprint
+                // (about a third of its rise) brings the total back near the grid value.
                 (storeys_of(h, lh) * lh).max(min_z + 0.5)
             } else {
                 if h - roof_h < min_z + 0.5 {
@@ -1983,7 +1985,8 @@ fn build_map(
             let mut edge = Mesh::default();
             roof::parapet(&c.outer, wall_top, ph, 0.22, &mut edge);
             edge.lift(lift);
-            // own part (same colour as the walls) so exporters can leave it out
+            // own part (same colour as the walls) so exporters can leave it out; the
+            // stairwell head below stays in the walls: one box, seen from far off
             bins.get(mat(
                 &format!("parapets_{}", colour_key(wall_c)),
                 wall_c,

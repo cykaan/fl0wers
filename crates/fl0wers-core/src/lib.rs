@@ -60,6 +60,46 @@ mod tests {
 </osm>"#;
 
     #[test]
+    fn grid_heights_give_whole_storeys_and_low_large_ones_are_doubted() {
+        let osm = SAMPLE.replace(r#"<tag k="building:levels" v="4"/>"#, "");
+        let (cx, cy) = heightgrid::utm(38.3501, 38.3101, 37);
+        let grid = |v: f32| heightgrid::HeightGrid {
+            zone: 37,
+            x0: cx - 150.0,
+            y0: cy + 150.0,
+            cell: 15.0,
+            w: 20,
+            h: 20,
+            data: vec![v; 400],
+            source: String::new(),
+        };
+        let run = |v: f32| {
+            let opts = BuildOptions {
+                height_grid: Some(std::sync::Arc::new(grid(v))),
+                guess_roofs: false,
+                ..Default::default()
+            };
+            let (scene, st) = build_from_osm(&osm, &opts).unwrap();
+            let top = scene
+                .parts
+                .iter()
+                .filter(|p| p.name.starts_with("parapets"))
+                .filter_map(|p| p.mesh.bounds())
+                .map(|b| b.0[2])
+                .fold(f32::MAX, f32::min);
+            (st, top)
+        };
+        // 12.5 m over a ~390 m2 footprint: (12.5 - 1.5) / 3 -> 4 storeys, walls at 12 m
+        let (st, wall_top) = run(12.5);
+        assert_eq!((st.heights_from_grid, st.grid_heights_doubted), (1, 0));
+        assert!((wall_top - 12.0).abs() < 0.01, "{wall_top}");
+        // 3 m over the same footprint: built after the survey, the usual guess is used
+        let (st, _) = run(3.0);
+        assert_eq!((st.heights_from_grid, st.grid_heights_doubted), (0, 1));
+        assert_eq!(st.heights_default, 1);
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();
