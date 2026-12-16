@@ -1163,15 +1163,6 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             return choice("office", 0.8, format!("office={kind} on the building"));
         }
     }
-    // 2a'. a hotel mapped on a plain building outline (tourism=hotel or motel)
-    if set.styles.contains_key("hotel")
-        && b == "yes"
-        && !f.is_part
-        && matches!(get("tourism"), Some("hotel" | "motel"))
-    {
-        let kind = get("tourism").unwrap_or("hotel");
-        return choice("hotel", 0.7, format!("tourism={kind} on the building"));
-    }
     // 2b. a multi-storey car park: building=parking, or a building tagged as one
     let car_park = b == "parking"
         || (get("amenity") == Some("parking")
@@ -1194,6 +1185,14 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             _ => "tomb or bath house".to_string(),
         };
         return choice("kulliye", 0.8, why);
+    }
+    // 3'. a hotel mapped on a plain building outline (tourism=hotel or motel), after the
+    // monuments: a restored medrese run as a hotel stays a medrese
+    if let (Some(kind @ ("hotel" | "motel")), true, false) = (get("tourism"), b == "yes", f.is_part)
+    {
+        if set.styles.contains_key("hotel") {
+            return choice("hotel", 0.7, format!("tourism={kind} on the building"));
+        }
     }
     // 3a'. Turkey's own modern housing: a dense patch of very small houses (gecekondu), and
     // tall compact apartment blocks (TOKİ mass housing)
@@ -1802,6 +1801,13 @@ mod tests {
             d(&[("building", "library")], false, 2.0, true).style,
             "public"
         );
+        // a medrese run as a hotel is still a medrese
+        let medrese = [
+            ("building", "yes"),
+            ("name", "Cedid Mehmet Efendi Medresesi"),
+            ("tourism", "hotel"),
+        ];
+        assert_eq!(d(&medrese, false, 2.0, true).style, "kulliye");
         let booth = d(&[("building", "security_booth")], false, 1.0, true);
         assert_eq!(booth.style, "plain");
         assert!(booth.confidence >= MIN_CONFIDENCE);
