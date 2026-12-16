@@ -1523,6 +1523,8 @@ fn build_map(
         })
     };
     let mut bins = Bins::default();
+    // wall heights of the buildings drawn so far (for towers standing on them)
+    let mut tops: Vec<Option<f64>> = vec![None; cands.len()];
     for (i, c) in cands.iter().enumerate() {
         if has_parts[i] {
             st.outlines_hidden_by_parts += 1;
@@ -1780,6 +1782,7 @@ fn build_map(
             st.skipped_buildings += 1;
             continue;
         }
+        tops[i] = Some(wall_top - min_z);
 
         // Colours.
         let wall_c = t
@@ -2079,26 +2082,50 @@ fn build_map(
                 // A tower standing on a podium (its outline wholly inside a larger, lower
                 // building): the podium is not a party wall, and the facade starts on the
                 // podium's roof.
-                let podium = (!c.is_part)
-                    .then(|| grid.get(&cell(ctr[0], ctr[1])))
-                    .flatten()
-                    .and_then(|v| {
-                        v.iter().copied().find(|&j| {
-                            let o = &cands[j];
-                            j != i
-                                && !o.is_part
-                                && mesh::signed_area(&o.outer).abs() >= 1.5 * area
-                                && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
-                        })
+                let podium = if c.is_part {
+                    None
+                } else {
+                    grid.get(&cell(ctr[0], ctr[1])).and_then(|v| {
+                        v.iter()
+                            .copied()
+                            .filter(|&j| {
+                                let o = &cands[j];
+                                j != i
+                                    && !o.is_part
+                                    && mesh::signed_area(&o.outer).abs() >= 1.5 * area
+                                    && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
+                            })
+                            .map(|j| {
+                                // its wall height if already drawn, else from its tags or
+                                // the height grid, else the default storeys
+                                let o = &cands[j];
+                                let blh = opts.level_height;
+                                let h = tops[j]
+                                    .or_else(|| parse_num(&o.tags, "height"))
+                                    .or_else(|| {
+                                        parse_num(&o.tags, "building:levels").map(|l| l * blh)
+                                    })
+                                    .or_else(|| {
+                                        opts.height_grid.as_ref().and_then(|g| {
+                                            let ring: Vec<[f64; 2]> = o
+                                                .outer
+                                                .iter()
+                                                .map(|p| proj.latlon(p[0], p[1]))
+                                                .collect();
+                                            g.height_for(&ring)
+                                        })
+                                    })
+                                    .unwrap_or(opts.default_levels as f64 * blh);
+                                (j, h)
+                            })
+                            // lower than the tower by a storey or more; the largest such
+                            .filter(|&(_, h)| h + lh <= wall_top - min_z)
+                            .max_by(|a, b| {
+                                let ar = |j: usize| mesh::signed_area(&cands[j].outer).abs();
+                                ar(a.0).total_cmp(&ar(b.0))
+                            })
                     })
-                    .map(|j| {
-                        let o = &cands[j].tags;
-                        let h = parse_num(o, "height")
-                            .or_else(|| parse_num(o, "building:levels").map(|l| l * lh))
-                            .unwrap_or(opts.default_levels as f64 * lh);
-                        (j, h)
-                    })
-                    .filter(|&(_, h)| h + lh <= wall_top - min_z);
+                };
                 if podium.is_some() {
                     st.towers_on_podiums += 1;
                 }
