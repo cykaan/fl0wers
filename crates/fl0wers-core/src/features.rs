@@ -1590,8 +1590,8 @@ pub fn build(
                     .append(&rim);
                 bins.get(bin, mat, *col, 0.1).append(&water);
             } else {
-                // too small or thin for a rim: plain water on the ground, as before (and, as
-                // before, nothing under 2 m²)
+                // too small or thin for a rim: plain water on the ground as before (nothing
+                // under 2 m²), glossy like the other pool water
                 bins.get(bin, mat, *col, 0.1).append(&cover(ring, 0.05, gz));
             }
             continue;

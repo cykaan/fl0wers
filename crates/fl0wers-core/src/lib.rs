@@ -479,9 +479,17 @@ mod tests {
 </osm>"#,
         );
         let (sc2, _) = build_from_osm(&tiny, &BuildOptions::default()).unwrap();
+        let water = sc2
+            .parts
+            .iter()
+            .find(|p| p.name.starts_with("ground_pool"))
+            .expect("small pool kept");
+        assert_eq!(water.material.name, "pool_water");
+        let lo = water.mesh.bounds().unwrap().0[2];
+        assert!((lo - 0.05).abs() < 0.01, "on the ground: {lo}");
         assert!(
-            sc2.parts.iter().any(|p| p.name.starts_with("ground_pool")),
-            "small pool kept"
+            !sc2.parts.iter().any(|p| p.name.starts_with("pool_rims")),
+            "no rim on it"
         );
         assert!(tanks.1[2] > 20.0 && tanks.1[2] < 22.0, "{:?}", tanks);
     }
