@@ -411,6 +411,8 @@ pub struct Stats {
     pub towers_on_podiums: usize,
     /// Grandstands drawn as stepped seating facing their pitch.
     pub grandstands: usize,
+    /// Of those, the ones under a canopy (covered=yes or a roof shape in the map).
+    pub grandstands_roofed: usize,
     /// Flat roofs of blocks of four storeys or more given a stairwell head.
     pub roof_heads: usize,
     /// Buildings drawn plain because the map said too little.
@@ -1955,7 +1957,6 @@ fn build_map(
             && c.outer.len() <= 24
             // the rows are strips cut from the outline: only a convex one cuts cleanly
             && roof::is_convex(&c.outer)
-            && !t.contains_key("roof:shape")
         {
             let n = c.outer.len();
             let facing = (0..n)
@@ -1991,7 +1992,20 @@ fn build_map(
                 .min_by(|x, y| x.1.total_cmp(&y.1).then(y.2.total_cmp(&x.2)));
             if let Some((e, _, _)) = facing {
                 let mut seats = Mesh::default();
-                let rows = roof::grandstand(&c.outer, e, min_z, 0.8, wall_top - min_z, &mut seats);
+                // a roofed stand (covered=yes, or a roof shape in the map) keeps the seating
+                // under a canopy: the rows stop 3 m lower, a back wall rises to the canopy
+                // and a thin roof slab covers the whole stand
+                let top = wall_top - min_z;
+                // (a canopy needs room: at least 4.5 m, so seats of 1.5 m fit 3 m under it)
+                let roofed = (t.get("covered").map(String::as_str) == Some("yes")
+                    || t.contains_key("roof:shape"))
+                    && top >= 4.5;
+                let seat_top = if roofed { top - 3.0 } else { top };
+                let rows = roof::grandstand(&c.outer, e, min_z, 0.8, seat_top, &mut seats);
+                if rows > 0 && roofed {
+                    roof::grandstand_canopy(&c.outer, e, min_z, min_z + top, &mut seats);
+                    st.grandstands_roofed += 1;
+                }
                 if rows > 0 {
                     // the decision goes into the style counts and --styles-report too
                     *st.styles.entry("grandstand".into()).or_default() += 1;

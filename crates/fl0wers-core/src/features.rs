@@ -293,6 +293,157 @@ fn clip_poly(ring: &[P2], q: [f64; 4]) -> Vec<P2> {
     out
 }
 
+/// Whether one of the sports on a `sport=*` value (several are separated by `;`) is listed.
+fn has_sport(t: &Tags, any: &[&str]) -> bool {
+    t.get("sport")
+        .is_some_and(|v| v.split(';').any(|s| any.contains(&s.trim())))
+}
+
+/// The smallest rectangle around a ring (rotating calipers over its edges): centre, unit
+/// long axis, length and width.
+fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
+    let n = ring.len();
+    let mut best: Option<(f64, P2, P2, f64, f64)> = None;
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        if l < 1e-6 {
+            continue;
+        }
+        let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let v = [-u[1], u[0]];
+        let (mut u0, mut u1, mut v0, mut v1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in ring {
+            let (pu, pv) = (p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]);
+            u0 = u0.min(pu);
+            u1 = u1.max(pu);
+            v0 = v0.min(pv);
+            v1 = v1.max(pv);
+        }
+        let area = (u1 - u0) * (v1 - v0);
+        if best.is_none_or(|b| area < b.0) {
+            let (cu, cv) = ((u0 + u1) / 2.0, (v0 + v1) / 2.0);
+            let c = [cu * u[0] + cv * v[0], cu * u[1] + cv * v[1]];
+            let (du, dv) = (u1 - u0, v1 - v0);
+            best = Some(if du >= dv {
+                (area, c, u, du, dv)
+            } else {
+                (area, c, v, dv, du)
+            });
+        }
+    }
+    best.map(|b| (b.1, b.2, b.3, b.4))
+}
+
+/// Football pitch markings on a pitch outline: touch and goal lines, the halfway line, the
+/// centre circle and spot, penalty and goal areas with their spots and arcs (sizes from the
+/// Laws of the Game, scaled down for small pitches), and a goal frame at each end. Lines lie
+/// on the ground `lift` + 2 cm above it. Only on a near-rectangular outline of football
+/// proportions; returns false otherwise.
+fn football_markings(
+    ring: &[P2],
+    lift: f64,
+    gz: &dyn Fn(f64, f64) -> f64,
+    lines: &mut Mesh,
+    goals: &mut Mesh,
+) -> bool {
+    let Some((c, u, len, wid)) = min_rect(ring) else {
+        return false;
+    };
+    let area = mesh::signed_area(ring).abs();
+    if !(25.0..=130.0).contains(&len)
+        || !(0.45..=0.9).contains(&(wid / len))
+        || area < 0.9 * len * wid
+    {
+        return false;
+    }
+    let v = [-u[1], u[0]];
+    // a point at (along, across) from the centre
+    let at = |a: f64, b: f64| [c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b];
+    let k = (len / 105.0).min(1.0); // small pitches: everything scaled down
+    let w = 0.12;
+    let z = |p: P2| (gz(p[0], p[1]) + lift + 0.02) as f32;
+    let (hl, hw) = (len / 2.0 - 0.5, wid / 2.0 - 0.5); // lines half a metre inside the edge
+    let mut segs: Vec<(P2, P2)> = Vec::new();
+    // a circle around (cx, 0) in pitch terms, keeping the pieces whose ends pass `keep`
+    let arc = |segs: &mut Vec<(P2, P2)>, cx: f64, r: f64, keep: &dyn Fn(f64) -> bool| {
+        let n = 40;
+        for i in 0..n {
+            let (t0, t1) = (
+                i as f64 / n as f64 * std::f64::consts::TAU,
+                (i + 1) as f64 / n as f64 * std::f64::consts::TAU,
+            );
+            let (a0, b0) = (cx + r * t0.cos(), r * t0.sin());
+            let (a1, b1) = (cx + r * t1.cos(), r * t1.sin());
+            if keep(a0) && keep(a1) {
+                segs.push((at(a0, b0), at(a1, b1)));
+            }
+        }
+    };
+    // boundary and halfway line
+    let corners = [at(-hl, -hw), at(hl, -hw), at(hl, hw), at(-hl, hw)];
+    for i in 0..4 {
+        segs.push((corners[i], corners[(i + 1) % 4]));
+    }
+    segs.push((at(0.0, -hw), at(0.0, hw)));
+    arc(&mut segs, 0.0, 9.15 * k, &|_| true);
+    arc(&mut segs, 0.0, 0.2, &|_| true); // centre spot
+    for side in [-1.0, 1.0] {
+        let g = side * hl; // goal line
+        for (depth, half) in [(16.5, 20.16), (5.5, 9.16)] {
+            let d = g - side * depth * k;
+            let h = (half * k).min(hw - 0.5);
+            segs.push((at(g, -h), at(d, -h)));
+            segs.push((at(d, -h), at(d, h)));
+            segs.push((at(d, h), at(g, h)));
+        }
+        let spot = g - side * 11.0 * k;
+        let edge = g - side * 16.5 * k;
+        arc(&mut segs, spot, 0.2, &|_| true);
+        // the arc outside the penalty area
+        arc(&mut segs, spot, 9.15 * k, &|a| side * (a - edge) <= 0.0);
+        // the goal: two posts and a crossbar, 7.32 x 2.44 m on a full pitch. On small
+        // pitches the width shrinks with the pitch (down to about 3 m), the height much less
+        // (to 2 m): small-sided goals are about 3 x 2 m, not a scaled-down full goal
+        let (gw, gh) = (7.32 * k.max(0.4), 2.44 * k.max(0.8));
+        let ang = v[1].atan2(v[0]);
+        for s in [-1.0, 1.0] {
+            let p = at(g, s * gw / 2.0);
+            crate::roof::block(p, gz(p[0], p[1]), 0.12, 0.12, gh, ang, goals);
+        }
+        let mid = at(g, 0.0);
+        crate::roof::block(
+            mid,
+            gz(mid[0], mid[1]) + gh - 0.12,
+            gw + 0.12,
+            0.12,
+            0.12,
+            ang,
+            goals,
+        );
+    }
+    // each painted line, cut every 5 m so it follows the ground
+    for (p, q) in segs {
+        let l = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
+        if l < 1e-3 {
+            continue;
+        }
+        let (nx, ny) = (-(q[1] - p[1]) / l * w / 2.0, (q[0] - p[0]) / l * w / 2.0);
+        let steps = (l / 5.0).ceil().max(1.0) as usize;
+        for s in 0..steps {
+            let (t0, t1) = (s as f64 / steps as f64, (s + 1) as f64 / steps as f64);
+            let a = [p[0] + (q[0] - p[0]) * t0, p[1] + (q[1] - p[1]) * t0];
+            let b = [p[0] + (q[0] - p[0]) * t1, p[1] + (q[1] - p[1]) * t1];
+            let pt = |x: P2, sx: f64| {
+                let r = [x[0] + nx * sx, x[1] + ny * sx];
+                [r[0] as f32, r[1] as f32, z(r)]
+            };
+            lines.quad(pt(a, 1.0), pt(a, -1.0), pt(b, -1.0), pt(b, 1.0));
+        }
+    }
+    true
+}
+
 /// A flat cover (park, water, square) lying on the ground, triangulated and draped.
 fn cover(ring: &[P2], lift: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
     let mut m = Mesh::default();
@@ -959,6 +1110,19 @@ pub fn build(
             {
                 return Some(("ground_green", "grass", C_GRASS, 0.02, "parks and grass"));
             }
+            // a running track: red tartan, just under the pitch it rings
+            if is(t, "leisure", &["track"])
+                && has_sport(t, &["athletics", "running"])
+                && !t.contains_key("building")
+            {
+                return Some((
+                    "ground_track",
+                    "track_tartan",
+                    [0.66, 0.31, 0.24],
+                    0.03,
+                    "running tracks",
+                ));
+            }
             if is(
                 t,
                 "leisure",
@@ -986,6 +1150,7 @@ pub fn build(
             None
         };
     let mut covers: Vec<Cover> = Vec::new();
+    let mut football: Vec<Vec<P2>> = Vec::new();
     for w in &osm.ways {
         if w.refs.len() < 4 || w.refs.first() != w.refs.last() {
             continue;
@@ -996,12 +1161,24 @@ pub fn build(
         let Some(mut ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
             continue;
         };
+        let whole = ring.clone();
         if let Some(q) = clip {
             ring = clip_poly(&ring, q);
         }
         if ring.len() >= 3 {
             if is(&w.tags, "leisure", &["pitch", "track"]) {
                 f.pitches.push(ring.clone());
+            }
+            // markings only on a whole pitch: a cut one would put them on the cut edge
+            if is(&w.tags, "leisure", &["pitch"]) && has_sport(&w.tags, &["soccer"]) {
+                if ring == whole {
+                    football.push(ring.clone());
+                } else {
+                    // the area cuts it: no markings on a cut edge, and the count says why
+                    *f.counts
+                        .entry("football pitches cut by the area (not marked)")
+                        .or_default() += 1;
+                }
             }
             covers.push((ring, bin, mat, col, lift, tree_tags(&w.tags)));
             *f.counts.entry(label).or_default() += 1;
@@ -1030,6 +1207,7 @@ pub fn build(
             let Some(mut ring) = line_of(&ring_ids[..ring_ids.len().saturating_sub(1)]) else {
                 continue;
             };
+            let whole = ring.clone();
             if let Some(q) = clip {
                 ring = clip_poly(&ring, q);
             }
@@ -1037,12 +1215,32 @@ pub fn build(
                 if is(&r.tags, "leisure", &["pitch", "track"]) {
                     f.pitches.push(ring.clone());
                 }
+                if is(&r.tags, "leisure", &["pitch"]) && has_sport(&r.tags, &["soccer"]) {
+                    if ring == whole {
+                        football.push(ring.clone());
+                    } else {
+                        // the area cuts it: no markings on a cut edge, and the count says why
+                        *f.counts
+                            .entry("football pitches cut by the area (not marked)")
+                            .or_default() += 1;
+                    }
+                }
                 covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
                 any = true;
             }
         }
         if any {
             *f.counts.entry(label).or_default() += 1;
+        }
+    }
+    for ring in &football {
+        let (mut lines, mut goals) = (Mesh::default(), Mesh::default());
+        if football_markings(ring, 0.035, gz, &mut lines, &mut goals) {
+            bins.get("pitch_lines", "line_paint", [0.93, 0.93, 0.90], 0.8)
+                .append(&lines);
+            bins.get("pitch_goals", "goal_frame", [0.95, 0.95, 0.95], 0.5)
+                .append(&goals);
+            *f.counts.entry("football pitches marked").or_default() += 1;
         }
     }
     for (ring, bin, mat, col, lift, ttags) in &covers {
@@ -1860,6 +2058,49 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_sports_on_one_pitch() {
+        let t = |v: &str| -> Tags { [("sport".to_string(), v.to_string())].into_iter().collect() };
+        assert!(has_sport(&t("soccer"), &["soccer"]));
+        assert!(has_sport(&t("futsal; soccer"), &["soccer"]));
+        assert!(!has_sport(&t("soccer_x"), &["soccer"]));
+        assert!(!has_sport(&Tags::new(), &["soccer"]));
+    }
+
+    #[test]
+    fn a_football_pitch_gets_its_lines_and_goals() {
+        // a 105 x 68 m pitch, long side along x, centred on the origin, flat ground
+        let r = vec![[-52.5, -34.0], [52.5, -34.0], [52.5, 34.0], [-52.5, 34.0]];
+        let flat = |_: f64, _: f64| 0.0;
+        let (mut lines, mut goals) = (Mesh::default(), Mesh::default());
+        assert!(football_markings(&r, 0.035, &flat, &mut lines, &mut goals));
+        // every line lies on the pitch, 2 cm above its cover
+        for p in &lines.positions {
+            assert!(p[0].abs() <= 52.1 && p[1].abs() <= 33.6, "{p:?}");
+            assert!((p[2] - 0.055).abs() < 1e-4);
+        }
+        // the penalty arcs stay outside the penalty areas (goal lines at +-52, boxes 16.5 deep)
+        for p in &lines.positions {
+            let (x, y) = (p[0] as f64, p[1] as f64);
+            for spot in [-41.0, 41.0] {
+                let d = ((x - spot).powi(2) + y * y).sqrt();
+                if (d - 9.15).abs() < 0.2 && y.abs() < 9.0 {
+                    assert!(x.abs() <= 52.0 - 16.5 + 0.1, "arc inside the box: {p:?}");
+                }
+            }
+        }
+        // two goals 7.32 m wide, 2.44 m high, on the goal lines
+        let (lo, hi) = goals.bounds().unwrap();
+        assert!((hi[2] - 2.44).abs() < 0.01 && lo[2].abs() < 0.01);
+        assert!((hi[1] - lo[1] - 7.44).abs() < 0.05);
+        assert!((hi[0] - 52.0).abs() < 0.1);
+        // a long thin strip, or a square, is not a football pitch
+        let strip = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 10.0], [0.0, 10.0]];
+        assert!(!football_markings(
+            &strip, 0.0, &flat, &mut lines, &mut goals
+        ));
+    }
 
     #[test]
     fn clip_polygon_to_square() {
