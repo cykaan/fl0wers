@@ -125,6 +125,163 @@ mod tests {
     }
 
     #[test]
+    fn a_tower_on_a_podium_gets_windows() {
+        // a 4-storey podium (~44 x 35 m) with a 20-storey tower (~13 x 11 m) inside it
+        let ring = |id: i64, la0: f64, lo0: f64, la1: f64, lo1: f64| {
+            format!(
+                r#"<node id="{a}" lat="{la0}" lon="{lo0}"/><node id="{b}" lat="{la0}" lon="{lo1}"/>
+<node id="{c}" lat="{la1}" lon="{lo1}"/><node id="{d}" lat="{la1}" lon="{lo0}"/>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                d = id * 10 + 4
+            )
+        };
+        let way = |id: i64, levels: Option<u32>| {
+            let lv = levels
+                .map(|l| format!(r#"<tag k="building:levels" v="{l}"/>"#))
+                .unwrap_or_default();
+            format!(
+                r#"<way id="{id}"><nd ref="{a}"/><nd ref="{b}"/><nd ref="{c}"/><nd ref="{d}"/><nd ref="{a}"/>
+<tag k="building" v="yes"/>{lv}</way>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                d = id * 10 + 4
+            )
+        };
+        // podium levels (None: the default), tower present, tower listed first
+        let osm = |podium: Option<u32>, tower: bool, tower_first: bool| {
+            let mut s = String::from("<osm version=\"0.6\">");
+            s += &ring(1, 38.3500, 38.3100, 38.3504, 38.3104);
+            if tower {
+                s += &ring(2, 38.3501, 38.3101, 38.3502, 38.31025);
+            }
+            let (p, t) = (way(1, podium), way(2, Some(20)));
+            match (tower, tower_first) {
+                (false, _) => s += &p,
+                (true, false) => s = s + &p + &t,
+                (true, true) => s = s + &t + &p,
+            }
+            s + "</osm>"
+        };
+        let opts = BuildOptions::default();
+        let (_, alone) = build_from_osm(&osm(Some(4), false, false), &opts).unwrap();
+        let (_, both) = build_from_osm(&osm(Some(4), true, false), &opts).unwrap();
+        assert_eq!(both.towers_on_podiums, 1);
+        // 16 storeys above the podium on four walls: over 100 more windows (none if blind)
+        assert!(
+            both.windows > alone.windows + 100,
+            "{} vs {}",
+            both.windows,
+            alone.windows
+        );
+        // the order in the file does not matter
+        let (s1, st1) = build_from_osm(&osm(Some(4), true, true), &opts).unwrap();
+        let (s2, st2) = build_from_osm(&osm(Some(4), true, false), &opts).unwrap();
+        assert_eq!((st1.windows, st1.towers_on_podiums), (st2.windows, 1));
+        // every glass vertex height, in both orders: the tower's windows sit alike
+        let glass_z = |sc: &Scene| {
+            let mut v: Vec<i64> = sc
+                .parts
+                .iter()
+                .filter(|p| p.name.starts_with("facade_glass"))
+                .flat_map(|p| {
+                    p.mesh
+                        .positions
+                        .iter()
+                        .map(|q| (q[2] * 100.0).round() as i64)
+                })
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        let (g1, g2) = (glass_z(&s1), glass_z(&s2));
+        assert_eq!(g1, g2);
+        // and the tower's glass reaches far above the 4-storey podium (12 m)
+        assert!(
+            g1.iter().filter(|&&z| z > 1300).count() > 400,
+            "tower glass"
+        );
+        // a podium with no height in the map: the default storeys, in either order
+        let (_, d1) = build_from_osm(&osm(None, true, true), &opts).unwrap();
+        let (_, d2) = build_from_osm(&osm(None, true, false), &opts).unwrap();
+        assert_eq!(d1.towers_on_podiums, 1);
+        assert_eq!(d1.windows, d2.windows);
+        // on a slope (ground rising 10 m per ~17.5 m east), the tower's lowest windows sit
+        // on the podium's roof, whatever each building's own ground lift
+        let mut rows = String::new();
+        for _ in 0..12 {
+            let row: Vec<String> = (0..12).map(|c| format!("{}", 100 + c * 10)).collect();
+            rows.push_str(&row.join(" "));
+            rows.push('\n');
+        }
+        let asc = format!(
+            "ncols 12\nnrows 12\nxllcorner 38.3090\nyllcorner 38.3494\ncellsize 0.0002\n{rows}"
+        );
+        let slope = BuildOptions {
+            terrain: Some(std::sync::Arc::new(
+                terrain::Terrain::parse_asc(&asc).unwrap(),
+            )),
+            pcg: true,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(&osm(Some(4), true, false), &slope).unwrap();
+        assert_eq!(st.towers_on_podiums, 1);
+        let pcg = sc.pcg.as_ref().unwrap();
+        let b = |w: i64| {
+            pcg["buildings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["way"] == w)
+                .unwrap()
+                .clone()
+        };
+        let (pod, tow) = (b(1), b(2));
+        let pod_top = pod["top_z"].as_f64().unwrap() as f32;
+        assert!(tow["ground_z"].as_f64().unwrap() > pod["ground_z"].as_f64().unwrap() + 1.0);
+        let fp: Vec<[f64; 2]> = tow["footprint"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()])
+            .collect();
+        let near_tower = |q: &[f32; 3]| {
+            let (x, y) = (q[0] as f64, q[1] as f64);
+            let (x0, x1) = fp
+                .iter()
+                .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+            let (y0, y1) = fp
+                .iter()
+                .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+            x > x0 - 1.0 && x < x1 + 1.0 && y > y0 - 1.0 && y < y1 + 1.0
+        };
+        let low = sc
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("facade_glass"))
+            .flat_map(|p| p.mesh.positions.iter())
+            .filter(|q| near_tower(q))
+            .map(|q| q[2])
+            .fold(f32::MAX, f32::min);
+        assert!(
+            low >= pod_top - 0.01 && low < pod_top + 3.0,
+            "tower glass from {low}, podium roof at {pod_top}"
+        );
+        // with interiors on, the podium gets rooms and the tower none (its ground floor is
+        // the podium's)
+        let inside = BuildOptions {
+            interiors: true,
+            ..Default::default()
+        };
+        let (sc, _) = build_from_osm(&osm(Some(4), true, false), &inside).unwrap();
+        let has = |w: &str| sc.parts.iter().any(|p| p.name.starts_with(w));
+        assert!(has("interior_1_"), "the podium has rooms");
+        assert!(!has("interior_2_"), "the tower has none");
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();

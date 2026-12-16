@@ -407,6 +407,8 @@ pub struct Stats {
     pub parapets: usize,
     /// Grid heights not used: a large footprint at ground level (built after the survey).
     pub grid_heights_doubted: usize,
+    /// Towers on a podium: the facade starts on the podium's roof.
+    pub towers_on_podiums: usize,
     /// Flat roofs of blocks of four storeys or more given a stairwell head.
     pub roof_heads: usize,
     /// Buildings drawn plain because the map said too little.
@@ -1521,7 +1523,39 @@ fn build_map(
         })
     };
     let mut bins = Bins::default();
-    for (i, c) in cands.iter().enumerate() {
+    // wall tops (level heights, terrain lift included) of the buildings drawn so far, for
+    // towers standing on them
+    let mut drawn_tops: Vec<Option<f64>> = vec![None; cands.len()];
+    // A building standing wholly inside a larger one (a tower on a podium) is drawn after
+    // the others, largest first, so the podium's real wall top is known by then.
+    let inside_larger = |i: usize| -> bool {
+        let c = &cands[i];
+        if c.is_part || c.outer.len() < 3 {
+            return false;
+        }
+        let ctr = roof::centroid(&c.outer);
+        let a = mesh::signed_area(&c.outer).abs();
+        grid.get(&cell(ctr[0], ctr[1])).is_some_and(|v| {
+            v.iter().any(|&j| {
+                let o = &cands[j];
+                j != i
+                    && !o.is_part
+                    && mesh::signed_area(&o.outer).abs() >= 1.5 * a
+                    && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
+            })
+        })
+    };
+    let (mut towers, mut order): (Vec<usize>, Vec<usize>) =
+        (0..cands.len()).partition(|&i| inside_larger(i));
+    towers.sort_by(|&a, &b| {
+        mesh::signed_area(&cands[b].outer)
+            .abs()
+            .total_cmp(&mesh::signed_area(&cands[a].outer).abs())
+            .then(a.cmp(&b))
+    });
+    order.extend(towers);
+    for i in order {
+        let c = &cands[i];
         if has_parts[i] {
             st.outlines_hidden_by_parts += 1;
             continue;
@@ -1829,6 +1863,7 @@ fn build_map(
                 }
             }
         }
+        drawn_tops[i] = Some(wall_top + lift as f64);
         if opts.ruin.is_some() && !c.is_part && min_z < 0.5 && !c.outer.is_empty() {
             r_buildings.push((c.way, c.outer.clone(), lift as f64, wall_top + lift as f64));
         }
@@ -2049,7 +2084,7 @@ fn build_map(
             && (150.0..30000.0).contains(&area)
             && c.outer.len() <= 48
             && crate::interior::ring_plan_ok(&c.outer, program_of(t).unwrap_or("office"));
-        let enter = opts.interiors
+        let mut enter = opts.interiors
             && opts.facades
             && !c.is_part
             && c.holes.is_empty()
@@ -2074,11 +2109,45 @@ fn build_map(
                 if !c.is_part || c.way != 0 {
                     st.style_choices.push((c.way, ch.clone()));
                 }
+                // A tower standing on a podium (its outline wholly inside a larger, lower
+                // building): the podium is not a party wall, and the facade starts on the
+                // podium's roof.
+                let podium = if c.is_part {
+                    None
+                } else {
+                    grid.get(&cell(ctr[0], ctr[1])).and_then(|v| {
+                        v.iter()
+                            .copied()
+                            .filter(|&j| {
+                                let o = &cands[j];
+                                j != i
+                                    && !o.is_part
+                                    && mesh::signed_area(&o.outer).abs() >= 1.5 * area
+                                    && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
+                            })
+                            // only a podium that was drawn (towers come after the rest, so
+                            // a drawn podium's wall top is known); a skipped one is none
+                            // (its roof in this building's own frame: both are lifted by
+                            // their own lowest ground point)
+                            .filter_map(|j| drawn_tops[j].map(|h| (j, h - lift as f64)))
+                            // lower than the tower by a storey or more; the largest such
+                            .filter(|&(_, h)| h + lh <= wall_top)
+                            .max_by(|a, b| {
+                                let ar = |j: usize| mesh::signed_area(&cands[j].outer).abs();
+                                ar(a.0).total_cmp(&ar(b.0))
+                            })
+                    })
+                };
+                if podium.is_some() {
+                    st.towers_on_podiums += 1;
+                    // its ground floor is the podium's: no rooms or doors of its own there
+                    enter = false;
+                }
                 let blocked = |p: P2| -> bool {
                     grid.get(&cell(p[0], p[1]))
                         .map(|v| {
                             v.iter().any(|&j| {
-                                j != i && {
+                                j != i && podium.is_none_or(|(pj, _)| pj != j) && {
                                     let o = &cands[j];
                                     p[0] >= o.bbox[0]
                                         && p[0] <= o.bbox[2]
@@ -2132,7 +2201,7 @@ fn build_map(
                 }
                 let inp = facade::FacadeInput {
                     rings: &rings,
-                    min_z,
+                    min_z: podium.map_or(min_z, |(_, h)| h.max(min_z)),
                     wall_top,
                     level_height: lh,
                     levels: lv,
@@ -2149,7 +2218,7 @@ fn build_map(
                     door_list = fm.doors_at.clone();
                     room_style = ch.style.clone();
                 }
-                if opts.gameplay {
+                if opts.gameplay && podium.is_none() {
                     let style = ch.style.clone();
                     for d in &fm.doors_at {
                         g_doors.push((c.way, style.clone(), [d[0], d[1], d[2], d[3], lift as f64]));
