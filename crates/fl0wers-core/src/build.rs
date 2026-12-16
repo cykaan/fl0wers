@@ -2087,6 +2087,8 @@ fn build_map(
         let mut enter = opts.interiors
             && opts.facades
             && !c.is_part
+            // a car park has decks, not rooms
+            && choice.as_ref().is_none_or(|ch| ch.style != "parking_garage")
             && c.holes.is_empty()
             && (small_plan || ring_plan)
             && min_z < 0.5

@@ -296,6 +296,13 @@ mod tests {
             "an opening per bay and storey"
         );
         assert!(part("facade_glass").is_none(), "no glass on open decks");
+        // and no flats inside it when interiors are on
+        let inside = BuildOptions {
+            interiors: true,
+            ..Default::default()
+        };
+        let (scene, _) = build_from_osm(&osm, &inside).unwrap();
+        assert!(!scene.parts.iter().any(|p| p.name.starts_with("interior_")));
     }
 
     #[test]
