@@ -1995,10 +1995,12 @@ fn build_map(
                 // a roofed stand (covered=yes, or a roof shape in the map) keeps the seating
                 // under a canopy: the rows stop 3 m lower, a back wall rises to the canopy
                 // and a thin roof slab covers the whole stand
-                let roofed = t.get("covered").map(String::as_str) == Some("yes")
-                    || t.contains_key("roof:shape");
                 let top = wall_top - min_z;
-                let seat_top = if roofed { (top - 3.0).max(1.5) } else { top };
+                // (a canopy needs room: at least 4.5 m, so seats of 1.5 m fit 3 m under it)
+                let roofed = (t.get("covered").map(String::as_str) == Some("yes")
+                    || t.contains_key("roof:shape"))
+                    && top >= 4.5;
+                let seat_top = if roofed { top - 3.0 } else { top };
                 let rows = roof::grandstand(&c.outer, e, min_z, 0.8, seat_top, &mut seats);
                 if rows > 0 && roofed {
                     roof::grandstand_canopy(&c.outer, e, min_z, min_z + top, &mut seats);

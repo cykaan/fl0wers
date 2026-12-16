@@ -442,6 +442,10 @@ mod tests {
             .map(|b| b.1[2])
             .fold(f32::MIN, f32::max);
         assert!((top - 6.3).abs() < 0.01, "{top}");
+        // too low for a canopy: open seating, not counted as roofed
+        let low_roofed = roofed.replace(r#"<tag k="height" v="6"/>"#, r#"<tag k="height" v="3"/>"#);
+        let (_, st) = build_from_osm(&low_roofed, &BuildOptions::default()).unwrap();
+        assert_eq!((st.grandstands, st.grandstands_roofed), (1, 0));
     }
 
     #[test]

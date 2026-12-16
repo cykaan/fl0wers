@@ -1162,11 +1162,15 @@ pub fn build(
                 f.pitches.push(ring.clone());
             }
             // markings only on a whole pitch: a cut one would put them on the cut edge
-            if is(&w.tags, "leisure", &["pitch"])
-                && is(&w.tags, "sport", &["soccer"])
-                && ring == whole
-            {
-                football.push(ring.clone());
+            if is(&w.tags, "leisure", &["pitch"]) && is(&w.tags, "sport", &["soccer"]) {
+                if ring == whole {
+                    football.push(ring.clone());
+                } else {
+                    // the area cuts it: no markings on a cut edge, and the count says why
+                    *f.counts
+                        .entry("football pitches cut by the area (not marked)")
+                        .or_default() += 1;
+                }
             }
             covers.push((ring, bin, mat, col, lift, tree_tags(&w.tags)));
             *f.counts.entry(label).or_default() += 1;
@@ -1203,11 +1207,15 @@ pub fn build(
                 if is(&r.tags, "leisure", &["pitch", "track"]) {
                     f.pitches.push(ring.clone());
                 }
-                if is(&r.tags, "leisure", &["pitch"])
-                    && is(&r.tags, "sport", &["soccer"])
-                    && ring == whole
-                {
-                    football.push(ring.clone());
+                if is(&r.tags, "leisure", &["pitch"]) && is(&r.tags, "sport", &["soccer"]) {
+                    if ring == whole {
+                        football.push(ring.clone());
+                    } else {
+                        // the area cuts it: no markings on a cut edge, and the count says why
+                        *f.counts
+                            .entry("football pitches cut by the area (not marked)")
+                            .or_default() += 1;
+                    }
                 }
                 covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
                 any = true;
