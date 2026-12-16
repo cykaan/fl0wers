@@ -293,6 +293,46 @@ fn clip_poly(ring: &[P2], q: [f64; 4]) -> Vec<P2> {
     out
 }
 
+/// A basketball or tennis court to mark (`true` for basketball): one kind of court only (a
+/// multi-sport pitch says nothing of its lines), and only if the area leaves it whole; a cut
+/// one is counted instead.
+fn court_of(
+    t: &Tags,
+    ring: &[P2],
+    whole: &[P2],
+    courts: &mut Vec<(Vec<P2>, bool)>,
+    counts: &mut BTreeMap<&'static str, usize>,
+) {
+    if !is(t, "leisure", &["pitch"]) {
+        return;
+    }
+    let (bb, tn) = (has_sport(t, &["basketball"]), has_sport(t, &["tennis"]));
+    if bb == tn || has_sport(t, &["soccer"]) {
+        return;
+    }
+    if ring == whole {
+        courts.push((ring.to_vec(), bb));
+    } else {
+        *counts
+            .entry("courts cut by the area (not marked)")
+            .or_default() += 1;
+    }
+}
+
+/// The pitch layer for a `surface=*` value: its own layer name, material and colour.
+fn sport_surface(surface: Option<&str>) -> (&'static str, &'static str, [f32; 3]) {
+    match surface {
+        Some("clay") => ("ground_sport_clay", "sport_clay", [0.72, 0.40, 0.28]),
+        Some("asphalt" | "concrete" | "paved" | "paving_stones") => {
+            ("ground_sport_hard", "sport_hard", [0.46, 0.47, 0.48])
+        }
+        Some("tartan") => ("ground_sport_tartan", "sport_tartan", [0.66, 0.31, 0.24]),
+        Some("acrylic" | "hard") => ("ground_sport_acrylic", "sport_acrylic", [0.30, 0.45, 0.58]),
+        Some("sand") => ("ground_sport_sand", "sport_sand", [0.82, 0.74, 0.55]),
+        _ => ("ground_sport", "sport_surface", [0.36, 0.56, 0.36]),
+    }
+}
+
 /// Whether one of the sports on a `sport=*` value (several are separated by `;`) is listed.
 fn has_sport(t: &Tags, any: &[&str]) -> bool {
     t.get("sport")
@@ -536,7 +576,8 @@ fn basketball_markings(
         let rim = at(basket, 0.0);
         let gz0 = gz(pole[0], pole[1]);
         crate::roof::block(pole, gz0, 0.15, 0.15, 3.3, ang, kit);
-        let arm = at(g - side * (1.2 * k - 0.3) / 2.0 + side * 0.3, 0.0);
+        // the arm from the backboard (1.2 m in) to the pole (0.6 m out)
+        let arm = at(g + side * (0.6 - 1.2 * k) / 2.0, 0.0);
         crate::roof::block(arm, gz0 + 3.0, 0.1, 1.2 * k + 0.6, 0.1, ang, kit);
         crate::roof::block(board, gz0 + 2.9, 1.8, 0.05, 1.05, ang, kit);
         crate::roof::block(rim, gz0 + 3.03, 0.45, 0.45, 0.03, ang, kit);
@@ -1290,18 +1331,7 @@ pub fn build(
             ) && !t.contains_key("building")
             {
                 // the surface the map gives, else grass green (each its own layer)
-                let (bin, mat, col) = match t.get("surface").map(String::as_str) {
-                    Some("clay") => ("ground_sport_clay", "sport_clay", [0.72, 0.40, 0.28]),
-                    Some("asphalt" | "concrete" | "paved" | "paving_stones") => {
-                        ("ground_sport_hard", "sport_hard", [0.46, 0.47, 0.48])
-                    }
-                    Some("tartan") => ("ground_sport_tartan", "sport_tartan", [0.66, 0.31, 0.24]),
-                    Some("acrylic" | "hard") => {
-                        ("ground_sport_acrylic", "sport_acrylic", [0.30, 0.45, 0.58])
-                    }
-                    Some("sand") => ("ground_sport_sand", "sport_sand", [0.82, 0.74, 0.55]),
-                    _ => ("ground_sport", "sport_surface", [0.36, 0.56, 0.36]),
-                };
+                let (bin, mat, col) = sport_surface(t.get("surface").map(String::as_str));
                 return Some((bin, mat, col, 0.035, "pitches and playgrounds"));
             }
             if is(t, "place", &["square"])
@@ -1338,16 +1368,7 @@ pub fn build(
             if is(&w.tags, "leisure", &["pitch", "track"]) {
                 f.pitches.push(ring.clone());
             }
-            if is(&w.tags, "leisure", &["pitch"]) && ring == whole {
-                let (bb, tn) = (
-                    has_sport(&w.tags, &["basketball"]),
-                    has_sport(&w.tags, &["tennis"]),
-                );
-                // one kind of court only: a multi-sport pitch says nothing of its lines
-                if bb != tn && !has_sport(&w.tags, &["soccer"]) {
-                    courts.push((ring.clone(), bb));
-                }
-            }
+            court_of(&w.tags, &ring, &whole, &mut courts, &mut f.counts);
             // markings only on a whole pitch: a cut one would put them on the cut edge
             if is(&w.tags, "leisure", &["pitch"]) && has_sport(&w.tags, &["soccer"]) {
                 if ring == whole {
@@ -1394,6 +1415,7 @@ pub fn build(
                 if is(&r.tags, "leisure", &["pitch", "track"]) {
                     f.pitches.push(ring.clone());
                 }
+                court_of(&r.tags, &ring, &whole, &mut courts, &mut f.counts);
                 if is(&r.tags, "leisure", &["pitch"]) && has_sport(&r.tags, &["soccer"]) {
                     if ring == whole {
                         football.push(ring.clone());
@@ -2257,6 +2279,21 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pitch_surfaces_have_their_own_layers() {
+        assert_eq!(sport_surface(Some("clay")).0, "ground_sport_clay");
+        assert_eq!(sport_surface(Some("asphalt")).0, "ground_sport_hard");
+        assert_eq!(sport_surface(Some("paving_stones")).0, "ground_sport_hard");
+        assert_eq!(sport_surface(Some("hard")).0, "ground_sport_acrylic");
+        assert_eq!(sport_surface(Some("tartan")).2, [0.66, 0.31, 0.24]);
+        assert_eq!(sport_surface(Some("grass")).0, "ground_sport");
+        assert_eq!(sport_surface(None).0, "ground_sport");
+        // every layer is a ground_sport one (ruin overgrowth and tests rely on the prefix)
+        for v in ["clay", "asphalt", "tartan", "acrylic", "sand", "grass"] {
+            assert!(sport_surface(Some(v)).0.starts_with("ground_sport"));
+        }
+    }
 
     #[test]
     fn basketball_and_tennis_courts_get_lines_and_kit() {
