@@ -2083,7 +2083,7 @@ fn build_map(
             && (150.0..30000.0).contains(&area)
             && c.outer.len() <= 48
             && crate::interior::ring_plan_ok(&c.outer, program_of(t).unwrap_or("office"));
-        let enter = opts.interiors
+        let mut enter = opts.interiors
             && opts.facades
             && !c.is_part
             && c.holes.is_empty()
@@ -2157,6 +2157,8 @@ fn build_map(
                 };
                 if podium.is_some() {
                     st.towers_on_podiums += 1;
+                    // its ground floor is the podium's: no rooms or doors of its own there
+                    enter = false;
                 }
                 let blocked = |p: P2| -> bool {
                     grid.get(&cell(p[0], p[1]))
@@ -2233,7 +2235,7 @@ fn build_map(
                     door_list = fm.doors_at.clone();
                     room_style = ch.style.clone();
                 }
-                if opts.gameplay {
+                if opts.gameplay && podium.is_none() {
                     let style = ch.style.clone();
                     for d in &fm.doors_at {
                         g_doors.push((c.way, style.clone(), [d[0], d[1], d[2], d[3], lift as f64]));

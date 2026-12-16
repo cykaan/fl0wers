@@ -197,6 +197,16 @@ mod tests {
         let (_, d2) = build_from_osm(&osm(None, true, false), &opts).unwrap();
         assert_eq!(d1.towers_on_podiums, 1);
         assert_eq!(d1.windows, d2.windows);
+        // with interiors on, the podium gets rooms and the tower none (its ground floor is
+        // the podium's)
+        let inside = BuildOptions {
+            interiors: true,
+            ..Default::default()
+        };
+        let (sc, _) = build_from_osm(&osm(Some(4), true, false), &inside).unwrap();
+        let has = |w: &str| sc.parts.iter().any(|p| p.name.starts_with(w));
+        assert!(has("interior_1_"), "the podium has rooms");
+        assert!(!has("interior_2_"), "the tower has none");
     }
 
     #[test]
