@@ -1,0 +1,15 @@
+{
+  "id": "hotel",
+  "name": "City hotel",
+  "aliases": ["otel", "hostel", "guest_house"],
+  "about": "One window per guest room: evenly spaced, fairly wide windows on every storey (about one per 3.6 m), an entrance with a canopy on the street side, a flat roof. Few balconies (resorts have more; the map rarely says which).",
+  "storey_height": 3.2,
+  "default_storeys": 6,
+  "bays": {"min": 3.3, "max": 3.9, "margin": 0.8},
+  "windows": {"shape": "rect", "width": 0.5, "min_width": 1.3, "max_width": 1.9, "sill": 0.7, "head": 2.5, "sills": true},
+  "ground": "entrance",
+  "ground_windows": {"sill": 0.4, "head": 2.9, "width": 0.75},
+  "balconies": {"chance": 0.15, "min_storeys": 3, "depth": 0.9},
+  "roof": {"shape": "flat"},
+  "palette": ["#e9e4da", "#ddd6c8", "#d4dde3", "#efe9dd", "#c9c3b8"]
+}
