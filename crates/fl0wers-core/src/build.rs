@@ -2009,6 +2009,7 @@ fn build_map(
                     bins.get(mat("grandstand_concrete", C_SLAB, 0.9))
                         .append(&seats);
                     st.grandstands += 1;
+                    st.buildings += 1; // the end of the loop is skipped below
                     *st.roofs.entry("grandstand".into()).or_default() += 1;
                     continue;
                 }

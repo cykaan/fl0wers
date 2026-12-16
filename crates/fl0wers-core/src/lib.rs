@@ -351,6 +351,7 @@ mod tests {
         assert_eq!(st.grandstands, 1);
         assert_eq!(st.windows, 0, "seating, not a box with windows");
         assert_eq!(st.styles.get("grandstand"), Some(&1));
+        assert_eq!(st.buildings, 1);
         assert_eq!(st.style_choices.len(), 1);
         // a stadium ground around the stand (and no pitch) gives it nothing to face
         let ground = pitch
