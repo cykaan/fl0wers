@@ -799,7 +799,7 @@ pub const FORMAT_HELP: &str = r##"A style pack is a JSON object (or a list of th
 
 Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   kimlik, ad, aciklama, takma_adlar, kat_yuksekligi, varsayilan_kat, akslar {en_az, en_cok,
-  kenar}, pencereler {bicim, genislik, en_dar, en_genis, alt, ust, denizlik, cift},
+  kenar}, pencereler {bicim, genislik, en_dar, en_genis, alt, ust, denizlik, cift, açık},
   zemin (giris | dukkan | tackapi | pencereler | yukleme), balkonlar {olasilik, en_az_kat,
   derinlik}, cumba {derinlik, kattan, duvarlar: ana | tum_acik}, cati {bicim: duz | besik |
   kirma | piramit | tek_egimli | kubbe, sacak}, renkler, katlar [{katlar: 0 | 1+ | son |
