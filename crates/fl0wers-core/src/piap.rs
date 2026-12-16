@@ -1051,7 +1051,11 @@ pub fn export(
         }
     }
     // water: from the level's water surfaces
-    for part in scene.parts.iter().filter(|p| p.material.name == "water") {
+    for part in scene
+        .parts
+        .iter()
+        .filter(|p| matches!(p.material.name.as_str(), "water" | "pool_water"))
+    {
         let m = &part.mesh;
         for t in m.indices.as_chunks::<3>().0 {
             let tri: Vec<P> = t
@@ -1341,6 +1345,65 @@ mod tests {
         let v = miniz_oxide::inflate::decompress_to_vec_zlib(&b[4..]).unwrap();
         assert_eq!(v.len(), n);
         v
+    }
+
+    /// The set cells of an exported walking grid.
+    fn blocked_cells(doc: &Value) -> usize {
+        let txt = doc["Izgara"]["Veri"].as_str().unwrap().as_bytes();
+        let val = |c: u8| -> u32 {
+            match c {
+                b'A'..=b'Z' => (c - b'A') as u32,
+                b'a'..=b'z' => (c - b'a' + 26) as u32,
+                b'0'..=b'9' => (c - b'0' + 52) as u32,
+                b'+' => 62,
+                _ => 63,
+            }
+        };
+        let mut raw = Vec::new();
+        for q in txt.chunks(4) {
+            let pad = q.iter().filter(|&&c| c == b'=').count();
+            let n = q
+                .iter()
+                .map(|&c| if c == b'=' { 0 } else { val(c) })
+                .fold(0u32, |a, v| (a << 6) | v);
+            raw.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8][..3 - pad]);
+        }
+        let bits = miniz_oxide::inflate::decompress_to_vec_zlib(&raw).unwrap();
+        bits.iter().map(|b| b.count_ones() as usize).sum()
+    }
+
+    #[test]
+    fn a_pool_blocks_the_walking_grid() {
+        let xml = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/ornek_meydan.osm"
+        ))
+        .unwrap();
+        // a 10 x 8 m outdoor pool in the square
+        let pool = r#"<node id="990001" lat="39.92005" lon="32.85005"/><node id="990002" lat="39.92005" lon="32.85017"/>
+<node id="990003" lat="39.92012" lon="32.85017"/><node id="990004" lat="39.92012" lon="32.85005"/>
+<way id="990000"><nd ref="990001"/><nd ref="990002"/><nd ref="990003"/><nd ref="990004"/><nd ref="990001"/><tag k="leisure" v="swimming_pool"/></way>
+</osm>"#;
+        let bbox = [39.9196, 32.8495, 39.9207, 32.8507];
+        let run = |xml: &str| {
+            let osm = crate::osm::parse(xml).unwrap();
+            let opts = crate::BuildOptions {
+                pcg: true,
+                facades: false,
+                origin: Some(([(bbox[0] + bbox[2]) / 2.0, (bbox[1] + bbox[3]) / 2.0], None)),
+                ..Default::default()
+            };
+            let (scene, _) = crate::build::build(&osm, &opts);
+            assert!(
+                !xml.contains("990000")
+                    || scene.parts.iter().any(|p| p.material.name == "pool_water")
+            );
+            let f = export(&scene, "deneme", bbox, &json!({}), false).unwrap();
+            blocked_cells(&serde_json::from_str(&f.json).unwrap())
+        };
+        let (without, with) = (run(&xml), run(&xml.replace("</osm>", pool)));
+        // the pool's water (about 9 x 7 m inside its rim) is not walked on
+        assert!(with >= without + 40, "{without} -> {with}");
     }
 
     #[test]
