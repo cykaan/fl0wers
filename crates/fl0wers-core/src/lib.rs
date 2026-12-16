@@ -449,6 +449,30 @@ mod tests {
     }
 
     #[test]
+    fn canopies_silos_and_tanks() {
+        // a 30 x 12 m canopy at 5 m, a silo node 20 m tall, a tank outline without a height
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3490" lon="38.3090"/><node id="2" lat="38.3504" lon="38.3112"/>
+<way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+<node id="11" lat="38.3495" lon="38.3095"/><node id="12" lat="38.3495" lon="38.30985"/>
+<node id="13" lat="38.34961" lon="38.30985"/><node id="14" lat="38.34961" lon="38.3095"/>
+<way id="10"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="man_made" v="canopy"/><tag k="height" v="5"/></way>
+<node id="20" lat="38.3500" lon="38.3105"><tag k="man_made" v="silo"/><tag k="height" v="20"/></node>
+<node id="31" lat="38.3502" lon="38.3095"/><node id="32" lat="38.3502" lon="38.3097"/>
+<node id="33" lat="38.35035" lon="38.3097"/><node id="34" lat="38.35035" lon="38.3095"/>
+<way id="30"><nd ref="31"/><nd ref="32"/><nd ref="33"/><nd ref="34"/><nd ref="31"/><tag k="man_made" v="storage_tank"/></way>
+</osm>"#;
+        let (sc, _) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let part = |n: &str| sc.parts.iter().find(|p| p.name.starts_with(n)).unwrap();
+        let canopy = part("canopies").mesh.bounds().unwrap();
+        assert!((canopy.1[2] - 5.4).abs() < 0.05, "slab top {:?}", canopy);
+        assert!(canopy.0[2] < 0.1, "columns reach the ground");
+        // the silo (20 m and a low cone) and the tank (10 m by default, as wide as drawn)
+        let tanks = part("silos_tanks").mesh.bounds().unwrap();
+        assert!(tanks.1[2] > 20.0 && tanks.1[2] < 22.0, "{:?}", tanks);
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();

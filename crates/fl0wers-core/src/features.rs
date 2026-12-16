@@ -1434,6 +1434,57 @@ pub fn build(
             *f.counts.entry(label).or_default() += 1;
         }
     }
+    // Canopies (petrol stations, platforms): a roof slab at height=* (else 4.5 m) on
+    // columns down the middle of its length, every 8 m or so.
+    for w in &osm.ways {
+        let t = &w.tags;
+        if !is(t, "man_made", &["canopy"])
+            || t.contains_key("building")
+            || w.refs.len() < 4
+            || w.refs.first() != w.refs.last()
+        {
+            continue;
+        }
+        let Some(mut ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        if let Some(q) = clip {
+            ring = clip_poly(&ring, q);
+        }
+        if ring.len() < 3 || mesh::signed_area(&ring).abs() < 4.0 {
+            continue;
+        }
+        if mesh::signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        let Some((c, u, len, wid)) = min_rect(&ring) else {
+            continue;
+        };
+        let h = num(t, "height").unwrap_or(4.5).clamp(2.5, 15.0);
+        let g = ring.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
+        let m = bins.get("canopies", "canopy_metal", [0.82, 0.83, 0.84], 0.6);
+        solid(m, &ring, g + h, g + h + 0.4);
+        let v = [-u[1], u[0]];
+        let cols = ((len - 2.0) / 8.0).floor().max(0.0) as usize + 1;
+        let rows: &[f64] = if wid > 10.0 { &[-0.25, 0.25] } else { &[0.0] };
+        for i in 0..cols {
+            let a = if cols == 1 {
+                0.0
+            } else {
+                -(len - 2.0) / 2.0 + (len - 2.0) * i as f64 / (cols - 1) as f64
+            };
+            for &f in rows {
+                let q = [
+                    c[0] + u[0] * a + v[0] * f * wid,
+                    c[1] + u[1] * a + v[1] * f * wid,
+                ];
+                if inside(&ring, q) {
+                    solid(m, &ngon(q[0], q[1], 0.2, 8), gz(q[0], q[1]), g + h);
+                }
+            }
+        }
+        *f.counts.entry("canopies").or_default() += 1;
+    }
     for (ring, basketball) in &courts {
         let (mut lines, mut kit) = (Mesh::default(), Mesh::default());
         let ok = if *basketball {
@@ -1580,7 +1631,8 @@ pub fn build(
             || is(t, "historic", &["memorial", "monument"])
             || is(t, "tourism", &["artwork"])
             || is(t, "amenity", &["fountain", "shelter"])
-            || (is(t, "man_made", &["tower"]) && is(t, "tower:type", &["clock"]));
+            || (is(t, "man_made", &["tower"]) && is(t, "tower:type", &["clock"]))
+            || is(t, "man_made", &["silo", "storage_tank"]);
         if !interesting {
             continue;
         }
@@ -2201,6 +2253,34 @@ pub fn build(
             solid(m, &ngon(p[0], p[1], 1.2, 4), g, g + h * 0.5);
             solid(m, &ngon(p[0], p[1], 0.6, 4), g + h * 0.5, g + h);
             hit = Some("masts and towers");
+        } else if is(t, "man_made", &["silo", "storage_tank"]) && !t.contains_key("building") {
+            // a cylinder as wide as the outline (or diameter=*), as tall as height=* (else a
+            // silo 18 m, a tank 10 m), with a low cone on top
+            let silo = is(t, "man_made", &["silo"]);
+            let r = num(t, "diameter")
+                .map(|d| d / 2.0)
+                .or(size.map(|s| s / std::f64::consts::PI.sqrt()))
+                .unwrap_or(if silo { 3.5 } else { 6.0 })
+                .clamp(1.0, 40.0);
+            let h = num(t, "height")
+                .unwrap_or(if silo { 18.0 } else { 10.0 })
+                .clamp(2.0, 80.0);
+            let m = put!("silos_tanks", "tank_metal", [0.74, 0.75, 0.74]);
+            solid(m, &ngon(p[0], p[1], r, 24), g, g + h);
+            // the cone: rings shrinking to a point, 0.25 of the radius high
+            let rise = r * 0.25;
+            let n = 24;
+            let top = [p[0] as f32, p[1] as f32, (g + h + rise) as f32];
+            let ring = ngon(p[0], p[1], r, n);
+            for i in 0..n {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                m.tri(
+                    [a[0] as f32, a[1] as f32, (g + h) as f32],
+                    [b[0] as f32, b[1] as f32, (g + h) as f32],
+                    top,
+                );
+            }
+            hit = Some("silos and tanks");
         } else if is(t, "man_made", &["water_tower"]) && !t.contains_key("building") {
             let h = num(t, "height").unwrap_or(20.0);
             let m = put!("masts", "mast_steel", C_CONCRETE);
