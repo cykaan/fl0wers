@@ -1589,6 +1589,9 @@ pub fn build(
                 bins.get("pool_rims", "pool_coping", [0.88, 0.87, 0.83], 0.8)
                     .append(&rim);
                 bins.get(bin, mat, *col, 0.1).append(&water);
+            } else {
+                // too small or thin for a rim: plain water on the ground, as before
+                bins.get(bin, mat, *col, 0.1).append(&cover(ring, 0.05, gz));
             }
             continue;
         }
