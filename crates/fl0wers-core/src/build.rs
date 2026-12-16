@@ -1525,7 +1525,36 @@ fn build_map(
     let mut bins = Bins::default();
     // wall tops (above the ground) of the buildings drawn so far, for towers on them
     let mut tops: Vec<Option<f64>> = vec![None; cands.len()];
-    for (i, c) in cands.iter().enumerate() {
+    // A building standing wholly inside a larger one (a tower on a podium) is drawn after
+    // the others, largest first, so the podium's real wall top is known by then.
+    let inside_larger = |i: usize| -> bool {
+        let c = &cands[i];
+        if c.is_part || c.outer.len() < 3 {
+            return false;
+        }
+        let ctr = roof::centroid(&c.outer);
+        let a = mesh::signed_area(&c.outer).abs();
+        grid.get(&cell(ctr[0], ctr[1])).is_some_and(|v| {
+            v.iter().any(|&j| {
+                let o = &cands[j];
+                j != i
+                    && !o.is_part
+                    && mesh::signed_area(&o.outer).abs() >= 1.5 * a
+                    && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
+            })
+        })
+    };
+    let (mut towers, mut order): (Vec<usize>, Vec<usize>) =
+        (0..cands.len()).partition(|&i| inside_larger(i));
+    towers.sort_by(|&a, &b| {
+        mesh::signed_area(&cands[b].outer)
+            .abs()
+            .total_cmp(&mesh::signed_area(&cands[a].outer).abs())
+            .then(a.cmp(&b))
+    });
+    order.extend(towers);
+    for i in order {
+        let c = &cands[i];
         if has_parts[i] {
             st.outlines_hidden_by_parts += 1;
             continue;

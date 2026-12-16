@@ -137,30 +137,37 @@ mod tests {
                 d = id * 10 + 4
             )
         };
-        let way = |id: i64, levels: u32| {
+        let way = |id: i64, levels: Option<u32>| {
+            let lv = levels
+                .map(|l| format!(r#"<tag k="building:levels" v="{l}"/>"#))
+                .unwrap_or_default();
             format!(
                 r#"<way id="{id}"><nd ref="{a}"/><nd ref="{b}"/><nd ref="{c}"/><nd ref="{d}"/><nd ref="{a}"/>
-<tag k="building" v="yes"/><tag k="building:levels" v="{levels}"/></way>"#,
+<tag k="building" v="yes"/>{lv}</way>"#,
                 a = id * 10 + 1,
                 b = id * 10 + 2,
                 c = id * 10 + 3,
                 d = id * 10 + 4
             )
         };
-        let osm = |tower: bool| {
+        // podium levels (None: the default), tower present, tower listed first
+        let osm = |podium: Option<u32>, tower: bool, tower_first: bool| {
             let mut s = String::from("<osm version=\"0.6\">");
             s += &ring(1, 38.3500, 38.3100, 38.3504, 38.3104);
             if tower {
                 s += &ring(2, 38.3501, 38.3101, 38.3502, 38.31025);
             }
-            s += &way(1, 4);
-            if tower {
-                s += &way(2, 20);
+            let (p, t) = (way(1, podium), way(2, Some(20)));
+            match (tower, tower_first) {
+                (false, _) => s += &p,
+                (true, false) => s = s + &p + &t,
+                (true, true) => s = s + &t + &p,
             }
             s + "</osm>"
         };
-        let (_, alone) = build_from_osm(&osm(false), &BuildOptions::default()).unwrap();
-        let (_, both) = build_from_osm(&osm(true), &BuildOptions::default()).unwrap();
+        let opts = BuildOptions::default();
+        let (_, alone) = build_from_osm(&osm(Some(4), false, false), &opts).unwrap();
+        let (_, both) = build_from_osm(&osm(Some(4), true, false), &opts).unwrap();
         assert_eq!(both.towers_on_podiums, 1);
         // 16 storeys above the podium on four walls: over 100 more windows (none if blind)
         assert!(
@@ -169,6 +176,27 @@ mod tests {
             both.windows,
             alone.windows
         );
+        // the order in the file does not matter
+        let (s1, st1) = build_from_osm(&osm(Some(4), true, true), &opts).unwrap();
+        let (s2, st2) = build_from_osm(&osm(Some(4), true, false), &opts).unwrap();
+        assert_eq!((st1.windows, st1.towers_on_podiums), (st2.windows, 1));
+        let lows = |sc: &Scene| {
+            let mut v: Vec<f32> = sc
+                .parts
+                .iter()
+                .filter(|p| p.name.starts_with("facade_glass"))
+                .filter_map(|p| p.mesh.bounds())
+                .map(|b| b.0[2])
+                .collect();
+            v.sort_by(f32::total_cmp);
+            v
+        };
+        assert_eq!(lows(&s1), lows(&s2));
+        // a podium with no height in the map: the default storeys, in either order
+        let (_, d1) = build_from_osm(&osm(None, true, true), &opts).unwrap();
+        let (_, d2) = build_from_osm(&osm(None, true, false), &opts).unwrap();
+        assert_eq!(d1.towers_on_podiums, 1);
+        assert_eq!(d1.windows, d2.windows);
     }
 
     #[test]
