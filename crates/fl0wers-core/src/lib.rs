@@ -180,18 +180,29 @@ mod tests {
         let (s1, st1) = build_from_osm(&osm(Some(4), true, true), &opts).unwrap();
         let (s2, st2) = build_from_osm(&osm(Some(4), true, false), &opts).unwrap();
         assert_eq!((st1.windows, st1.towers_on_podiums), (st2.windows, 1));
-        let lows = |sc: &Scene| {
-            let mut v: Vec<f32> = sc
+        // every glass vertex height, in both orders: the tower's windows sit alike
+        let glass_z = |sc: &Scene| {
+            let mut v: Vec<i64> = sc
                 .parts
                 .iter()
                 .filter(|p| p.name.starts_with("facade_glass"))
-                .filter_map(|p| p.mesh.bounds())
-                .map(|b| b.0[2])
+                .flat_map(|p| {
+                    p.mesh
+                        .positions
+                        .iter()
+                        .map(|q| (q[2] * 100.0).round() as i64)
+                })
                 .collect();
-            v.sort_by(f32::total_cmp);
+            v.sort_unstable();
             v
         };
-        assert_eq!(lows(&s1), lows(&s2));
+        let (g1, g2) = (glass_z(&s1), glass_z(&s2));
+        assert_eq!(g1, g2);
+        // and the tower's glass reaches far above the 4-storey podium (12 m)
+        assert!(
+            g1.iter().filter(|&&z| z > 1300).count() > 400,
+            "tower glass"
+        );
         // a podium with no height in the map: the default storeys, in either order
         let (_, d1) = build_from_osm(&osm(None, true, true), &opts).unwrap();
         let (_, d2) = build_from_osm(&osm(None, true, false), &opts).unwrap();
