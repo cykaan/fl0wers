@@ -293,6 +293,12 @@ fn clip_poly(ring: &[P2], q: [f64; 4]) -> Vec<P2> {
     out
 }
 
+/// Whether one of the sports on a `sport=*` value (several are separated by `;`) is listed.
+fn has_sport(t: &Tags, any: &[&str]) -> bool {
+    t.get("sport")
+        .is_some_and(|v| v.split(';').any(|s| any.contains(&s.trim())))
+}
+
 /// The smallest rectangle around a ring (rotating calipers over its edges): centre, unit
 /// long axis, length and width.
 fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
@@ -396,7 +402,9 @@ fn football_markings(
         arc(&mut segs, spot, 0.2, &|_| true);
         // the arc outside the penalty area
         arc(&mut segs, spot, 9.15 * k, &|a| side * (a - edge) <= 0.0);
-        // the goal: two posts and a crossbar, 7.32 x 2.44 m (scaled), on the goal line
+        // the goal: two posts and a crossbar, 7.32 x 2.44 m on a full pitch. On small
+        // pitches the width shrinks with the pitch (down to about 3 m), the height much less
+        // (to 2 m): small-sided goals are about 3 x 2 m, not a scaled-down full goal
         let (gw, gh) = (7.32 * k.max(0.4), 2.44 * k.max(0.8));
         let ang = v[1].atan2(v[0]);
         for s in [-1.0, 1.0] {
@@ -1104,7 +1112,7 @@ pub fn build(
             }
             // a running track: red tartan, just under the pitch it rings
             if is(t, "leisure", &["track"])
-                && is(t, "sport", &["athletics", "running"])
+                && has_sport(t, &["athletics", "running"])
                 && !t.contains_key("building")
             {
                 return Some((
@@ -1162,7 +1170,7 @@ pub fn build(
                 f.pitches.push(ring.clone());
             }
             // markings only on a whole pitch: a cut one would put them on the cut edge
-            if is(&w.tags, "leisure", &["pitch"]) && is(&w.tags, "sport", &["soccer"]) {
+            if is(&w.tags, "leisure", &["pitch"]) && has_sport(&w.tags, &["soccer"]) {
                 if ring == whole {
                     football.push(ring.clone());
                 } else {
@@ -1207,7 +1215,7 @@ pub fn build(
                 if is(&r.tags, "leisure", &["pitch", "track"]) {
                     f.pitches.push(ring.clone());
                 }
-                if is(&r.tags, "leisure", &["pitch"]) && is(&r.tags, "sport", &["soccer"]) {
+                if is(&r.tags, "leisure", &["pitch"]) && has_sport(&r.tags, &["soccer"]) {
                     if ring == whole {
                         football.push(ring.clone());
                     } else {
@@ -2050,6 +2058,15 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_sports_on_one_pitch() {
+        let t = |v: &str| -> Tags { [("sport".to_string(), v.to_string())].into_iter().collect() };
+        assert!(has_sport(&t("soccer"), &["soccer"]));
+        assert!(has_sport(&t("futsal; soccer"), &["soccer"]));
+        assert!(!has_sport(&t("soccer_x"), &["soccer"]));
+        assert!(!has_sport(&Tags::new(), &["soccer"]));
+    }
 
     #[test]
     fn a_football_pitch_gets_its_lines_and_goals() {
