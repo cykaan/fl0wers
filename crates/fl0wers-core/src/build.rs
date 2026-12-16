@@ -487,11 +487,10 @@ fn parse_num(tags: &Tags, k: &str) -> Option<f64> {
     tags.get(k).and_then(|v| parse_metres(v))
 }
 
-/// OSM colour: `#rgb`, `#rrggbb` or a common name.
 /// A wall colour for the map's `building:material`, where it names one that has a usual
 /// colour (sRGB). Plaster and others say nothing about the colour: None.
 pub fn wall_material_colour(m: &str) -> Option<[f32; 3]> {
-    Some(match m.trim() {
+    Some(match m.trim().to_ascii_lowercase().as_str() {
         "brick" => [0.62, 0.33, 0.24],
         "stone" | "sandstone" | "limestone" => [0.78, 0.74, 0.64],
         "tuff" => [0.70, 0.52, 0.47],
@@ -506,7 +505,7 @@ pub fn wall_material_colour(m: &str) -> Option<[f32; 3]> {
 
 /// A roof colour for the map's `roof:material`, where it names one that has a usual colour.
 pub fn roof_material_colour(m: &str) -> Option<[f32; 3]> {
-    Some(match m.trim() {
+    Some(match m.trim().to_ascii_lowercase().as_str() {
         "roof_tiles" | "tile" | "tiles" | "clay" => [0.66, 0.33, 0.22],
         "slate" => [0.30, 0.32, 0.35],
         "metal" | "tin" | "steel" => [0.55, 0.58, 0.62],
@@ -520,6 +519,7 @@ pub fn roof_material_colour(m: &str) -> Option<[f32; 3]> {
     })
 }
 
+/// OSM colour: `#rgb`, `#rrggbb` or a common name.
 pub fn parse_colour(v: &str) -> Option<[f32; 3]> {
     let v = v.trim().to_ascii_lowercase();
     if let Some(h) = v.strip_prefix('#') {

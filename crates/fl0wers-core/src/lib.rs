@@ -329,6 +329,10 @@ mod tests {
         assert!(!scene.parts.iter().any(|p| p.name.starts_with("walls")
             && p.material.color == build::wall_material_colour("brick").unwrap()));
         assert_eq!(build::wall_material_colour("plaster"), None);
+        assert_eq!(
+            build::roof_material_colour(" Slate"),
+            build::roof_material_colour("slate")
+        );
     }
 
     #[test]
