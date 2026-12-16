@@ -2124,29 +2124,9 @@ fn build_map(
                                     && mesh::signed_area(&o.outer).abs() >= 1.5 * area
                                     && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
                             })
-                            .map(|j| {
-                                // its wall top above the ground if already drawn, else from its
-                                // tags or the height grid, else the default storeys
-                                let o = &cands[j];
-                                let blh = opts.level_height;
-                                let h = tops[j]
-                                    .or_else(|| parse_num(&o.tags, "height"))
-                                    .or_else(|| {
-                                        parse_num(&o.tags, "building:levels").map(|l| l * blh)
-                                    })
-                                    .or_else(|| {
-                                        opts.height_grid.as_ref().and_then(|g| {
-                                            let ring: Vec<[f64; 2]> = o
-                                                .outer
-                                                .iter()
-                                                .map(|p| proj.latlon(p[0], p[1]))
-                                                .collect();
-                                            g.height_for(&ring)
-                                        })
-                                    })
-                                    .unwrap_or(opts.default_levels as f64 * blh);
-                                (j, h)
-                            })
+                            // only a podium that was drawn (towers come after the rest, so
+                            // a drawn podium's wall top is known); a skipped one is none
+                            .filter_map(|j| tops[j].map(|h| (j, h)))
                             // lower than the tower by a storey or more; the largest such
                             .filter(|&(_, h)| h + lh <= wall_top)
                             .max_by(|a, b| {
