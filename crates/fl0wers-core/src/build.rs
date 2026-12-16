@@ -1523,8 +1523,9 @@ fn build_map(
         })
     };
     let mut bins = Bins::default();
-    // wall tops (above the ground) of the buildings drawn so far, for towers on them
-    let mut tops: Vec<Option<f64>> = vec![None; cands.len()];
+    // wall tops (level heights, terrain lift included) of the buildings drawn so far, for
+    // towers standing on them
+    let mut drawn_tops: Vec<Option<f64>> = vec![None; cands.len()];
     // A building standing wholly inside a larger one (a tower on a podium) is drawn after
     // the others, largest first, so the podium's real wall top is known by then.
     let inside_larger = |i: usize| -> bool {
@@ -1811,7 +1812,6 @@ fn build_map(
             st.skipped_buildings += 1;
             continue;
         }
-        tops[i] = Some(wall_top);
 
         // Colours.
         let wall_c = t
@@ -1863,6 +1863,7 @@ fn build_map(
                 }
             }
         }
+        drawn_tops[i] = Some(wall_top + lift as f64);
         if opts.ruin.is_some() && !c.is_part && min_z < 0.5 && !c.outer.is_empty() {
             r_buildings.push((c.way, c.outer.clone(), lift as f64, wall_top + lift as f64));
         }
@@ -2126,7 +2127,9 @@ fn build_map(
                             })
                             // only a podium that was drawn (towers come after the rest, so
                             // a drawn podium's wall top is known); a skipped one is none
-                            .filter_map(|j| tops[j].map(|h| (j, h)))
+                            // (its roof in this building's own frame: both are lifted by
+                            // their own lowest ground point)
+                            .filter_map(|j| drawn_tops[j].map(|h| (j, h - lift as f64)))
                             // lower than the tower by a storey or more; the largest such
                             .filter(|&(_, h)| h + lh <= wall_top)
                             .max_by(|a, b| {

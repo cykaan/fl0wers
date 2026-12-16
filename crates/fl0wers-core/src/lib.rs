@@ -208,6 +208,67 @@ mod tests {
         let (_, d2) = build_from_osm(&osm(None, true, false), &opts).unwrap();
         assert_eq!(d1.towers_on_podiums, 1);
         assert_eq!(d1.windows, d2.windows);
+        // on a slope (ground rising 10 m per ~17.5 m east), the tower's lowest windows sit
+        // on the podium's roof, whatever each building's own ground lift
+        let mut rows = String::new();
+        for _ in 0..12 {
+            let row: Vec<String> = (0..12).map(|c| format!("{}", 100 + c * 10)).collect();
+            rows.push_str(&row.join(" "));
+            rows.push('\n');
+        }
+        let asc = format!(
+            "ncols 12\nnrows 12\nxllcorner 38.3090\nyllcorner 38.3494\ncellsize 0.0002\n{rows}"
+        );
+        let slope = BuildOptions {
+            terrain: Some(std::sync::Arc::new(
+                terrain::Terrain::parse_asc(&asc).unwrap(),
+            )),
+            pcg: true,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(&osm(Some(4), true, false), &slope).unwrap();
+        assert_eq!(st.towers_on_podiums, 1);
+        let pcg = sc.pcg.as_ref().unwrap();
+        let b = |w: i64| {
+            pcg["buildings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["way"] == w)
+                .unwrap()
+                .clone()
+        };
+        let (pod, tow) = (b(1), b(2));
+        let pod_top = pod["top_z"].as_f64().unwrap() as f32;
+        assert!(tow["ground_z"].as_f64().unwrap() > pod["ground_z"].as_f64().unwrap() + 1.0);
+        let fp: Vec<[f64; 2]> = tow["footprint"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()])
+            .collect();
+        let near_tower = |q: &[f32; 3]| {
+            let (x, y) = (q[0] as f64, q[1] as f64);
+            let (x0, x1) = fp
+                .iter()
+                .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+            let (y0, y1) = fp
+                .iter()
+                .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+            x > x0 - 1.0 && x < x1 + 1.0 && y > y0 - 1.0 && y < y1 + 1.0
+        };
+        let low = sc
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("facade_glass"))
+            .flat_map(|p| p.mesh.positions.iter())
+            .filter(|q| near_tower(q))
+            .map(|q| q[2])
+            .fold(f32::MAX, f32::min);
+        assert!(
+            low >= pod_top - 0.01 && low < pod_top + 3.0,
+            "tower glass from {low}, podium roof at {pod_top}"
+        );
         // with interiors on, the podium gets rooms and the tower none (its ground floor is
         // the podium's)
         let inside = BuildOptions {
