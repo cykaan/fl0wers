@@ -808,7 +808,7 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 27] = [
+pub const BUILTIN: [&str; 28] = [
     include_str!("../styles/arab_block.json"),
     include_str!("../styles/arab_house.json"),
     include_str!("../styles/lebanese_house.json"),
@@ -833,6 +833,7 @@ pub const BUILTIN: [&str; 27] = [
     include_str!("../styles/house.json"),
     include_str!("../styles/shop_apartment.json"),
     include_str!("../styles/parking_garage.json"),
+    include_str!("../styles/hotel.json"),
     include_str!("../styles/generic.json"),
     include_str!("../styles/plain.json"),
     include_str!("../styles/mosque.json"),
@@ -1185,6 +1186,14 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         };
         return choice("kulliye", 0.8, why);
     }
+    // 3'. a hotel mapped on a plain building outline (tourism=hotel or motel), after the
+    // monuments: a restored medrese run as a hotel stays a medrese
+    if let (Some(kind @ ("hotel" | "motel")), true, false) = (get("tourism"), b == "yes", f.is_part)
+    {
+        if set.styles.contains_key("hotel") {
+            return choice("hotel", 0.7, format!("tourism={kind} on the building"));
+        }
+    }
     // 3a'. Turkey's own modern housing: a dense patch of very small houses (gecekondu), and
     // tall compact apartment blocks (TOKİ mass housing)
     let low2 = !f.levels_known || f.levels <= 2.0;
@@ -1235,6 +1244,23 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         "school" | "hospital" | "university" | "college" | "kindergarten" | "government"
         | "public" | "civic" | "courthouse" | "townhall" => {
             return choice("public", 0.8, format!("building={b}"))
+        }
+        // other public institutions: the same tall windows and portal, less certain
+        "official" | "administrative" | "library" | "museum" | "theatre" | "fire_station"
+        | "train_station" | "police" => {
+            return choice("public", 0.7, format!("building={b}, a public institution"))
+        }
+        "hotel" if set.styles.contains_key("hotel") => {
+            return choice("hotel", 0.8, "building=hotel".to_string())
+        }
+        // small service buildings: plain walls with a door and a window or two
+        "kiosk" | "security_booth" | "guardhouse" | "gatehouse" | "toilets" | "hut" | "cabin"
+        | "outbuilding" | "shed" => {
+            return choice(
+                "plain",
+                0.6,
+                format!("building={b}, a small service building"),
+            )
         }
         "retail" | "commercial" | "supermarket" if big_low || f.levels_known && f.levels <= 2.0 => {
             return choice("commercial", 0.8, format!("building={b}, a store or mall"))
@@ -1644,7 +1670,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 27);
+        assert_eq!(s.styles.len(), 28);
         assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
         assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
@@ -1759,6 +1785,32 @@ mod tests {
             d(&[("building", "yes"), ("shop", "bakery")], false, 4.0, true).style,
             "shop_apartment"
         );
+        // hotels, public institutions and small service buildings
+        assert_eq!(d(&[("building", "hotel")], false, 6.0, true).style, "hotel");
+        assert_eq!(
+            d(
+                &[("building", "yes"), ("tourism", "hotel")],
+                false,
+                5.0,
+                true
+            )
+            .style,
+            "hotel"
+        );
+        assert_eq!(
+            d(&[("building", "library")], false, 2.0, true).style,
+            "public"
+        );
+        // a medrese run as a hotel is still a medrese
+        let medrese = [
+            ("building", "yes"),
+            ("name", "Cedid Mehmet Efendi Medresesi"),
+            ("tourism", "hotel"),
+        ];
+        assert_eq!(d(&medrese, false, 2.0, true).style, "kulliye");
+        let booth = d(&[("building", "security_booth")], false, 1.0, true);
+        assert_eq!(booth.style, "plain");
+        assert!(booth.confidence >= MIN_CONFIDENCE);
         let unknown = d(&[("building", "yes")], false, 3.0, false);
         assert_eq!(unknown.style, "plain");
         assert!(unknown.confidence < MIN_CONFIDENCE && !unknown.reason.is_empty());
