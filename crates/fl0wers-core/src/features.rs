@@ -645,7 +645,7 @@ fn tennis_markings(
     true
 }
 
-/// An outdoor swimming pool on its outline: a 0.4 m stone rim standing 0.25 m above the
+/// An outdoor swimming pool on its outline: a 0.4 m concrete rim standing 0.25 m above the
 /// ground, its inner face down to the water, and the water surface just above the ground.
 /// The ground under a pool is taken as level (its lowest point). False for an outline too
 /// small or too thin to hold a rim.
@@ -1590,7 +1590,8 @@ pub fn build(
                     .append(&rim);
                 bins.get(bin, mat, *col, 0.1).append(&water);
             } else {
-                // too small or thin for a rim: plain water on the ground, as before
+                // too small or thin for a rim: plain water on the ground, as before (and, as
+                // before, nothing under 2 m²)
                 bins.get(bin, mat, *col, 0.1).append(&cover(ring, 0.05, gz));
             }
             continue;
