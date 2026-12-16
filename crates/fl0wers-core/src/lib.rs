@@ -350,6 +350,18 @@ mod tests {
         let (_, st) = build_from_osm(&with_pitch, &BuildOptions::default()).unwrap();
         assert_eq!(st.grandstands, 1);
         assert_eq!(st.windows, 0, "seating, not a box with windows");
+        assert_eq!(st.styles.get("grandstand"), Some(&1));
+        assert_eq!(st.style_choices.len(), 1);
+        // a stadium ground around the stand (and no pitch) gives it nothing to face
+        let ground = pitch
+            .replace(r#"lat="38.34985""#, r#"lat="38.3510""#)
+            .replace(r#"lat="38.3496""#, r#"lat="38.3490""#)
+            .replace(r#"lon="38.3100""#, r#"lon="38.3090""#)
+            .replace(r#"lon="38.3102""#, r#"lon="38.3112""#)
+            .replace(r#"v="pitch""#, r#"v="stadium""#);
+        let (_, st) =
+            build_from_osm(&stand.replace("</osm>", &ground), &BuildOptions::default()).unwrap();
+        assert_eq!(st.grandstands, 0);
         // no pitch in the map: the usual box
         let (_, st) = build_from_osm(&stand, &BuildOptions::default()).unwrap();
         assert_eq!(st.grandstands, 0);

@@ -1978,7 +1978,13 @@ fn build_map(
                             }
                         })
                         .fold(f64::MAX, f64::min);
-                    (near <= 40.0).then_some((e, near, l))
+                    // and the pitch lies in front of the wall, not behind it
+                    let ahead = feats.pitches.iter().any(|r| {
+                        let q = roof::centroid(r);
+                        (q[0] - mid[0]) * out[0] + (q[1] - mid[1]) * out[1] > 0.0
+                            && (roof::contains(r, p) || roof::dist_to_ring(r, p) <= 40.0)
+                    });
+                    (near <= 40.0 && ahead).then_some((e, near, l))
                 })
                 // the nearest; between equals, the longest wall
                 .min_by(|x, y| x.1.total_cmp(&y.1).then(y.2.total_cmp(&x.2)));
@@ -1986,6 +1992,19 @@ fn build_map(
                 let mut seats = Mesh::default();
                 let rows = roof::grandstand(&c.outer, e, min_z, 0.8, wall_top - min_z, &mut seats);
                 if rows > 0 {
+                    // the decision goes into the style counts and --styles-report too
+                    *st.styles.entry("grandstand".into()).or_default() += 1;
+                    if c.way != 0 {
+                        st.style_choices.push((
+                            c.way,
+                            style::choice(
+                                "grandstand",
+                                0.9,
+                                "building=grandstand facing a mapped pitch: stepped seating, \
+                                 no facade or interior",
+                            ),
+                        ));
+                    }
                     seats.lift(lift);
                     bins.get(mat("grandstand_concrete", C_SLAB, 0.9))
                         .append(&seats);
