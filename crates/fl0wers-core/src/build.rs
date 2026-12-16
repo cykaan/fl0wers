@@ -2087,6 +2087,8 @@ fn build_map(
         let mut enter = opts.interiors
             && opts.facades
             && !c.is_part
+            // a car park has decks, not rooms
+            && choice.as_ref().is_none_or(|ch| ch.style != "parking_garage")
             && c.holes.is_empty()
             && (small_plan || ring_plan)
             && min_z < 0.5
@@ -2226,9 +2228,18 @@ fn build_map(
                 }
                 fm.walls.lift(lift);
                 bins.get(wall_m.clone()).append(&fm.walls);
+                // open decks: the openings are dark voids without frames
+                let (glass, frame) = if sty.open_bays {
+                    let mut g = fm.glass;
+                    g.lift(lift);
+                    facades.void.append(&g);
+                    (Mesh::default(), Mesh::default())
+                } else {
+                    (fm.glass, fm.frame)
+                };
                 for (dst, mut src) in [
-                    (&mut facades.glass, fm.glass),
-                    (&mut facades.frame, fm.frame),
+                    (&mut facades.glass, glass),
+                    (&mut facades.frame, frame),
                     (&mut facades.slab, fm.slab),
                     (&mut facades.door, fm.door),
                 ] {
@@ -2582,6 +2593,11 @@ fn build_map(
         facades.slab,
     );
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
+    push(
+        "facade_openings",
+        mat("open_void", [0.07, 0.07, 0.08], 1.0),
+        facades.void,
+    );
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
     for l in feats.layers {
         push(l.name, mat(l.material, l.color, l.roughness), l.mesh);
