@@ -409,6 +409,8 @@ pub struct Stats {
     pub grid_heights_doubted: usize,
     /// Towers on a podium: the facade starts on the podium's roof.
     pub towers_on_podiums: usize,
+    /// Grandstands drawn as stepped seating facing their pitch.
+    pub grandstands: usize,
     /// Flat roofs of blocks of four storeys or more given a stairwell head.
     pub roof_heads: usize,
     /// Buildings drawn plain because the map said too little.
@@ -1944,6 +1946,54 @@ fn build_map(
         }
         if !c.is_part && z_hi - z_lo > 0.5 {
             st.buildings_on_slope += 1;
+        }
+        // A grandstand facing a pitch: stepped seating rows instead of a box with windows.
+        // Only where the map shows the pitch it faces (within 40 m of a wall); else the box.
+        if t.get("building").map(String::as_str) == Some("grandstand")
+            && !c.is_part
+            && c.holes.is_empty()
+            && c.outer.len() <= 24
+            && !t.contains_key("roof:shape")
+        {
+            let n = c.outer.len();
+            let facing = (0..n)
+                .filter_map(|e| {
+                    let (a, b) = (c.outer[e], c.outer[(e + 1) % n]);
+                    let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                    if l < 4.0 {
+                        return None;
+                    }
+                    let out = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+                    let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                    // a point 3 m out from the wall lies on a pitch, or a pitch is within 40 m
+                    let p = [mid[0] + out[0] * 3.0, mid[1] + out[1] * 3.0];
+                    let near = feats
+                        .pitches
+                        .iter()
+                        .map(|r| {
+                            if roof::contains(r, p) {
+                                0.0
+                            } else {
+                                roof::dist_to_ring(r, p)
+                            }
+                        })
+                        .fold(f64::MAX, f64::min);
+                    (near <= 40.0).then_some((e, near, l))
+                })
+                // the nearest; between equals, the longest wall
+                .min_by(|x, y| x.1.total_cmp(&y.1).then(y.2.total_cmp(&x.2)));
+            if let Some((e, _, _)) = facing {
+                let mut seats = Mesh::default();
+                let rows = roof::grandstand(&c.outer, e, min_z, 0.8, wall_top - min_z, &mut seats);
+                if rows > 0 {
+                    seats.lift(lift);
+                    bins.get(mat("grandstand_concrete", C_SLAB, 0.9))
+                        .append(&seats);
+                    st.grandstands += 1;
+                    *st.roofs.entry("grandstand".into()).or_default() += 1;
+                    continue;
+                }
+            }
         }
         let (mut wall_mesh, mut roof_mesh) = (Mesh::default(), Mesh::default());
         let shp = roof::BuildingShape {

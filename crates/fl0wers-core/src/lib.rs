@@ -336,6 +336,26 @@ mod tests {
     }
 
     #[test]
+    fn a_grandstand_by_a_pitch_gets_seating() {
+        // the sample building as a grandstand, with a pitch just south of it
+        let stand = SAMPLE.replace(
+            r#"<tag k="building" v="yes"/><tag k="building:levels" v="4"/>"#,
+            r#"<tag k="building" v="grandstand"/><tag k="height" v="6"/>"#,
+        );
+        let pitch = r#"<node id="91" lat="38.34985" lon="38.3100"/><node id="92" lat="38.34985" lon="38.3102"/>
+<node id="93" lat="38.3496" lon="38.3102"/><node id="94" lat="38.3496" lon="38.3100"/>
+<way id="90"><nd ref="91"/><nd ref="94"/><nd ref="93"/><nd ref="92"/><nd ref="91"/><tag k="leisure" v="pitch"/></way>
+</osm>"#;
+        let with_pitch = stand.replace("</osm>", pitch);
+        let (_, st) = build_from_osm(&with_pitch, &BuildOptions::default()).unwrap();
+        assert_eq!(st.grandstands, 1);
+        assert_eq!(st.windows, 0, "seating, not a box with windows");
+        // no pitch in the map: the usual box
+        let (_, st) = build_from_osm(&stand, &BuildOptions::default()).unwrap();
+        assert_eq!(st.grandstands, 0);
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();
