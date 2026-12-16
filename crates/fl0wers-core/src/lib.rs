@@ -469,6 +469,28 @@ mod tests {
         assert!(canopy.0[2] < 0.1, "columns reach the ground");
         // the silo (20 m and a low cone) and the tank (10 m by default, as wide as drawn)
         let tanks = part("silos_tanks").mesh.bounds().unwrap();
+        // a pool too small for a rim (about 2.6 x 2.2 m, under 6 m²) is still drawn, as plain
+        // water
+        let tiny = osm.replace(
+            "</osm>",
+            r#"<node id="41" lat="38.3497" lon="38.3102"/><node id="42" lat="38.3497" lon="38.31023"/>
+<node id="43" lat="38.34972" lon="38.31023"/><node id="44" lat="38.34972" lon="38.3102"/>
+<way id="40"><nd ref="41"/><nd ref="42"/><nd ref="43"/><nd ref="44"/><nd ref="41"/><tag k="leisure" v="swimming_pool"/></way>
+</osm>"#,
+        );
+        let (sc2, _) = build_from_osm(&tiny, &BuildOptions::default()).unwrap();
+        let water = sc2
+            .parts
+            .iter()
+            .find(|p| p.name.starts_with("ground_pool"))
+            .expect("small pool kept");
+        assert_eq!(water.material.name, "pool_water");
+        let lo = water.mesh.bounds().unwrap().0[2];
+        assert!((lo - 0.05).abs() < 0.01, "on the ground: {lo}");
+        assert!(
+            !sc2.parts.iter().any(|p| p.name.starts_with("pool_rims")),
+            "no rim on it"
+        );
         assert!(tanks.1[2] > 20.0 && tanks.1[2] < 22.0, "{:?}", tanks);
     }
 
