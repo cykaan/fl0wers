@@ -236,6 +236,7 @@ fn key_en(k: &str) -> String {
         "ust" | "lento" => "head",
         "denizlik" | "denizlikler" => "sills",
         "cift" | "ikili" => "paired",
+        "acik" | "camsiz" => "open",
         "zemin_pencereleri" => "ground_windows",
         "siralar" | "pencere_siralari" => "rows",
         "zemin" | "zemin_kat" => "ground",
@@ -1979,7 +1980,7 @@ mod language_tests {
             "kimlik": "deneme",
             "ad": "Deneme evi",
             "akslar": {"en_az": 2.5, "en_cok": 3.0},
-            "pencereler": {"bicim": "yuvarlak_kemer"},
+            "pencereler": {"bicim": "yuvarlak_kemer", "açık": true},
             "zemin": "dükkan",
             "katlar": [
                 {"katlar": "0", "cephe": "ön", "dizilim": "pencere kapı pencere"},
@@ -1993,6 +1994,7 @@ mod language_tests {
         set.add_json(pack).unwrap();
         let s = set.get("deneme");
         assert_eq!(s.shape, Shape::RoundArch);
+        assert!(s.open_bays, "açık = open");
         assert_eq!(s.ground, Ground::Shopfront);
         assert_eq!(s.palette.len(), 4);
         assert_eq!(s.floors.len(), 2);
