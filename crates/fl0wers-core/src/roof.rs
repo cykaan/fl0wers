@@ -147,7 +147,7 @@ pub fn simplify(ring: &[P2]) -> Vec<P2> {
     pts
 }
 
-fn is_convex(ring: &[P2]) -> bool {
+pub fn is_convex(ring: &[P2]) -> bool {
     let n = ring.len();
     (0..n).all(|i| {
         let a = ring[i];
@@ -432,9 +432,10 @@ fn strip_of(ring: &[P2], o: P2, n: P2, lo: f64, hi: f64) -> Vec<P2> {
     clip(a, &|x| x <= hi, hi)
 }
 
-/// Stepped seating on a grandstand's footprint: rows of `row` metres rising from a front
-/// `front` metres high at the wall `edge` (the one facing the pitch) to `top` at the back.
-/// Each row is the footprint cut to a strip, raised to its height. Returns the rows built.
+/// Stepped seating on a convex grandstand footprint: rows about 0.85 m deep (2 to 40 of
+/// them) whose heights rise evenly from `front` at the wall `edge` (the one facing the pitch)
+/// to `top` at the back. Each row is the footprint cut to a strip, raised to its height.
+/// Returns the rows built.
 pub fn grandstand(ring: &[P2], edge: usize, z0: f64, front: f64, top: f64, m: &mut Mesh) -> usize {
     let n = ring.len();
     let (a, b) = (ring[edge], ring[(edge + 1) % n]);

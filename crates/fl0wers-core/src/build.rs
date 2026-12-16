@@ -1953,6 +1953,8 @@ fn build_map(
             && !c.is_part
             && c.holes.is_empty()
             && c.outer.len() <= 24
+            // the rows are strips cut from the outline: only a convex one cuts cleanly
+            && roof::is_convex(&c.outer)
             && !t.contains_key("roof:shape")
         {
             let n = c.outer.len();
@@ -1965,11 +1967,16 @@ fn build_map(
                     }
                     let out = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
                     let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-                    // a point 3 m out from the wall lies on a pitch, or a pitch is within 40 m
+                    // the nearest pitch that lies ahead of the wall (its middle in front),
+                    // with a point 3 m out from the wall on it or within 40 m of it
                     let p = [mid[0] + out[0] * 3.0, mid[1] + out[1] * 3.0];
                     let near = feats
                         .pitches
                         .iter()
+                        .filter(|r| {
+                            let q = roof::centroid(r);
+                            (q[0] - mid[0]) * out[0] + (q[1] - mid[1]) * out[1] > 0.0
+                        })
                         .map(|r| {
                             if roof::contains(r, p) {
                                 0.0
@@ -1978,13 +1985,7 @@ fn build_map(
                             }
                         })
                         .fold(f64::MAX, f64::min);
-                    // and the pitch lies in front of the wall, not behind it
-                    let ahead = feats.pitches.iter().any(|r| {
-                        let q = roof::centroid(r);
-                        (q[0] - mid[0]) * out[0] + (q[1] - mid[1]) * out[1] > 0.0
-                            && (roof::contains(r, p) || roof::dist_to_ring(r, p) <= 40.0)
-                    });
-                    (near <= 40.0 && ahead).then_some((e, near, l))
+                    (near <= 40.0).then_some((e, near, l))
                 })
                 // the nearest; between equals, the longest wall
                 .min_by(|x, y| x.1.total_cmp(&y.1).then(y.2.total_cmp(&x.2)));
