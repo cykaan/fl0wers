@@ -2011,6 +2011,12 @@ fn build_map(
                         .append(&seats);
                     st.grandstands += 1;
                     st.buildings += 1; // the end of the loop is skipped below
+                    if let Some(k) = pcg_i {
+                        p_buildings[k]["style"] = serde_json::json!("grandstand");
+                        p_buildings[k]["style_reason"] =
+                            serde_json::json!("stepped seating facing a mapped pitch");
+                        p_buildings[k]["roof"] = serde_json::json!("grandstand");
+                    }
                     *st.roofs.entry("grandstand".into()).or_default() += 1;
                     continue;
                 }

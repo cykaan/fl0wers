@@ -347,7 +347,16 @@ mod tests {
 <way id="90"><nd ref="91"/><nd ref="94"/><nd ref="93"/><nd ref="92"/><nd ref="91"/><tag k="leisure" v="pitch"/></way>
 </osm>"#;
         let with_pitch = stand.replace("</osm>", pitch);
-        let (_, st) = build_from_osm(&with_pitch, &BuildOptions::default()).unwrap();
+        let pcg = BuildOptions {
+            pcg: true,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(&with_pitch, &pcg).unwrap();
+        let b = &sc.pcg.as_ref().unwrap()["buildings"][0];
+        assert_eq!(
+            (b["style"].as_str(), b["roof"].as_str()),
+            (Some("grandstand"), Some("grandstand"))
+        );
         assert_eq!(st.grandstands, 1);
         assert_eq!(st.windows, 0, "seating, not a box with windows");
         assert_eq!(st.styles.get("grandstand"), Some(&1));
