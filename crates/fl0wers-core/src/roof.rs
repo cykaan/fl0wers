@@ -147,7 +147,7 @@ pub fn simplify(ring: &[P2]) -> Vec<P2> {
     pts
 }
 
-fn is_convex(ring: &[P2]) -> bool {
+pub fn is_convex(ring: &[P2]) -> bool {
     let n = ring.len();
     (0..n).all(|i| {
         let a = ring[i];
@@ -404,6 +404,68 @@ pub fn parapet(ring: &[P2], z: f64, h: f64, t: f64, m: &mut Mesh) {
         m.quad(f(d, z0), f(c, z0), f(c, z1), f(d, z1));
         m.quad(f(a, z1), f(b, z1), f(d, z1), f(c, z1));
     }
+}
+
+/// The part of a ring between two lines parallel to a direction: points `p` with
+/// `lo <= (p - o) . n <= hi` (Sutherland-Hodgman against the two half-planes).
+fn strip_of(ring: &[P2], o: P2, n: P2, lo: f64, hi: f64) -> Vec<P2> {
+    let d = |p: P2| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1];
+    let clip = |pts: Vec<P2>, keep: &dyn Fn(f64) -> bool, cut: f64| -> Vec<P2> {
+        let mut out = Vec::new();
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (da, db) = (d(a), d(b));
+            if keep(da) {
+                out.push(a);
+            }
+            if keep(da) != keep(db) {
+                let t = (cut - da) / (db - da);
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        out
+    };
+    let a = clip(ring.to_vec(), &|x| x >= lo, lo);
+    if a.len() < 3 {
+        return a;
+    }
+    clip(a, &|x| x <= hi, hi)
+}
+
+/// Stepped seating on a convex grandstand footprint: rows about 0.85 m deep (2 to 40 of
+/// them) whose heights rise evenly from `front` at the wall `edge` (the one facing the pitch)
+/// to `top` at the back. Each row is the footprint cut to a strip, raised to its height.
+/// Returns the rows built.
+pub fn grandstand(ring: &[P2], edge: usize, z0: f64, front: f64, top: f64, m: &mut Mesh) -> usize {
+    let n = ring.len();
+    let (a, b) = (ring[edge], ring[(edge + 1) % n]);
+    let l = len(sub(b, a));
+    if l < 2.0 || top <= front + 0.5 {
+        return 0;
+    }
+    // inward normal (the ring is counter-clockwise: outside is right of each edge)
+    let inn = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    let depth = ring
+        .iter()
+        .map(|p| (p[0] - a[0]) * inn[0] + (p[1] - a[1]) * inn[1])
+        .fold(0.0, f64::max);
+    if depth < 2.0 {
+        return 0;
+    }
+    let rows = ((depth / 0.85).floor() as usize).clamp(2, 40);
+    let step = depth / rows as f64;
+    let mut built = 0;
+    for k in 0..rows {
+        let piece = strip_of(ring, a, inn, k as f64 * step, (k + 1) as f64 * step);
+        let h = front + (top - front) * (k + 1) as f64 / rows as f64;
+        if piece.len() >= 3 {
+            if let Some(b) = mesh::extrude(&piece, z0, z0 + h) {
+                m.append(&b);
+                built += 1;
+            }
+        }
+    }
+    built
 }
 
 /// The point of the ring deepest inside it (on a coarse grid), with its distance to the
@@ -888,6 +950,33 @@ pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn grandstand_rows_rise_away_from_the_front() {
+        // 30 m wide, 10 m deep; front wall along y = 0 (edge 0, pitch to the south)
+        let r = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 10.0], [0.0, 10.0]];
+        let mut m = Mesh::default();
+        let rows = grandstand(&r, 0, 0.0, 0.8, 8.0, &mut m);
+        assert_eq!(rows, 11);
+        // the top of each row, by its distance from the front
+        let mut tops: Vec<(i64, i64)> = m
+            .positions
+            .iter()
+            .filter(|p| p[2] > 0.01)
+            .map(|p| ((p[1] * 10.0).round() as i64, (p[2] * 100.0).round() as i64))
+            .collect();
+        tops.sort();
+        let front = tops.iter().filter(|t| t.0 == 0).map(|t| t.1).max().unwrap();
+        let back = tops
+            .iter()
+            .filter(|t| t.0 == 100)
+            .map(|t| t.1)
+            .max()
+            .unwrap();
+        assert!(front < 200 && back == 800, "{front} {back}");
+        // too shallow or too low: nothing
+        assert_eq!(grandstand(&r, 0, 0.0, 0.8, 1.0, &mut Mesh::default()), 0);
+    }
 
     #[test]
     fn shape_on_matches_what_gets_built() {

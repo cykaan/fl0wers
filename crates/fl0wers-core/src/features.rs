@@ -36,6 +36,9 @@ pub struct Features {
     pub trees: Vec<(P2, Tags)>,
     /// Bridge decks: centre line, top height per point, half width.
     pub decks: Vec<(Vec<P2>, Vec<f64>, f64)>,
+    /// Pitches and running tracks (outer rings; not whole stadium grounds), for grandstands
+    /// to face.
+    pub pitches: Vec<Vec<P2>>,
 }
 
 impl Features {
@@ -997,6 +1000,9 @@ pub fn build(
             ring = clip_poly(&ring, q);
         }
         if ring.len() >= 3 {
+            if is(&w.tags, "leisure", &["pitch", "track"]) {
+                f.pitches.push(ring.clone());
+            }
             covers.push((ring, bin, mat, col, lift, tree_tags(&w.tags)));
             *f.counts.entry(label).or_default() += 1;
         }
@@ -1028,6 +1034,9 @@ pub fn build(
                 ring = clip_poly(&ring, q);
             }
             if ring.len() >= 3 {
+                if is(&r.tags, "leisure", &["pitch", "track"]) {
+                    f.pitches.push(ring.clone());
+                }
                 covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
                 any = true;
             }
