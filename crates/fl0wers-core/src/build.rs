@@ -1742,8 +1742,10 @@ fn build_map(
                 // roof's own mean (half the rise of a gable or lean-to, a third of a hip or
                 // pyramid, two thirds of a dome), at least 1.5 m (parapets, roof clutter),
                 // and round to whole storeys: the walls carry exactly that many floors.
+                // (the shape actually built: a sloped roof may fall back on this footprint)
+                let built = roof::shape_on(&c.outer, !c.holes.is_empty(), shape, roof_h);
                 let roof_mean = roof_h
-                    * match shape {
+                    * match built {
                         RoofShape::Flat => 0.0,
                         RoofShape::Gabled | RoofShape::Skillion => 0.5,
                         RoofShape::Dome | RoofShape::Onion | RoofShape::Mansard => 0.67,

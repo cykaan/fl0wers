@@ -595,22 +595,49 @@ pub fn orthogonal_rects(ring: &[P2]) -> Option<Vec<Vec<P2>>> {
     (rects.len() >= 2).then_some(rects)
 }
 
-/// Build walls and roof. Returns the roof shape actually used (falls back to flat
-/// when a sloped roof cannot be built on this footprint).
-pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofShape {
-    let outer = s.outer;
-    let mut used = s.roof;
-    if !s.holes.is_empty() && used.is_sloped() {
+/// The roof shape that [`build_shape`] will actually build on this footprint for a
+/// requested shape: sloped roofs fall back to simpler ones (or flat) where they cannot be
+/// built. Gabled and hipped stay so on right-angled L/T/U shapes (a cross roof).
+pub fn shape_on(outer: &[P2], has_holes: bool, wanted: RoofShape, roof_h: f64) -> RoofShape {
+    let mut used = wanted;
+    if has_holes && used.is_sloped() {
         used = RoofShape::Flat;
     }
     if used == RoofShape::Mansard && (!is_quad(outer) || short_long(outer).0 < 6.0) {
         // only on simple four-sided footprints wide enough for an attic; else hipped
         used = RoofShape::Hipped;
     }
-    if matches!(used, RoofShape::Gabled | RoofShape::Hipped)
-        && !is_quad(outer)
-        && s.holes.is_empty()
+    if matches!(used, RoofShape::Gabled | RoofShape::Hipped) && !is_quad(outer) {
+        if !has_holes && orthogonal_rects(outer).is_some() {
+            return used;
+        }
+        // Non-quad footprints: a hipped roof is approximated by a pyramid only when
+        // the shape is convex; otherwise keep it flat rather than invent geometry.
+        used = if is_convex(outer) {
+            RoofShape::Pyramidal
+        } else {
+            RoofShape::Flat
+        };
+    }
+    if matches!(
+        used,
+        RoofShape::Pyramidal | RoofShape::Dome | RoofShape::Onion | RoofShape::Cone
+    ) && !contains(outer, centroid(outer))
     {
+        used = RoofShape::Flat;
+    }
+    if used.is_sloped() && roof_h <= 0.01 {
+        used = RoofShape::Flat;
+    }
+    used
+}
+
+/// Build walls and roof. Returns the roof shape actually used (falls back to flat
+/// when a sloped roof cannot be built on this footprint).
+pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofShape {
+    let outer = s.outer;
+    let used = shape_on(outer, !s.holes.is_empty(), s.roof, s.roof_h);
+    if matches!(used, RoofShape::Gabled | RoofShape::Hipped) && !is_quad(outer) {
         // right-angled L/T/U shapes: one roof per covering rectangle, meeting as a cross roof
         if let Some(rects) = orthogonal_rects(outer) {
             let tops = vec![s.wall_top; outer.len()];
@@ -628,25 +655,6 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
             }
             return used;
         }
-    }
-    if matches!(used, RoofShape::Gabled | RoofShape::Hipped) && !is_quad(outer) {
-        // Non-quad footprints: a hipped roof is approximated by a pyramid only when
-        // the shape is convex; otherwise keep it flat rather than invent geometry.
-        used = if is_convex(outer) {
-            RoofShape::Pyramidal
-        } else {
-            RoofShape::Flat
-        };
-    }
-    if matches!(
-        used,
-        RoofShape::Pyramidal | RoofShape::Dome | RoofShape::Onion | RoofShape::Cone
-    ) && !contains(outer, centroid(outer))
-    {
-        used = RoofShape::Flat;
-    }
-    if used.is_sloped() && s.roof_h <= 0.01 {
-        used = RoofShape::Flat;
     }
 
     let z = s.wall_top;
@@ -880,6 +888,63 @@ pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn shape_on_matches_what_gets_built() {
+        // a chevron (not convex, not right-angled), a convex pentagon, an L, a rectangle
+        let chevron = vec![
+            [0.0, 0.0],
+            [10.0, 4.0],
+            [20.0, 0.0],
+            [20.0, 8.0],
+            [10.0, 12.0],
+            [0.0, 8.0],
+        ];
+        let penta = vec![
+            [0.0, 0.0],
+            [12.0, 0.0],
+            [15.0, 8.0],
+            [6.0, 14.0],
+            [-3.0, 8.0],
+        ];
+        let ell = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 8.0],
+            [8.0, 8.0],
+            [8.0, 20.0],
+            [0.0, 20.0],
+        ];
+        let rect = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
+        let g = RoofShape::Gabled;
+        assert_eq!(shape_on(&chevron, false, g, 4.0), RoofShape::Flat);
+        assert_eq!(shape_on(&penta, false, g, 4.0), RoofShape::Pyramidal);
+        assert_eq!(
+            shape_on(&penta, false, RoofShape::Mansard, 4.0),
+            RoofShape::Pyramidal
+        );
+        assert_eq!(shape_on(&ell, false, g, 4.0), RoofShape::Gabled);
+        assert_eq!(shape_on(&rect, false, g, 4.0), RoofShape::Gabled);
+        assert_eq!(shape_on(&rect, true, g, 4.0), RoofShape::Flat);
+        assert_eq!(shape_on(&rect, false, g, 0.0), RoofShape::Flat);
+        // and build_shape reports the same
+        for (ring, want) in [(&chevron, RoofShape::Flat), (&penta, RoofShape::Pyramidal)] {
+            let s = BuildingShape {
+                outer: ring,
+                holes: &[],
+                min_z: 0.0,
+                wall_top: 9.0,
+                roof: g,
+                roof_h: 4.0,
+                across: false,
+                direction: None,
+                eaves: 0.0,
+                eaves_from: 0.0,
+            };
+            let (mut w, mut r) = (Mesh::default(), Mesh::default());
+            assert_eq!(build_shape(&s, &mut w, &mut r), want);
+        }
+    }
 
     #[test]
     fn parapet_rises_above_the_roof_and_stays_inside() {
