@@ -375,6 +375,55 @@ mod tests {
         // no pitch in the map: the usual box
         let (_, st) = build_from_osm(&stand, &BuildOptions::default()).unwrap();
         assert_eq!(st.grandstands, 0);
+        // a full-size football pitch inside a running track (a road spans the area, so
+        // nothing is cut): the track is red tartan under the pitch, the pitch gets lines
+        // and goals
+        let ground = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3490" lon="38.3090"/><node id="2" lat="38.3504" lon="38.3112"/>
+<way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+<node id="11" lat="38.34935" lon="38.30955"/><node id="12" lat="38.34935" lon="38.31065"/>
+<node id="13" lat="38.35005" lon="38.31065"/><node id="14" lat="38.35005" lon="38.30955"/>
+<way id="10"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="leisure" v="track"/><tag k="sport" v="athletics"/></way>
+<node id="21" lat="38.3494" lon="38.3095"/><node id="22" lat="38.3494" lon="38.3107"/>
+<node id="23" lat="38.3500" lon="38.3107"/><node id="24" lat="38.3500" lon="38.3095"/>
+<way id="20"><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="21"/><tag k="leisure" v="pitch"/><tag k="sport" v="soccer"/></way>
+</osm>"#;
+        let (sc, _) = build_from_osm(ground, &BuildOptions::default()).unwrap();
+        let low = |n: &str| {
+            sc.parts
+                .iter()
+                .filter(|p| p.name.starts_with(n))
+                .filter_map(|p| p.mesh.bounds())
+                .map(|b| b.0[2])
+                .fold(f32::MAX, f32::min)
+        };
+        assert!(
+            sc.parts.iter().any(|p| p.name.starts_with("pitch_goals")),
+            "goals"
+        );
+        assert!(
+            low("ground_track") < low("ground_sport"),
+            "track under the pitch"
+        );
+        assert!(
+            low("pitch_lines") > low("ground_sport") && low("pitch_lines") < 1.0,
+            "lines on the pitch"
+        );
+        // a roofed stand: seating under a canopy at its full height
+        let roofed = with_pitch.replace(
+            r#"<tag k="height" v="6"/>"#,
+            r#"<tag k="height" v="6"/><tag k="covered" v="yes"/>"#,
+        );
+        let (sc, st) = build_from_osm(&roofed, &BuildOptions::default()).unwrap();
+        assert_eq!((st.grandstands, st.grandstands_roofed), (1, 1));
+        let top = sc
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("grandstand"))
+            .filter_map(|p| p.mesh.bounds())
+            .map(|b| b.1[2])
+            .fold(f32::MIN, f32::max);
+        assert!((top - 6.3).abs() < 0.01, "{top}");
     }
 
     #[test]

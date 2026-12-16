@@ -468,6 +468,31 @@ pub fn grandstand(ring: &[P2], edge: usize, z0: f64, front: f64, top: f64, m: &m
     built
 }
 
+/// The canopy of a roofed grandstand whose front is the wall `edge`: a back wall 0.3 m
+/// thick from the ground to `top`, and a 0.3 m roof slab over the whole footprint at `top`.
+pub fn grandstand_canopy(ring: &[P2], edge: usize, z0: f64, top: f64, m: &mut Mesh) {
+    let n = ring.len();
+    let (a, b) = (ring[edge], ring[(edge + 1) % n]);
+    let l = len(sub(b, a));
+    if l < 1e-6 || top <= z0 + 1.0 {
+        return;
+    }
+    let inn = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    let depth = ring
+        .iter()
+        .map(|p| (p[0] - a[0]) * inn[0] + (p[1] - a[1]) * inn[1])
+        .fold(0.0, f64::max);
+    let back = strip_of(ring, a, inn, depth - 0.3, depth + 1.0);
+    if back.len() >= 3 {
+        if let Some(w) = mesh::extrude(&back, z0, top) {
+            m.append(&w);
+        }
+    }
+    if let Some(slab) = mesh::extrude(ring, top, top + 0.3) {
+        m.append(&slab);
+    }
+}
+
 /// The point of the ring deepest inside it (on a coarse grid), with its distance to the
 /// edge: where a stairwell head or a tank fits best.
 pub fn deepest_point(outer: &[P2], holes: &[Vec<P2>]) -> Option<(P2, f64)> {
