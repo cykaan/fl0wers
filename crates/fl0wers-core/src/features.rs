@@ -422,8 +422,14 @@ fn football_markings(
             goals,
         );
     }
-    // each painted line, cut every 5 m so it follows the ground
-    for (p, q) in segs {
+    paint(&segs, w, &z, lines);
+    true
+}
+
+/// Painted lines on the ground: each segment a strip `w` wide at heights from `z`, cut every
+/// 5 m so it follows the ground.
+fn paint(segs: &[(P2, P2)], w: f64, z: &dyn Fn(P2) -> f32, lines: &mut Mesh) {
+    for &(p, q) in segs {
         let l = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
         if l < 1e-3 {
             continue;
@@ -441,6 +447,160 @@ fn football_markings(
             lines.quad(pt(a, 1.0), pt(a, -1.0), pt(b, -1.0), pt(b, 1.0));
         }
     }
+}
+
+/// A circle (or the pieces of it whose ends pass `keep`, by their `along` coordinate) around
+/// (cx, cy) in a court's own frame, as segments mapped by `at`.
+fn arc_segs(
+    segs: &mut Vec<(P2, P2)>,
+    at: &dyn Fn(f64, f64) -> P2,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    keep: &dyn Fn(f64, f64) -> bool,
+) {
+    let n = 40;
+    for i in 0..n {
+        let (t0, t1) = (
+            i as f64 / n as f64 * std::f64::consts::TAU,
+            (i + 1) as f64 / n as f64 * std::f64::consts::TAU,
+        );
+        let (a0, b0) = (cx + r * t0.cos(), cy + r * t0.sin());
+        let (a1, b1) = (cx + r * t1.cos(), cy + r * t1.sin());
+        if keep(a0, b0) && keep(a1, b1) {
+            segs.push((at(a0, b0), at(a1, b1)));
+        }
+    }
+}
+
+/// A court's frame from its outline: centre, long axis, length and width, if the outline is
+/// near-rectangular with a width/length ratio in `ratio` and a length in `lengths`.
+fn court_frame(
+    ring: &[P2],
+    lengths: std::ops::RangeInclusive<f64>,
+    ratio: std::ops::RangeInclusive<f64>,
+) -> Option<(P2, P2, f64, f64)> {
+    let (c, u, len, wid) = min_rect(ring)?;
+    let area = mesh::signed_area(ring).abs();
+    (lengths.contains(&len) && ratio.contains(&(wid / len)) && area >= 0.9 * len * wid)
+        .then_some((c, u, len, wid))
+}
+
+/// Basketball court lines (FIBA: 28 x 15 m, centre circle, three-point lines, keys) and a
+/// hoop at each end (pole, backboard and rim at 3.05 m), scaled down to fit a smaller court.
+fn basketball_markings(
+    ring: &[P2],
+    lift: f64,
+    gz: &dyn Fn(f64, f64) -> f64,
+    lines: &mut Mesh,
+    kit: &mut Mesh,
+) -> bool {
+    let Some((c, u, len, wid)) = court_frame(ring, 12.0..=40.0, 0.4..=0.75) else {
+        return false;
+    };
+    let v = [-u[1], u[0]];
+    let at = |a: f64, b: f64| [c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b];
+    let k = ((len - 1.0) / 28.0).min((wid - 1.0) / 15.0).min(1.0);
+    let (hl, hw) = (14.0 * k, 7.5 * k);
+    let mut segs: Vec<(P2, P2)> = Vec::new();
+    let corners = [at(-hl, -hw), at(hl, -hw), at(hl, hw), at(-hl, hw)];
+    for i in 0..4 {
+        segs.push((corners[i], corners[(i + 1) % 4]));
+    }
+    segs.push((at(0.0, -hw), at(0.0, hw)));
+    arc_segs(&mut segs, &at, 0.0, 0.0, 1.8 * k, &|_, _| true);
+    for side in [-1.0, 1.0] {
+        let g = side * hl;
+        let basket = g - side * 1.575 * k;
+        // the key: 5.8 m deep, 4.9 m wide, with its free-throw circle
+        let (d, h) = (g - side * 5.8 * k, 2.45 * k);
+        segs.push((at(g, -h), at(d, -h)));
+        segs.push((at(d, -h), at(d, h)));
+        segs.push((at(d, h), at(g, h)));
+        arc_segs(&mut segs, &at, d, 0.0, 1.8 * k, &|a, _| {
+            side * (a - d) <= 0.0
+        });
+        // the three-point line: 6.75 m round the basket, straight 0.9 m in from the sides
+        let (r3, side3) = (6.75 * k, hw - 0.9 * k);
+        arc_segs(&mut segs, &at, basket, 0.0, r3, &|a, b| {
+            side * (a - basket) <= 0.0 && b.abs() <= side3
+        });
+        let reach = basket - side * (r3 * r3 - side3 * side3).max(0.0).sqrt();
+        for s in [-1.0, 1.0] {
+            segs.push((at(g, s * side3), at(reach, s * side3)));
+        }
+        // the hoop: a pole behind the baseline (or on it), a backboard and the rim
+        let ang = v[1].atan2(v[0]);
+        let pole = at(g + side * 0.6, 0.0);
+        let board = at(g - side * 1.2 * k, 0.0);
+        let rim = at(basket, 0.0);
+        let gz0 = gz(pole[0], pole[1]);
+        crate::roof::block(pole, gz0, 0.15, 0.15, 3.3, ang, kit);
+        let arm = at(g - side * (1.2 * k - 0.3) / 2.0 + side * 0.3, 0.0);
+        crate::roof::block(arm, gz0 + 3.0, 0.1, 1.2 * k + 0.6, 0.1, ang, kit);
+        crate::roof::block(board, gz0 + 2.9, 1.8, 0.05, 1.05, ang, kit);
+        crate::roof::block(rim, gz0 + 3.03, 0.45, 0.45, 0.03, ang, kit);
+    }
+    paint(
+        &segs,
+        0.05,
+        &|p| (gz(p[0], p[1]) + lift + 0.02) as f32,
+        lines,
+    );
+    true
+}
+
+/// Tennis court lines (23.77 x 10.97 m doubles, 8.23 m singles, service lines 6.40 m from the
+/// net, centre service line and marks) and the net (posts and a 0.914-1.07 m net), scaled
+/// down to fit a smaller court.
+fn tennis_markings(
+    ring: &[P2],
+    lift: f64,
+    gz: &dyn Fn(f64, f64) -> f64,
+    lines: &mut Mesh,
+    kit: &mut Mesh,
+) -> bool {
+    let Some((c, u, len, wid)) = court_frame(ring, 15.0..=45.0, 0.3..=0.75) else {
+        return false;
+    };
+    let v = [-u[1], u[0]];
+    let at = |a: f64, b: f64| [c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b];
+    let k = ((len - 2.0) / 23.77).min((wid - 1.0) / 10.97).min(1.0);
+    let (hl, hw, hs, sv) = (11.885 * k, 5.485 * k, 4.115 * k, 6.40 * k);
+    let mut segs: Vec<(P2, P2)> = Vec::new();
+    let corners = [at(-hl, -hw), at(hl, -hw), at(hl, hw), at(-hl, hw)];
+    for i in 0..4 {
+        segs.push((corners[i], corners[(i + 1) % 4]));
+    }
+    for s in [-1.0, 1.0] {
+        segs.push((at(-hl, s * hs), at(hl, s * hs))); // singles sidelines
+        segs.push((at(s * sv, -hs), at(s * sv, hs))); // service lines
+        segs.push((at(s * hl, 0.0), at(s * (hl - 0.1), 0.0))); // centre marks
+    }
+    segs.push((at(-sv, 0.0), at(sv, 0.0))); // centre service line
+    paint(
+        &segs,
+        0.05,
+        &|p| (gz(p[0], p[1]) + lift + 0.02) as f32,
+        lines,
+    );
+    // the net across the middle, posts 0.914 m outside the doubles lines
+    let ang = u[1].atan2(u[0]);
+    let half = hw + 0.914;
+    for s in [-1.0, 1.0] {
+        let p = at(0.0, s * half);
+        crate::roof::block(p, gz(p[0], p[1]), 0.08, 0.08, 1.07, ang, kit);
+    }
+    let mid = at(0.0, 0.0);
+    crate::roof::block(
+        mid,
+        gz(mid[0], mid[1]) + 0.05,
+        0.03,
+        2.0 * half,
+        0.9,
+        ang,
+        kit,
+    );
     true
 }
 
@@ -1129,13 +1289,20 @@ pub fn build(
                 &["pitch", "track", "playground", "sports_centre", "stadium"],
             ) && !t.contains_key("building")
             {
-                return Some((
-                    "ground_sport",
-                    "sport_surface",
-                    [0.36, 0.56, 0.36],
-                    0.035,
-                    "pitches and playgrounds",
-                ));
+                // the surface the map gives, else grass green (each its own layer)
+                let (bin, mat, col) = match t.get("surface").map(String::as_str) {
+                    Some("clay") => ("ground_sport_clay", "sport_clay", [0.72, 0.40, 0.28]),
+                    Some("asphalt" | "concrete" | "paved" | "paving_stones") => {
+                        ("ground_sport_hard", "sport_hard", [0.46, 0.47, 0.48])
+                    }
+                    Some("tartan") => ("ground_sport_tartan", "sport_tartan", [0.66, 0.31, 0.24]),
+                    Some("acrylic" | "hard") => {
+                        ("ground_sport_acrylic", "sport_acrylic", [0.30, 0.45, 0.58])
+                    }
+                    Some("sand") => ("ground_sport_sand", "sport_sand", [0.82, 0.74, 0.55]),
+                    _ => ("ground_sport", "sport_surface", [0.36, 0.56, 0.36]),
+                };
+                return Some((bin, mat, col, 0.035, "pitches and playgrounds"));
             }
             if is(t, "place", &["square"])
                 || (is(t, "highway", &["pedestrian", "footway"]) && is(t, "area", &["yes"]))
@@ -1151,6 +1318,8 @@ pub fn build(
         };
     let mut covers: Vec<Cover> = Vec::new();
     let mut football: Vec<Vec<P2>> = Vec::new();
+    // basketball and tennis courts: (ring, true for basketball)
+    let mut courts: Vec<(Vec<P2>, bool)> = Vec::new();
     for w in &osm.ways {
         if w.refs.len() < 4 || w.refs.first() != w.refs.last() {
             continue;
@@ -1168,6 +1337,16 @@ pub fn build(
         if ring.len() >= 3 {
             if is(&w.tags, "leisure", &["pitch", "track"]) {
                 f.pitches.push(ring.clone());
+            }
+            if is(&w.tags, "leisure", &["pitch"]) && ring == whole {
+                let (bb, tn) = (
+                    has_sport(&w.tags, &["basketball"]),
+                    has_sport(&w.tags, &["tennis"]),
+                );
+                // one kind of court only: a multi-sport pitch says nothing of its lines
+                if bb != tn && !has_sport(&w.tags, &["soccer"]) {
+                    courts.push((ring.clone(), bb));
+                }
             }
             // markings only on a whole pitch: a cut one would put them on the cut edge
             if is(&w.tags, "leisure", &["pitch"]) && has_sport(&w.tags, &["soccer"]) {
@@ -1230,6 +1409,26 @@ pub fn build(
             }
         }
         if any {
+            *f.counts.entry(label).or_default() += 1;
+        }
+    }
+    for (ring, basketball) in &courts {
+        let (mut lines, mut kit) = (Mesh::default(), Mesh::default());
+        let ok = if *basketball {
+            basketball_markings(ring, 0.035, gz, &mut lines, &mut kit)
+        } else {
+            tennis_markings(ring, 0.035, gz, &mut lines, &mut kit)
+        };
+        if ok {
+            bins.get("pitch_lines", "line_paint", [0.93, 0.93, 0.90], 0.8)
+                .append(&lines);
+            bins.get("pitch_goals", "goal_frame", [0.95, 0.95, 0.95], 0.5)
+                .append(&kit);
+            let label = if *basketball {
+                "basketball courts marked"
+            } else {
+                "tennis courts marked"
+            };
             *f.counts.entry(label).or_default() += 1;
         }
     }
@@ -2058,6 +2257,34 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn basketball_and_tennis_courts_get_lines_and_kit() {
+        let flat = |_: f64, _: f64| 0.0;
+        // a 30 x 17 m basketball area: a full 28 x 15 court fits
+        let bb = vec![[-15.0, -8.5], [15.0, -8.5], [15.0, 8.5], [-15.0, 8.5]];
+        let (mut lines, mut kit) = (Mesh::default(), Mesh::default());
+        assert!(basketball_markings(&bb, 0.035, &flat, &mut lines, &mut kit));
+        for p in &lines.positions {
+            assert!(p[0].abs() <= 14.05 && p[1].abs() <= 7.55, "{p:?}");
+        }
+        let top = kit.bounds().unwrap().1[2];
+        assert!((top - 3.95).abs() < 0.02, "backboard top {top}");
+        // a 36 x 18 m tennis area: a full doubles court and a net of about a metre
+        let tn = vec![[-18.0, -9.0], [18.0, -9.0], [18.0, 9.0], [-18.0, 9.0]];
+        let (mut lines, mut kit) = (Mesh::default(), Mesh::default());
+        assert!(tennis_markings(&tn, 0.035, &flat, &mut lines, &mut kit));
+        for p in &lines.positions {
+            assert!(p[0].abs() <= 11.91 && p[1].abs() <= 5.51, "{p:?}");
+        }
+        let (lo, hi) = kit.bounds().unwrap();
+        assert!((hi[2] - 1.07).abs() < 0.01 && lo[2].abs() < 0.01);
+        assert!((hi[1] - lo[1] - (10.97 + 2.0 * 0.914 + 0.08)).abs() < 0.05);
+        // a square is neither
+        let sq = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+        assert!(!basketball_markings(&sq, 0.0, &flat, &mut lines, &mut kit));
+        assert!(!tennis_markings(&sq, 0.0, &flat, &mut lines, &mut kit));
+    }
 
     #[test]
     fn several_sports_on_one_pitch() {
