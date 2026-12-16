@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(st.heights_from_levels, 1);
         assert_eq!(st.roads, 1);
         assert_eq!(st.trees, 1);
-        // 4 levels x 3 m = 12 m tall (the walls; a tree may stand taller).
+        // 4 levels x 3 m = 12 m of walls (a tree may stand taller).
         let top = scene
             .parts
             .iter()
@@ -160,8 +160,9 @@ mod tests {
             .filter_map(|p| p.mesh.bounds())
             .map(|b| b.1[2])
             .fold(f32::MIN, f32::max);
+        // a block of four storeys carries a 2.7 m stairwell head on its flat roof
         assert!(
-            (top - 12.0).abs() < 0.01,
+            (top - 14.7).abs() < 0.01,
             "height {top} (scene {:?})",
             st.size_m
         );

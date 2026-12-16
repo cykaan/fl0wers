@@ -403,6 +403,10 @@ pub struct Stats {
     pub gameplay: [usize; 3],
     /// Workshop halls given a sawtooth roof.
     pub sawtooth_roofs: usize,
+    /// Flat roofs given a low parapet wall round the edge.
+    pub parapets: usize,
+    /// Flat roofs of blocks of four storeys or more given a stairwell head.
+    pub roof_heads: usize,
     /// Buildings drawn plain because the map said too little.
     pub styles_unsure: usize,
     /// Per building (OSM way id): the style, how sure, and why.
@@ -1862,8 +1866,15 @@ fn build_map(
             st.roofs_simplified += 1;
         }
         // Roof colour follows the shape actually built (a flat fallback is not tiled).
+        // flat roofs differ a little building to building (screed, tar, gravel)
+        const FLAT_TONES: [[f32; 3]; 4] = [
+            C_FLAT_ROOF,
+            [0.52, 0.51, 0.50],
+            [0.63, 0.61, 0.58],
+            [0.47, 0.47, 0.48],
+        ];
         let roof_default = match used {
-            RoofShape::Flat => C_FLAT_ROOF,
+            RoofShape::Flat => FLAT_TONES[(bseed(c, "flat-roof") % 4) as usize],
             RoofShape::Dome | RoofShape::Onion | RoofShape::Cone => C_LEAD,
             _ => C_TILE,
         };
@@ -1936,6 +1947,52 @@ fn build_map(
                     st.sawtooth_roofs += 1;
                 }
             }
+        }
+        // A flat roof is edged by a parapet, and a block of four storeys or more has a
+        // stairwell head on top (the stairs and lift must reach the roof). Only on
+        // ordinary buildings: places of worship and styles with their own roof dress
+        // keep theirs.
+        if used == RoofShape::Flat
+            && !worship
+            && !c.is_part
+            && area >= 20.0
+            && c.outer.len() <= 64
+            && sty.is_none_or(|s| s.roof_domes.is_none() && s.sawtooth.is_none())
+            && !t.contains_key("roof:shape")
+        {
+            let mut extra = Mesh::default();
+            let ph = if area > 2000.0 { 1.0 } else { 0.8 };
+            let mut edge = Mesh::default();
+            roof::parapet(&c.outer, wall_top, ph, 0.22, &mut edge);
+            edge.lift(lift);
+            // own part (same colour as the walls) so exporters can leave it out
+            bins.get(mat(
+                &format!("parapets_{}", colour_key(wall_c)),
+                wall_c,
+                0.9,
+            ))
+            .append(&edge);
+            st.parapets += 1;
+            let storeys = (wall_top - min_z) / lh;
+            if storeys >= 3.5 && (60.0..5000.0).contains(&area) {
+                if let Some((p, d)) = roof::deepest_point(&c.outer, &c.holes) {
+                    if d >= 2.4 {
+                        // turned with the longest wall
+                        let n = c.outer.len();
+                        let a = (0..n)
+                            .map(|k| {
+                                let (u, v) = (c.outer[k], c.outer[(k + 1) % n]);
+                                (v[0] - u[0], v[1] - u[1])
+                            })
+                            .max_by(|x, y| x.0.hypot(x.1).total_cmp(&y.0.hypot(y.1)))
+                            .map(|e| e.1.atan2(e.0))
+                            .unwrap_or(0.0);
+                        roof::block(p, wall_top, 3.8, 2.8, 2.7, a, &mut extra);
+                        st.roof_heads += 1;
+                    }
+                }
+            }
+            wall_mesh.append(&extra);
         }
         *st.roofs.entry(used.name().into()).or_default() += 1;
         // facade relief seen in photos (bay windows, projecting entrance blocks)

@@ -386,6 +386,75 @@ pub fn offset_ring(ring: &[P2], d: f64) -> Vec<P2> {
         .collect()
 }
 
+/// A low wall round a flat roof: `h` high and `t` thick, standing on the wall top `z` along
+/// the outer ring (counter-clockwise). Outer face, inner face and a cap.
+pub fn parapet(ring: &[P2], z: f64, h: f64, t: f64, m: &mut Mesh) {
+    if ring.len() < 3 {
+        return;
+    }
+    let (z0, z1) = (z as f32, (z + h) as f32);
+    let inner = offset_ring(ring, -t);
+    let f = |p: P2, z: f32| [p[0] as f32, p[1] as f32, z];
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let (c, d) = (inner[i], inner[(i + 1) % n]);
+        // the outer face continues the wall; the inner one looks into the roof
+        m.quad(f(a, z0), f(b, z0), f(b, z1), f(a, z1));
+        m.quad(f(d, z0), f(c, z0), f(c, z1), f(d, z1));
+        m.quad(f(a, z1), f(b, z1), f(d, z1), f(c, z1));
+    }
+}
+
+/// The point of the ring deepest inside it (on a coarse grid), with its distance to the
+/// edge: where a stairwell head or a tank fits best.
+pub fn deepest_point(outer: &[P2], holes: &[Vec<P2>]) -> Option<(P2, f64)> {
+    let (x0, y0, x1, y1) = outer
+        .iter()
+        .fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |a, p| {
+            (a.0.min(p[0]), a.1.min(p[1]), a.2.max(p[0]), a.3.max(p[1]))
+        });
+    let step = ((x1 - x0).max(y1 - y0) / 12.0).max(0.5);
+    let mut best: Option<(P2, f64, f64)> = None;
+    let mut y = y0 + step / 2.0;
+    while y < y1 {
+        let mut x = x0 + step / 2.0;
+        while x < x1 {
+            let p = [x, y];
+            if contains(outer, p) && !holes.iter().any(|h| contains(h, p)) {
+                let d = holes
+                    .iter()
+                    .map(|h| dist_to_ring(h, p))
+                    .fold(dist_to_ring(outer, p), f64::min);
+                // ties (a long plateau) go to the point nearest the middle
+                let mid = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+                let score = d - 1e-3 * len(sub(p, mid));
+                if best.is_none_or(|b| score > b.2) {
+                    best = Some((p, d, score));
+                }
+            }
+            x += step;
+        }
+        y += step;
+    }
+    best.map(|b| (b.0, b.1))
+}
+
+/// A box `w` x `d` x `h` standing at `p` on height `z`, turned by `a` (radians).
+pub fn block(p: P2, z: f64, w: f64, d: f64, h: f64, a: f64, m: &mut Mesh) {
+    let (c, s) = (a.cos(), a.sin());
+    let corner = |u: f64, v: f64| [p[0] + u * c - v * s, p[1] + u * s + v * c];
+    let r = [
+        corner(-w / 2.0, -d / 2.0),
+        corner(w / 2.0, -d / 2.0),
+        corner(w / 2.0, d / 2.0),
+        corner(-w / 2.0, d / 2.0),
+    ];
+    if let Some(b) = crate::mesh::extrude(&r, z, z + h) {
+        m.append(&b);
+    }
+}
+
 /// Distance from a point to the nearest edge of a ring.
 pub fn dist_to_ring(ring: &[P2], p: P2) -> f64 {
     let n = ring.len();
@@ -811,6 +880,25 @@ pub fn dome_on_top(centre: P2, r: f64, z: f64, roof: &mut Mesh) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn parapet_rises_above_the_roof_and_stays_inside() {
+        let sq = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]];
+        let mut m = Mesh::default();
+        parapet(&sq, 9.0, 0.8, 0.22, &mut m);
+        assert_eq!(m.indices.len(), 4 * 3 * 6);
+        for p in &m.positions {
+            assert!((9.0..=9.8001).contains(&(p[2] as f64)));
+            assert!(p[0] >= -1e-4 && p[0] <= 10.0001 && p[1] >= -1e-4 && p[1] <= 8.0001);
+        }
+        let (c, d) = deepest_point(&sq, &[]).unwrap();
+        assert!(
+            (c[0] - 5.0).abs() < 1.0 && (c[1] - 4.0).abs() < 1.0 && d > 3.0,
+            "{c:?} {d}"
+        );
+        assert!((c[0] - 5.0).abs() < 1.0 && (c[1] - 4.0).abs() < 1.0 && d > 3.0);
+    }
+
     use super::*;
 
     #[test]

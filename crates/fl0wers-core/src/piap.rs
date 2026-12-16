@@ -834,6 +834,9 @@ pub fn export(
             || n.starts_with("interior_")
             || n.starts_with("gameplay")
             || part.material.name == "road_marking"
+            // flat-roof parapets: a low edge only seen up close, where the game builds
+            // its own kit facades; they would add about 40% to the city mesh
+            || part.material.name.starts_with("parapets")
         {
             continue;
         }
