@@ -1,0 +1,14 @@
+{
+  "id": "parking_garage",
+  "name": "Multi-storey car park",
+  "aliases": ["parking", "car_park", "otopark", "katlı otopark"],
+  "about": "Open decks between concrete floor slabs: on every storey a wide unglazed opening fills each bay between the columns (dark, no glass, no frames), with a parapet band below. Flat roof, no balconies.",
+  "storey_height": 3.0,
+  "default_storeys": 4,
+  "bays": {"min": 4.8, "max": 6.0, "margin": 0.5},
+  "windows": {"shape": "rect", "width": 0.9, "min_width": 3.5, "max_width": 5.6, "sill": 1.05, "head": 2.65, "sills": false, "open": true},
+  "ground": "windows",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "flat"},
+  "palette": ["#bfbcb5", "#b3b0aa", "#c9c6bf"]
+}

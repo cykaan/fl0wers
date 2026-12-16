@@ -76,6 +76,8 @@ pub struct Style {
     pub balcony_depth: f64,
     /// Two narrow panes per bay instead of one.
     pub paired: bool,
+    /// Unglazed openings (car park decks): the windows are dark voids, without frames.
+    pub open_bays: bool,
     /// Ground-floor windows (sill, head, width) when they differ from the floors above.
     pub ground_windows: Option<(f64, f64, f64)>,
     /// Upper storeys project over the street (cumba / jetty): depth in metres, first storey
@@ -658,6 +660,7 @@ impl Style {
             raw: v.clone(),
             dynamic,
             paired: win.get("paired").and_then(|x| x.as_bool()).unwrap_or(false),
+            open_bays: win.get("open").and_then(|x| x.as_bool()).unwrap_or(false),
             ground_windows: gw.map(|g| {
                 (
                     num(g, "sill", 1.2),
@@ -768,7 +771,8 @@ pub const FORMAT_HELP: &str = r##"A style pack is a JSON object (or a list of th
   bays            {"min", "max", "margin"}: window spacing along a wall, metres (1.2-12)
   windows         {"shape": "rect"|"round_arch"|"pointed_arch", "width": fraction of a bay,
                    "min_width", "max_width" (m), "sill", "head" (m above each floor),
-                   "sills": bool, "paired": bool (two narrow panes per bay)}
+                   "sills": bool, "paired": bool (two narrow panes per bay),
+                   "open": bool (unglazed dark openings, no frames: car park decks)}
   ground_windows  {"sill", "head", "width"}: ground-floor windows when they differ
   rows            [{"z0", "z1", "width", "min_width", "max_width", "min_wall"}]: fixed window
                    rows instead of storeys (halls: mosques, churches, workshops)
@@ -803,7 +807,7 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 26] = [
+pub const BUILTIN: [&str; 27] = [
     include_str!("../styles/arab_block.json"),
     include_str!("../styles/arab_house.json"),
     include_str!("../styles/lebanese_house.json"),
@@ -827,6 +831,7 @@ pub const BUILTIN: [&str; 26] = [
     include_str!("../styles/apartment.json"),
     include_str!("../styles/house.json"),
     include_str!("../styles/shop_apartment.json"),
+    include_str!("../styles/parking_garage.json"),
     include_str!("../styles/generic.json"),
     include_str!("../styles/plain.json"),
     include_str!("../styles/mosque.json"),
@@ -1155,6 +1160,18 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         if let Some(kind) = get("office").filter(|k| *k != "government") {
             return choice("office", 0.8, format!("office={kind} on the building"));
         }
+    }
+    // 2b. a multi-storey car park: building=parking, or a building tagged as one
+    let car_park = b == "parking"
+        || (get("amenity") == Some("parking")
+            && matches!(get("parking"), Some("multi-storey") | Some("multi_storey")));
+    if car_park && !f.is_part && set.styles.contains_key("parking_garage") {
+        let why = if b == "parking" {
+            "building=parking".to_string()
+        } else {
+            "amenity=parking, parking=multi-storey".to_string()
+        };
+        return choice("parking_garage", 0.85, why);
     }
     // 3. Ottoman monuments: medreses, hans, hamams, tombs
     let tomb = matches!(b, "mausoleum" | "tomb")
@@ -1626,7 +1643,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 26);
+        assert_eq!(s.styles.len(), 27);
         assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
         assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");

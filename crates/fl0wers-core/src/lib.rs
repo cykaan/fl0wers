@@ -282,6 +282,23 @@ mod tests {
     }
 
     #[test]
+    fn a_car_park_gets_open_decks() {
+        let osm = SAMPLE.replace(
+            r#"<tag k="building" v="yes"/>"#,
+            r#"<tag k="building" v="parking"/>"#,
+        );
+        let (scene, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        assert_eq!(st.styles.get("parking_garage"), Some(&1));
+        let part = |n: &str| scene.parts.iter().find(|p| p.name.starts_with(n));
+        let open = part("facade_openings").expect("dark openings");
+        assert!(
+            open.mesh.indices.len() >= 6 * 4 * 2,
+            "an opening per bay and storey"
+        );
+        assert!(part("facade_glass").is_none(), "no glass on open decks");
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();

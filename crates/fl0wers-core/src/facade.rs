@@ -96,6 +96,8 @@ pub struct FacadeMeshes {
     pub frame: Mesh,
     pub slab: Mesh,
     pub door: Mesh,
+    /// Unglazed openings (car park decks), drawn dark.
+    pub void: Mesh,
     /// Where the doors are: (x, y, outward normal x, y, half width, height above the
     /// wall's foot), for gameplay markers and door openings.
     pub doors_at: Vec<[f64; 6]>,
