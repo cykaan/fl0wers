@@ -409,6 +409,24 @@ mod tests {
             low("pitch_lines") > low("ground_sport") && low("pitch_lines") < 1.0,
             "lines on the pitch"
         );
+        let marked = |xml: &str| {
+            let (sc, _) = build_from_osm(xml, &BuildOptions::default()).unwrap();
+            sc.parts.iter().any(|p| p.name.starts_with("pitch_lines"))
+        };
+        // a pitch cut by the area (the road, and so the area, ends half way) is not marked
+        let cut = ground.replace(
+            r#"<node id="2" lat="38.3504" lon="38.3112"/>"#,
+            r#"<node id="2" lat="38.3504" lon="38.3100"/>"#,
+        );
+        assert!(!marked(&cut), "a cut pitch gets no lines on its cut edge");
+        // the same pitch mapped as a multipolygon relation is marked
+        let rel = ground.replace(
+            r#"<nd ref="21"/><tag k="leisure" v="pitch"/><tag k="sport" v="soccer"/></way>"#,
+            r#"<nd ref="21"/></way>
+<relation id="7"><member type="way" ref="20" role="outer"/><tag k="type" v="multipolygon"/><tag k="leisure" v="pitch"/><tag k="sport" v="soccer"/></relation>"#,
+        );
+        assert!(rel.contains("<relation"));
+        assert!(marked(&rel), "a pitch mapped as a relation is marked");
         // a roofed stand: seating under a canopy at its full height
         let roofed = with_pitch.replace(
             r#"<tag k="height" v="6"/>"#,

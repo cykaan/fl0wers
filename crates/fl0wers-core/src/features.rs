@@ -1153,6 +1153,7 @@ pub fn build(
         let Some(mut ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
             continue;
         };
+        let whole = ring.clone();
         if let Some(q) = clip {
             ring = clip_poly(&ring, q);
         }
@@ -1160,7 +1161,11 @@ pub fn build(
             if is(&w.tags, "leisure", &["pitch", "track"]) {
                 f.pitches.push(ring.clone());
             }
-            if is(&w.tags, "leisure", &["pitch"]) && is(&w.tags, "sport", &["soccer"]) {
+            // markings only on a whole pitch: a cut one would put them on the cut edge
+            if is(&w.tags, "leisure", &["pitch"])
+                && is(&w.tags, "sport", &["soccer"])
+                && ring == whole
+            {
                 football.push(ring.clone());
             }
             covers.push((ring, bin, mat, col, lift, tree_tags(&w.tags)));
@@ -1190,12 +1195,19 @@ pub fn build(
             let Some(mut ring) = line_of(&ring_ids[..ring_ids.len().saturating_sub(1)]) else {
                 continue;
             };
+            let whole = ring.clone();
             if let Some(q) = clip {
                 ring = clip_poly(&ring, q);
             }
             if ring.len() >= 3 {
                 if is(&r.tags, "leisure", &["pitch", "track"]) {
                     f.pitches.push(ring.clone());
+                }
+                if is(&r.tags, "leisure", &["pitch"])
+                    && is(&r.tags, "sport", &["soccer"])
+                    && ring == whole
+                {
+                    football.push(ring.clone());
                 }
                 covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
                 any = true;
