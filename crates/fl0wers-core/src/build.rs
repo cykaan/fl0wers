@@ -407,6 +407,8 @@ pub struct Stats {
     pub parapets: usize,
     /// Grid heights not used: a large footprint at ground level (built after the survey).
     pub grid_heights_doubted: usize,
+    /// Towers on a podium: the facade starts on the podium's roof.
+    pub towers_on_podiums: usize,
     /// Flat roofs of blocks of four storeys or more given a stairwell head.
     pub roof_heads: usize,
     /// Buildings drawn plain because the map said too little.
@@ -2074,11 +2076,37 @@ fn build_map(
                 if !c.is_part || c.way != 0 {
                     st.style_choices.push((c.way, ch.clone()));
                 }
+                // A tower standing on a podium (its outline wholly inside a larger, lower
+                // building): the podium is not a party wall, and the facade starts on the
+                // podium's roof.
+                let podium = (!c.is_part)
+                    .then(|| grid.get(&cell(ctr[0], ctr[1])))
+                    .flatten()
+                    .and_then(|v| {
+                        v.iter().copied().find(|&j| {
+                            let o = &cands[j];
+                            j != i
+                                && !o.is_part
+                                && mesh::signed_area(&o.outer).abs() >= 1.5 * area
+                                && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
+                        })
+                    })
+                    .map(|j| {
+                        let o = &cands[j].tags;
+                        let h = parse_num(o, "height")
+                            .or_else(|| parse_num(o, "building:levels").map(|l| l * lh))
+                            .unwrap_or(opts.default_levels as f64 * lh);
+                        (j, h)
+                    })
+                    .filter(|&(_, h)| h + lh <= wall_top - min_z);
+                if podium.is_some() {
+                    st.towers_on_podiums += 1;
+                }
                 let blocked = |p: P2| -> bool {
                     grid.get(&cell(p[0], p[1]))
                         .map(|v| {
                             v.iter().any(|&j| {
-                                j != i && {
+                                j != i && podium.is_none_or(|(pj, _)| pj != j) && {
                                     let o = &cands[j];
                                     p[0] >= o.bbox[0]
                                         && p[0] <= o.bbox[2]
@@ -2132,7 +2160,7 @@ fn build_map(
                 }
                 let inp = facade::FacadeInput {
                     rings: &rings,
-                    min_z,
+                    min_z: min_z + podium.map_or(0.0, |(_, h)| h),
                     wall_top,
                     level_height: lh,
                     levels: lv,

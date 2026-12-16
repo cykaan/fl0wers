@@ -125,6 +125,53 @@ mod tests {
     }
 
     #[test]
+    fn a_tower_on_a_podium_gets_windows() {
+        // a 4-storey podium (~44 x 35 m) with a 20-storey tower (~13 x 11 m) inside it
+        let ring = |id: i64, la0: f64, lo0: f64, la1: f64, lo1: f64| {
+            format!(
+                r#"<node id="{a}" lat="{la0}" lon="{lo0}"/><node id="{b}" lat="{la0}" lon="{lo1}"/>
+<node id="{c}" lat="{la1}" lon="{lo1}"/><node id="{d}" lat="{la1}" lon="{lo0}"/>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                d = id * 10 + 4
+            )
+        };
+        let way = |id: i64, levels: u32| {
+            format!(
+                r#"<way id="{id}"><nd ref="{a}"/><nd ref="{b}"/><nd ref="{c}"/><nd ref="{d}"/><nd ref="{a}"/>
+<tag k="building" v="yes"/><tag k="building:levels" v="{levels}"/></way>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                d = id * 10 + 4
+            )
+        };
+        let osm = |tower: bool| {
+            let mut s = String::from("<osm version=\"0.6\">");
+            s += &ring(1, 38.3500, 38.3100, 38.3504, 38.3104);
+            if tower {
+                s += &ring(2, 38.3501, 38.3101, 38.3502, 38.31025);
+            }
+            s += &way(1, 4);
+            if tower {
+                s += &way(2, 20);
+            }
+            s + "</osm>"
+        };
+        let (_, alone) = build_from_osm(&osm(false), &BuildOptions::default()).unwrap();
+        let (_, both) = build_from_osm(&osm(true), &BuildOptions::default()).unwrap();
+        assert_eq!(both.towers_on_podiums, 1);
+        // 16 storeys above the podium on four walls: over 100 more windows (none if blind)
+        assert!(
+            both.windows > alone.windows + 100,
+            "{} vs {}",
+            both.windows,
+            alone.windows
+        );
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();
