@@ -382,8 +382,10 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "asphalt" | "parking_asphalt" | "road_marking" => "yol".into(),
         "ground" | "dirt" | "sand" => "zemin".into(),
         "grass" | "meadow" | "pitch" => "yesil".into(),
-        "water" => "su".into(),
-        "paving" | "bridge_concrete" | "stairs_concrete" | "concrete" | "kerb" => "beton".into(),
+        "water" | "pool_water" => "su".into(),
+        "paving" | "bridge_concrete" | "stairs_concrete" | "concrete" | "kerb" | "pool_coping" => {
+            "beton".into()
+        }
         "stone_wall" | "fountain_stone" => "tas".into(),
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" => "celik".into(),
         "sign_paint" | "kiosk_paint" => "pano".into(),

@@ -645,6 +645,60 @@ fn tennis_markings(
     true
 }
 
+/// An outdoor swimming pool on its outline: a 0.4 m stone rim standing 0.25 m above the
+/// ground, its inner face down to the water, and the water surface just above the ground.
+/// The ground under a pool is taken as level (its lowest point). False for an outline too
+/// small or too thin to hold a rim.
+fn pool(ring: &[P2], gz: &dyn Fn(f64, f64) -> f64, rim: &mut Mesh, water: &mut Mesh) -> bool {
+    let mut r = ring.to_vec();
+    if mesh::signed_area(&r) < 0.0 {
+        r.reverse();
+    }
+    if r.len() < 3 || mesh::signed_area(&r) < 6.0 {
+        return false;
+    }
+    let inner = crate::roof::offset_ring(&r, -0.4);
+    if mesh::signed_area(&inner) < 2.0 {
+        return false;
+    }
+    let g = r.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
+    // (the ground plane is not cut, so the water sits just above it and the rim stands
+    // 0.25 m proud, a raised pool edge)
+    let (top, wl) = ((g + 0.25) as f32, (g + 0.03) as f32);
+    let n = r.len();
+    let f = |p: P2, z: f32| [p[0] as f32, p[1] as f32, z];
+    for i in 0..n {
+        let j = (i + 1) % n;
+        // the rim's top, its outer edge, and the basin wall below its inner edge
+        rim.quad(
+            f(r[i], top),
+            f(r[j], top),
+            f(inner[j], top),
+            f(inner[i], top),
+        );
+        rim.quad(
+            f(r[i], g as f32),
+            f(r[j], g as f32),
+            f(r[j], top),
+            f(r[i], top),
+        );
+        rim.quad(
+            f(inner[j], wl),
+            f(inner[i], wl),
+            f(inner[i], top),
+            f(inner[j], top),
+        );
+    }
+    let flat: Vec<f64> = inner.iter().flat_map(|p| [p[0], p[1]]).collect();
+    let Ok(tris) = earcutr::earcut(&flat, &[], 2) else {
+        return false;
+    };
+    for t in tris.chunks(3) {
+        water.tri(f(inner[t[0]], wl), f(inner[t[1]], wl), f(inner[t[2]], wl));
+    }
+    true
+}
+
 /// A flat cover (park, water, square) lying on the ground, triangulated and draped.
 fn cover(ring: &[P2], lift: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
     let mut m = Mesh::default();
@@ -1279,6 +1333,19 @@ pub fn build(
                     "parking areas",
                 ));
             }
+            // an outdoor swimming pool: drawn below with its rim and basin
+            if is(t, "leisure", &["swimming_pool"])
+                && !is(t, "indoor", &["yes"])
+                && !is(t, "covered", &["yes"])
+            {
+                return Some((
+                    "ground_pool",
+                    "pool_water",
+                    [0.30, 0.62, 0.78],
+                    0.0,
+                    "swimming pools",
+                ));
+            }
             if is(t, "natural", &["water"])
                 || t.contains_key("water")
                 || is(t, "landuse", &["reservoir", "basin"])
@@ -1516,6 +1583,15 @@ pub fn build(
         }
     }
     for (ring, bin, mat, col, lift, ttags) in &covers {
+        if *bin == "ground_pool" {
+            let (mut rim, mut water) = (Mesh::default(), Mesh::default());
+            if pool(ring, gz, &mut rim, &mut water) {
+                bins.get("pool_rims", "pool_coping", [0.88, 0.87, 0.83], 0.8)
+                    .append(&rim);
+                bins.get(bin, mat, *col, 0.1).append(&water);
+            }
+            continue;
+        }
         let m = cover(ring, *lift, gz);
         bins.get(bin, mat, *col, 0.9).append(&m);
         if *bin == "ground_woods" {
@@ -2359,6 +2435,28 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pool_has_a_raised_rim_and_its_water_inside_it() {
+        let flat = |_: f64, _: f64| 0.0;
+        let r = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]];
+        let (mut rim, mut water) = (Mesh::default(), Mesh::default());
+        assert!(pool(&r, &flat, &mut rim, &mut water));
+        let (lo, hi) = rim.bounds().unwrap();
+        assert!((hi[2] - 0.25).abs() < 1e-4 && lo[2].abs() < 1e-4);
+        for p in &water.positions {
+            assert!((p[2] - 0.03).abs() < 1e-4);
+            assert!(
+                p[0] >= 0.39 && p[0] <= 9.61 && p[1] >= 0.39 && p[1] <= 4.61,
+                "{p:?}"
+            );
+        }
+        // the water faces up
+        assert!(water.normals.iter().all(|n| n[2] > 0.99));
+        // too small for a rim
+        let tiny = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        assert!(!pool(&tiny, &flat, &mut rim, &mut water));
+    }
 
     #[test]
     fn pitch_surfaces_have_their_own_layers() {
