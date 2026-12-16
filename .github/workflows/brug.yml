@@ -1,0 +1,30 @@
+name: brug
+
+# brug (github.com/cykaan/brug) reviews every push to main and every pull request, and comments
+# when it finds a problem. Until the ANTHROPIC_API_KEY secret is added it does nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # Secrets are not given to pull requests from forks, so review only branches of this repository.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: cykaan/brug@main
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          app-id: 6220148
+          app-private-key: ${{ secrets.BRUG_PRIVATE_KEY }}
