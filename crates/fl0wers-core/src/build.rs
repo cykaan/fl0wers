@@ -1523,7 +1523,7 @@ fn build_map(
         })
     };
     let mut bins = Bins::default();
-    // wall heights of the buildings drawn so far (for towers standing on them)
+    // wall tops (above the ground) of the buildings drawn so far, for towers on them
     let mut tops: Vec<Option<f64>> = vec![None; cands.len()];
     for (i, c) in cands.iter().enumerate() {
         if has_parts[i] {
@@ -1782,7 +1782,7 @@ fn build_map(
             st.skipped_buildings += 1;
             continue;
         }
-        tops[i] = Some(wall_top - min_z);
+        tops[i] = Some(wall_top);
 
         // Colours.
         let wall_c = t
@@ -2096,8 +2096,8 @@ fn build_map(
                                     && c.outer.iter().all(|&p| roof::contains(&o.outer, p))
                             })
                             .map(|j| {
-                                // its wall height if already drawn, else from its tags or
-                                // the height grid, else the default storeys
+                                // its wall top above the ground if already drawn, else from its
+                                // tags or the height grid, else the default storeys
                                 let o = &cands[j];
                                 let blh = opts.level_height;
                                 let h = tops[j]
@@ -2119,7 +2119,7 @@ fn build_map(
                                 (j, h)
                             })
                             // lower than the tower by a storey or more; the largest such
-                            .filter(|&(_, h)| h + lh <= wall_top - min_z)
+                            .filter(|&(_, h)| h + lh <= wall_top)
                             .max_by(|a, b| {
                                 let ar = |j: usize| mesh::signed_area(&cands[j].outer).abs();
                                 ar(a.0).total_cmp(&ar(b.0))
@@ -2187,7 +2187,7 @@ fn build_map(
                 }
                 let inp = facade::FacadeInput {
                     rings: &rings,
-                    min_z: min_z + podium.map_or(0.0, |(_, h)| h),
+                    min_z: podium.map_or(min_z, |(_, h)| h.max(min_z)),
                     wall_top,
                     level_height: lh,
                     levels: lv,
