@@ -487,6 +487,38 @@ fn parse_num(tags: &Tags, k: &str) -> Option<f64> {
     tags.get(k).and_then(|v| parse_metres(v))
 }
 
+/// A wall colour for the map's `building:material`, where it names one that has a usual
+/// colour (sRGB). Plaster and others say nothing about the colour: None.
+pub fn wall_material_colour(m: &str) -> Option<[f32; 3]> {
+    Some(match m.trim().to_ascii_lowercase().as_str() {
+        "brick" => [0.62, 0.33, 0.24],
+        "stone" | "sandstone" | "limestone" => [0.78, 0.74, 0.64],
+        "tuff" => [0.70, 0.52, 0.47],
+        "concrete" | "cement_block" => [0.66, 0.66, 0.64],
+        "glass" | "mirror" => [0.45, 0.55, 0.62],
+        "metal" | "steel" | "aluminium" => [0.62, 0.64, 0.66],
+        "wood" | "timber_framing" => [0.52, 0.38, 0.26],
+        "marble" => [0.90, 0.89, 0.86],
+        _ => return None,
+    })
+}
+
+/// A roof colour for the map's `roof:material`, where it names one that has a usual colour.
+pub fn roof_material_colour(m: &str) -> Option<[f32; 3]> {
+    Some(match m.trim().to_ascii_lowercase().as_str() {
+        "roof_tiles" | "tile" | "tiles" | "clay" => [0.66, 0.33, 0.22],
+        "slate" => [0.30, 0.32, 0.35],
+        "metal" | "tin" | "steel" => [0.55, 0.58, 0.62],
+        "copper" => [0.42, 0.62, 0.55],
+        "lead" => [0.52, 0.55, 0.58],
+        "concrete" | "asphalt" | "tar_paper" => [0.50, 0.50, 0.49],
+        "glass" => [0.50, 0.60, 0.66],
+        "thatch" | "wood" | "shingle" => [0.48, 0.38, 0.27],
+        "grass" | "plants" => [0.38, 0.50, 0.30],
+        _ => return None,
+    })
+}
+
 /// OSM colour: `#rgb`, `#rrggbb` or a common name.
 pub fn parse_colour(v: &str) -> Option<[f32; 3]> {
     let v = v.trim().to_ascii_lowercase();
@@ -1818,6 +1850,10 @@ fn build_map(
             .get("building:colour")
             .and_then(|v| parse_colour(v))
             .or_else(|| {
+                t.get("building:material")
+                    .and_then(|m| wall_material_colour(m))
+            })
+            .or_else(|| {
                 sty.filter(|s| !s.palette.is_empty())
                     .map(|s| s.palette[(bseed(c, "palette") % s.palette.len() as u64) as usize])
             })
@@ -1946,6 +1982,7 @@ fn build_map(
         let roof_c = t
             .get("roof:colour")
             .and_then(|v| parse_colour(v))
+            .or_else(|| t.get("roof:material").and_then(|m| roof_material_colour(m)))
             .unwrap_or(roof_default);
         let roof_m = mat(&format!("roofs_{}", colour_key(roof_c)), roof_c, 0.85);
         // Mosques mapped as a single outline: put a lead dome on the flat roof.

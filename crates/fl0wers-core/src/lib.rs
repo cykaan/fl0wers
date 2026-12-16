@@ -306,6 +306,36 @@ mod tests {
     }
 
     #[test]
+    fn wall_and_roof_materials_colour_the_building() {
+        let osm = SAMPLE.replace(
+            r#"<tag k="building" v="yes"/>"#,
+            r#"<tag k="building" v="yes"/><tag k="building:material" v="brick"/><tag k="roof:material" v="copper"/><tag k="roof:shape" v="hipped"/>"#,
+        );
+        let (scene, _) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        let has = |kind: &str, c: [f32; 3]| {
+            scene
+                .parts
+                .iter()
+                .any(|p| p.name.starts_with(kind) && p.material.color == c)
+        };
+        assert!(has("walls", build::wall_material_colour("brick").unwrap()));
+        assert!(has("roofs", build::roof_material_colour("copper").unwrap()));
+        // a colour in the map wins over the material
+        let both = osm.replace(
+            r#"<tag k="building:material" v="brick"/>"#,
+            r##"<tag k="building:material" v="brick"/><tag k="building:colour" v="#ffffff"/>"##,
+        );
+        let (scene, _) = build_from_osm(&both, &BuildOptions::default()).unwrap();
+        assert!(!scene.parts.iter().any(|p| p.name.starts_with("walls")
+            && p.material.color == build::wall_material_colour("brick").unwrap()));
+        assert_eq!(build::wall_material_colour("plaster"), None);
+        assert_eq!(
+            build::roof_material_colour(" Slate"),
+            build::roof_material_colour("slate")
+        );
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();
