@@ -33,10 +33,10 @@ buildings (exact 14%, mean error 2.3 storeys). Looking at the cells under each b
 - The worst misses are buildings mapped in 2024-25 (way ids 15xxxxxxxx): blocks rebuilt after
   the 2023 earthquake, which GEM-15 still sees as bare ground (2.5-5 m). A large footprint
   (200 m² or more) that the grid puts under 5 m is now not trusted; the usual guess is used.
-- A grid height is a mean over the footprint, roof included. It is now turned into whole
-  storeys with `(h - 1.5) / 3`, rounded (1.5 m allowed for the roof), and the walls carry
-  exactly that many floors; a pitched roof sits on top, and since the grid sees only about a
-  third of a roof's rise as its mean, the total stays near the grid value.
+- A grid height is a mean over the footprint, roof included. The roof's own mean is taken
+  off (half the rise of a gable or lean-to, a third of a hip or pyramid, two thirds of a
+  dome; at least 1.5 m for parapets and roof clutter), the rest is rounded to whole storeys,
+  and the walls carry exactly that many floors (before: h / 3 with a third of any roof off).
 - Other estimators (highest cell, coverage-weighted mean, cell mean / coverage) and a fitted
   metres-per-storey were tried on held-out halves; none beat the 75th percentile by more
   than noise, so it stays.
@@ -44,7 +44,7 @@ buildings (exact 14%, mean error 2.3 storeys). Looking at the cells under each b
 | drawn storeys vs map | within 1 | exact | mean error | 4+ storeys precision / recall |
 |---|---|---|---|---|
 | before (212 buildings) | 37% | 14% | 2.29 | 0.95 / 0.53 |
-| after (216 buildings) | 49% | 15% | 2.07 | 0.95 / 0.58 |
+| after (216 buildings) | 50% | 16% | 2.05 | 0.95 / 0.58 |
 
 What is left is mostly the grid itself: 15 m cells over small buildings, and rebuilt
 quarters. Exact storey counts need the map (`building:levels`) or street photos

@@ -1738,11 +1738,19 @@ fn build_map(
                 st.heights_from_dataset += 1;
             }
             if tag_h.is_none() && grid_height {
-                // A grid height is a mean over the footprint, roof included. storeys_of allows
-                // 1.5 m for the roof and rounds to whole storeys; the walls carry exactly that
-                // many floors and a pitched roof sits on top, whose mean over the footprint
-                // (about a third of its rise) brings the total back near the grid value.
-                (storeys_of(h, lh) * lh).max(min_z + 0.5)
+                // A grid height is a mean over the footprint, roof included. Take off the
+                // roof's own mean (half the rise of a gable or lean-to, a third of a hip or
+                // pyramid, two thirds of a dome), at least 1.5 m (parapets, roof clutter),
+                // and round to whole storeys: the walls carry exactly that many floors.
+                let roof_mean = roof_h
+                    * match shape {
+                        RoofShape::Flat => 0.0,
+                        RoofShape::Gabled | RoofShape::Skillion => 0.5,
+                        RoofShape::Dome | RoofShape::Onion | RoofShape::Mansard => 0.67,
+                        _ => 0.34,
+                    };
+                let storeys = ((h - roof_mean.max(1.5)).max(lh) / lh).round().max(1.0);
+                (storeys * lh).max(min_z + 0.5)
             } else {
                 if h - roof_h < min_z + 0.5 {
                     roof_h = ((h - min_z) * 0.5).max(0.0);

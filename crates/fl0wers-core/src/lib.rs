@@ -97,6 +97,31 @@ mod tests {
         let (st, _) = run(3.0);
         assert_eq!((st.heights_from_grid, st.grid_heights_doubted), (0, 1));
         assert_eq!(st.heights_default, 1);
+        // a gable: the walls stop so that walls + half the rise (its mean) is near the grid
+        let gabled = osm.replace(
+            r#"<tag k="building" v="yes"/>"#,
+            r#"<tag k="building" v="yes"/><tag k="roof:shape" v="gabled"/>"#,
+        );
+        let opts = BuildOptions {
+            height_grid: Some(std::sync::Arc::new(grid(12.5))),
+            ..Default::default()
+        };
+        let (scene, _) = build_from_osm(&gabled, &opts).unwrap();
+        let (eave, ridge) = scene
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("roofs"))
+            .filter_map(|p| p.mesh.bounds())
+            .fold((f32::MAX, f32::MIN), |a, b| {
+                (a.0.min(b.0[2]), a.1.max(b.1[2]))
+            });
+        assert!(ridge > eave + 1.0, "{eave} {ridge}");
+        let mean = eave + (ridge - eave) / 2.0;
+        assert!((mean - 12.5).abs() <= 1.5, "eave {eave} ridge {ridge}");
+        assert!(
+            (eave / 3.0 - (eave / 3.0).round()).abs() < 0.01,
+            "whole storeys: {eave}"
+        );
     }
 
     #[test]
