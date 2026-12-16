@@ -405,6 +405,8 @@ pub struct Stats {
     pub sawtooth_roofs: usize,
     /// Flat roofs given a low parapet wall round the edge.
     pub parapets: usize,
+    /// Grid heights not used: a large footprint at ground level (built after the survey).
+    pub grid_heights_doubted: usize,
     /// Flat roofs of blocks of four storeys or more given a stairwell head.
     pub roof_heads: usize,
     /// Buildings drawn plain because the map said too little.
@@ -1555,6 +1557,14 @@ fn build_map(
             if let Some(g) = opts.height_grid.as_ref() {
                 let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
                 ds_height = g.height_for(&ring);
+                // A large footprint the grid puts at ground level was built after the
+                // survey (Malatya's post-2023 blocks read 2.5-5 m) or is a hall: not a
+                // height to trust, the usual guess is closer (tools/style-eval/gem_levels.md).
+                let a = mesh::signed_area(&c.outer).abs();
+                if ds_height.is_some_and(|h| h < 5.0) && a >= 200.0 {
+                    ds_height = None;
+                    st.grid_heights_doubted += 1;
+                }
                 grid_height = ds_height.is_some();
             }
         }
@@ -1727,18 +1737,15 @@ fn build_map(
             } else {
                 st.heights_from_dataset += 1;
             }
-            // a tag height runs to the ridge; a grid height is the mean over the footprint,
-            // which for a pitched roof sits about a third of the way up the roof
-            let below = if tag_h.is_none() && grid_height {
-                roof_h / 3.0
+            if tag_h.is_none() && grid_height {
+                // A grid height is a footprint mean, roof included: turned into whole storeys
+                // the way a tagged height is, so the walls carry exactly that many floors.
+                (storeys_of(h, lh) * lh).max(min_z + 0.5)
             } else {
-                roof_h
-            };
-            if h - below < min_z + 0.5 {
-                roof_h = ((h - min_z) * 0.5).max(0.0);
+                if h - roof_h < min_z + 0.5 {
+                    roof_h = ((h - min_z) * 0.5).max(0.0);
+                }
                 h - roof_h
-            } else {
-                h - below
             }
         } else if let Some(l) = levels {
             if photo_levels.is_some() {

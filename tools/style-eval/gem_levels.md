@@ -24,3 +24,27 @@ wooden houses at 20-35 m (see the comment in build.rs). Historic quarters stay e
 
 Grid heights are footprint means, so under a pitched roof the walls now stop a third of the
 roof's height below the grid height (not the whole roof height).
+
+## Storey counts (same day, second pass)
+
+The drawn storey count matched the map within one storey for only 37% of Malatya's mapped
+buildings (exact 14%, mean error 2.3 storeys). Looking at the cells under each building:
+
+- The worst misses are buildings mapped in 2024-25 (way ids 15xxxxxxxx): blocks rebuilt after
+  the 2023 earthquake, which GEM-15 still sees as bare ground (2.5-5 m). A large footprint
+  (200 m² or more) that the grid puts under 5 m is now not trusted; the usual guess is used.
+- A grid height is a mean over the footprint, roof included. It is now turned into whole
+  storeys the way a tagged `height` is (`(h - 1.5) / 3`, rounded), and the walls carry
+  exactly that many floors (before: h / 3 with a third of the roof taken off).
+- Other estimators (highest cell, coverage-weighted mean, cell mean / coverage) and a fitted
+  metres-per-storey were tried on held-out halves; none beat the 75th percentile by more
+  than noise, so it stays.
+
+| drawn storeys vs map | within 1 | exact | mean error | 4+ storeys precision / recall |
+|---|---|---|---|---|
+| before (212 buildings) | 37% | 14% | 2.29 | 0.95 / 0.53 |
+| after (216 buildings) | 49% | 15% | 2.07 | 0.95 / 0.58 |
+
+What is left is mostly the grid itself: 15 m cells over small buildings, and rebuilt
+quarters. Exact storey counts need the map (`building:levels`) or street photos
+(`--facade-evidence`).
