@@ -1566,7 +1566,8 @@ fn build_map(
             .iter()
             .filter(|p| (p[0] - ctr[0]).powi(2) + (p[1] - ctr[1]).powi(2) < 200.0 * 200.0)
             .count();
-        // The style is chosen from the map alone. Satellite height estimates were tested as a
+        // The style is chosen from the map, plus GEM-15 grid heights for blocks of flats in
+        // Turkey (see style.rs). Other satellite height estimates were tested as a
         // style signal (3D-GloBFP, tools/style-eval): in old Istanbul they put 2-3 storey wooden
         // houses at 20-35 m, so they made more wrong choices than they fixed.
         let lv_map = levels
@@ -1594,6 +1595,7 @@ fn build_map(
                     landmarks: near,
                     area,
                     is_part: c.is_part,
+                    grid_levels: ds_height.filter(|_| grid_height).map(|h| h / lh),
                     settled: opts.settled.as_ref().and_then(|g| {
                         let mut pts: Vec<[f64; 2]> =
                             c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
@@ -1725,10 +1727,19 @@ fn build_map(
             } else {
                 st.heights_from_dataset += 1;
             }
-            if h - roof_h < min_z + 0.5 {
+            // a tag height runs to the ridge; a grid height is the mean over the footprint,
+            // which for a pitched roof sits about a third of the way up the roof
+            let below = if tag_h.is_none() && grid_height {
+                roof_h / 3.0
+            } else {
+                roof_h
+            };
+            if h - below < min_z + 0.5 {
                 roof_h = ((h - min_z) * 0.5).max(0.0);
+                h - roof_h
+            } else {
+                h - below
             }
-            h - roof_h
         } else if let Some(l) = levels {
             if photo_levels.is_some() {
                 st.heights_from_photo += 1

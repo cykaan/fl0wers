@@ -904,6 +904,8 @@ pub struct Facts<'a> {
     /// The year the spot was first built up (World Settlement Footprint, 1985 = 1985 or
     /// earlier), when known.
     pub settled: Option<u16>,
+    /// Storeys measured from above (GEM-15 height grid) where the map gives no height.
+    pub grid_levels: Option<f64>,
 }
 
 /// Landmarks within 200 m that make a place a historic quarter.
@@ -1467,6 +1469,25 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             0.6,
             format!("type not mapped; {:.0} storeys in the map", f.levels),
         ),
+        // A height measured from above (GEM-15) says "a block of flats" well in Turkey's
+        // towns: on Malatya's mapped buildings, 94% of those it put at 4+ storeys had 4+
+        // (tools/style-eval/gem_levels.md). Not in historic quarters, where an older
+        // satellite dataset put wooden houses at 20-35 m.
+        "yes"
+            if f.turkey
+                && f.landmarks < HISTORIC_QUARTER
+                && (100.0..=1200.0).contains(&f.area)
+                && f.grid_levels.is_some_and(|l| l >= 3.5) =>
+        {
+            choice(
+                "apartment",
+                0.55,
+                format!(
+                    "type not mapped; about {:.0} storeys measured from above (GEM-15)",
+                    f.grid_levels.unwrap_or(0.0)
+                ),
+            )
+        }
         "yes" => choice(
             "plain",
             0.3,
@@ -1486,6 +1507,39 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn grid_height_marks_blocks_of_flats_in_turkey_only() {
+        let s = StyleSet::default();
+        let t = tags(&[("building", "yes")]);
+        let f = |turkey: bool, landmarks: usize, grid: Option<f64>| {
+            detect(
+                &s,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: 3.0,
+                    levels_known: false,
+                    zone: None,
+                    neighbours: 2,
+                    neighbour_area: 300.0,
+                    turkey,
+                    country: None,
+                    landmarks,
+                    area: 400.0,
+                    is_part: false,
+                    settled: None,
+                    grid_levels: grid,
+                },
+            )
+            .style
+        };
+        assert_eq!(f(true, 0, Some(5.0)), "apartment");
+        assert_eq!(f(true, 0, Some(2.0)), "plain");
+        assert_ne!(f(true, HISTORIC_QUARTER, Some(5.0)), "apartment");
+        assert_eq!(f(false, 0, Some(5.0)), "plain");
+        assert_eq!(f(true, 0, None), "plain");
+    }
     use super::*;
 
     fn tags(kv: &[(&str, &str)]) -> Tags {
@@ -1514,6 +1568,7 @@ mod tests {
                     landmarks: 0,
                     area,
                     is_part: false,
+                    grid_levels: None,
                     settled: None,
                 },
             )
@@ -1549,6 +1604,7 @@ mod tests {
             area: 700.0,
             is_part: false,
             settled: Some(2010),
+            grid_levels: None,
         };
         assert_eq!(detect(&s, &f).style, "toki_block");
         f.settled = Some(1985); // an old town says nothing
@@ -1630,6 +1686,7 @@ mod tests {
                     landmarks: 0,
                     area,
                     is_part: false,
+                    grid_levels: None,
                     settled: None,
                 },
             )
@@ -1670,6 +1727,7 @@ mod tests {
                     landmarks: 0,
                     area: 150.0,
                     is_part: false,
+                    grid_levels: None,
                     settled: None,
                 },
             )
@@ -1793,6 +1851,7 @@ mod language_tests {
                     landmarks: 0,
                     area,
                     is_part: false,
+                    grid_levels: None,
                     settled: None,
                     country: Some("TR"),
                 },
@@ -1872,6 +1931,7 @@ mod language_tests {
                     landmarks: 0,
                     area: 150.0,
                     is_part: false,
+                    grid_levels: None,
                     settled,
                     country: Some("TR"),
                 },
