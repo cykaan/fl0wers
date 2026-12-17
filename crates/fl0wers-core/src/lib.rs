@@ -644,6 +644,46 @@ mod tests {
     }
 
     #[test]
+    fn platforms_stand_up_and_dug_channels_get_concrete_sides() {
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3100"/><node id="2" lat="38.3500" lon="38.3110"/>
+<node id="3" lat="38.35005" lon="38.3110"/><node id="4" lat="38.35005" lon="38.3100"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+<tag k="railway" v="platform"/><tag k="train" v="yes"/><tag k="area" v="yes"/></way>
+<node id="11" lat="38.3510" lon="38.3100"/><node id="12" lat="38.3510" lon="38.3110"/>
+<node id="13" lat="38.35105" lon="38.3110"/><node id="14" lat="38.35105" lon="38.3100"/>
+<way id="20"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
+<tag k="railway" v="platform"/><tag k="subway" v="yes"/><tag k="tunnel" v="yes"/><tag k="layer" v="-2"/></way>
+<node id="21" lat="38.3490" lon="38.3095"/><node id="22" lat="38.3490" lon="38.3115"/>
+<way id="30"><nd ref="21"/><nd ref="22"/><tag k="waterway" v="canal"/></way>
+<node id="31" lat="38.3485" lon="38.3095"/><node id="32" lat="38.3485" lon="38.3115"/>
+<way id="40"><nd ref="31"/><nd ref="32"/><tag k="waterway" v="stream"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        // the train platform only (the metro one is underground), 55 cm up
+        assert_eq!(st.features.get("platforms"), Some(&1));
+        let p = sc.parts.iter().find(|p| p.name == "platforms").unwrap();
+        let top = p
+            .mesh
+            .positions
+            .iter()
+            .map(|q| q[2])
+            .fold(f32::MIN, f32::max);
+        assert!((top - 0.55).abs() < 0.01, "{top}");
+        // the canal has sides, the stream none
+        assert_eq!(st.features.get("lined channels"), Some(&1));
+        let sides = sc.parts.iter().find(|p| p.name == "canal_sides").unwrap();
+        let pr = build::Projection::new(st.centre[0], st.centre[1]);
+        let (y_canal, y_stream) = (pr.xy(38.3490, 38.31)[1], pr.xy(38.3485, 38.31)[1]);
+        // all along the canal (6 m wide: its sides 3-3.4 m either side), none at the stream
+        assert!(!sides.mesh.positions.is_empty());
+        for q in &sides.mesh.positions {
+            assert!((q[1] as f64 - y_canal).abs() < 4.0, "{q:?}");
+            assert!((q[1] as f64 - y_stream).abs() > 2.0, "{q:?}");
+        }
+    }
+
+    #[test]
     fn turkish_blocks_of_flats_get_roof_heaters_unless_guessing_is_off() {
         // six 5-storey blocks of flats in Malatya, their roofs untagged (flat or hipped by
         // seed): the flat ones get heaters, on the roof
