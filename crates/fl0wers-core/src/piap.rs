@@ -378,11 +378,11 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
             format!("cati_{m}")
         };
     }
-    match m {
+    // a ruined level ages every material (`paving_aged`): the same section as the fresh one
+    match m.strip_suffix("_aged").unwrap_or(m) {
         // every road surface is road to the game (flat, kept through ruins)
-        "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck" => {
-            "yol".into()
-        }
+        "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck"
+        | "metal_deck" => "yol".into(),
         "ground" | "dirt" | "sand" => "zemin".into(),
         "grass" | "meadow" | "pitch" => "yesil".into(),
         "water" | "pool_water" => "su".into(),
@@ -1300,6 +1300,7 @@ pub fn export(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
 
     #[test]
     fn every_road_surface_is_a_flat_section() {
@@ -1312,15 +1313,18 @@ mod tests {
             "gravel",
             "concrete",
             "wood_deck",
+            "metal_deck",
         ] {
-            let s = section_for(m, [0.5, 0.5, 0.5]);
-            assert!(
-                ["yol", "beton", "zemin"].contains(&s.as_str()),
-                "{m} -> {s}"
-            );
+            // fresh, and aged by the ruin pass
+            for name in [m.to_string(), format!("{m}_aged")] {
+                let s = section_for(&name, [0.5, 0.5, 0.5]);
+                assert!(
+                    ["yol", "beton", "zemin"].contains(&s.as_str()),
+                    "{name} -> {s}"
+                );
+            }
         }
     }
-    use super::*;
 
     #[test]
     fn damage_follows_the_settings() {

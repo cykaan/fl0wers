@@ -659,6 +659,7 @@ pub fn road_surface(t: &Tags) -> (&'static str, &'static str, [f32; 3]) {
     const EARTH: (&str, &str, [f32; 3]) = ("roads_unpaved", "dirt", [0.5, 0.44, 0.34]);
     const GRAVEL: (&str, &str, [f32; 3]) = ("roads_gravel", "gravel", [0.6, 0.57, 0.52]);
     const WOOD: (&str, &str, [f32; 3]) = ("roads_wood", "wood_deck", [0.45, 0.33, 0.22]);
+    const METAL: (&str, &str, [f32; 3]) = ("roads_metal", "metal_deck", [0.4, 0.42, 0.44]);
     match t.get("surface").map(String::as_str) {
         Some("asphalt" | "chipseal") => return ASPHALT,
         Some(s) if s.starts_with("concrete") => return CONCRETE,
@@ -675,7 +676,7 @@ pub fn road_surface(t: &Tags) -> (&'static str, &'static str, [f32; 3]) {
         Some("wood" | "woodchips") => return WOOD,
         Some("grass_paver") => return PAVING,
         Some("rock") => return GRAVEL,
-        Some("metal" | "metal_grid") => return CONCRETE,
+        Some("metal" | "metal_grid") => return METAL,
         _ => {}
     }
     // only "some hard surface": paved like its kind, but never bare earth
