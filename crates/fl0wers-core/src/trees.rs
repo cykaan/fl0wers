@@ -159,6 +159,15 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64, alt: Option<f64
     .collect::<Vec<_>>()
     .join(" ");
     let has = |w: &[&str]| w.iter().any(|x| txt.contains(x));
+    // the fruit trees Fl0wers plants in orchards (no species of their own): exactly this
+    // value, so no name merely containing "fruit" is caught
+    if t.get("species:en")
+        .is_some_and(|s| s.eq_ignore_ascii_case("fruit tree"))
+        && !t.contains_key("species")
+        && !t.contains_key("genus")
+    {
+        return Species::Olive;
+    }
     if has(&[
         "pinus pinea",
         "stone pine",

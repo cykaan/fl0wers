@@ -642,6 +642,80 @@ mod tests {
     }
 
     #[test]
+    fn farmed_land_gets_rows_and_small_orchards_their_trees() {
+        let sq = |id: i64, lat: f64, lon: f64, d: f64, tag: &str| {
+            format!(
+                r#"<node id="{a}" lat="{lat}" lon="{lon}"/><node id="{b}" lat="{lat}" lon="{lon2}"/>
+<node id="{c}" lat="{lat2}" lon="{lon2}"/><node id="{e}" lat="{lat2}" lon="{lon}"/>
+<way id="{id}"><nd ref="{a}"/><nd ref="{b}"/><nd ref="{c}"/><nd ref="{e}"/><nd ref="{a}"/>{tag}</way>"#,
+                a = id * 10 + 1,
+                b = id * 10 + 2,
+                c = id * 10 + 3,
+                e = id * 10 + 4,
+                lon2 = lon + d * 1.5,
+                lat2 = lat + d,
+            )
+        };
+        let osm = format!(
+            r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3480" lon="38.3080"/><node id="2" lat="38.3530" lon="38.3160"/>
+<way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+{}{}{}{}</osm>"#,
+            sq(
+                100,
+                38.3490,
+                38.3090,
+                0.0004,
+                r#"<tag k="landuse" v="orchard"/>"#
+            ),
+            sq(
+                101,
+                38.3500,
+                38.3110,
+                0.0015,
+                r#"<tag k="landuse" v="orchard"/>"#
+            ),
+            sq(
+                102,
+                38.3480,
+                38.3130,
+                0.0005,
+                r#"<tag k="landuse" v="vineyard"/>"#
+            ),
+            sq(
+                103,
+                38.3515,
+                38.3090,
+                0.0005,
+                r#"<tag k="landuse" v="farmland"/>"#
+            ),
+        );
+        let opts = BuildOptions {
+            ground_cover: false,
+            sidewalks: false,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(&osm, &opts).unwrap();
+        for part in [
+            "ground_orchard",
+            "orchard_rows",
+            "vine_rows",
+            "furrows",
+            "ground_farmland",
+        ] {
+            assert!(sc.parts.iter().any(|p| p.name == part), "{part}");
+        }
+        // the small orchard (about 50 x 45 m) gets its trees, the big one (200 x 165 m) only
+        // rows; no other trees on this map
+        assert!(st.trees > 40 && st.trees <= 600, "{}", st.trees);
+        assert_eq!(
+            st.features
+                .get("orchards too big for single trees (rows only)"),
+            Some(&1)
+        );
+    }
+
+    #[test]
     fn the_sea_lies_on_the_right_of_the_coastline() {
         // coastline running east along lat 38.3500 (land north, sea south), and a footway
         // running out from the land onto a pier (the level's ground follows what is drawn)

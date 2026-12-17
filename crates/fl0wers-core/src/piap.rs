@@ -386,7 +386,10 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck"
         | "metal_deck" => "yol".into(),
         "ground" | "dirt" | "sand" => "zemin".into(),
-        "grass" | "meadow" | "pitch" => "yesil".into(),
+        "grass" | "meadow" | "pitch" | "orchard" | "orchard_rows" | "vineyard" | "vine_rows" => {
+            "yesil".into()
+        }
+        "farmland" | "furrows" => "bahce".into(),
         "water" | "pool_water" => "su".into(),
         "paving" | "bridge_concrete" | "stairs_concrete" | "concrete" | "kerb" | "pool_coping" => {
             "beton".into()
@@ -710,6 +713,7 @@ pub fn export(
             "yol"
                 | "zemin"
                 | "yesil"
+                | "bahce"
                 | "su"
                 | "beton"
                 | "kum"
@@ -1304,6 +1308,21 @@ pub fn export(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn farmed_land_goes_to_flat_sections_the_game_knows() {
+        // the game textures "yesil" and "bahce" as grass (PIAPSehirSahnesi.cpp, Cimen)
+        for (m, want) in [
+            ("orchard", "yesil"),
+            ("orchard_rows", "yesil"),
+            ("vineyard", "yesil"),
+            ("vine_rows", "yesil"),
+            ("farmland", "bahce"),
+            ("furrows_aged", "bahce"),
+        ] {
+            assert_eq!(section_for(m, [0.5, 0.5, 0.5]), want, "{m}");
+        }
+    }
 
     #[test]
     fn every_road_surface_is_a_flat_section() {

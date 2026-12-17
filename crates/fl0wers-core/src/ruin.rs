@@ -763,6 +763,10 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                 || p.name.starts_with("ground_woods")
                 || p.name.starts_with("ground_sport")
                 || p.name.starts_with("ground_track")
+                // farmed land left to itself runs wild too
+                || p.name.starts_with("ground_orchard")
+                || p.name.starts_with("ground_vineyard")
+                || p.name.starts_with("ground_farmland")
         }) {
             for t in p.mesh.indices.chunks(3) {
                 let v = [
