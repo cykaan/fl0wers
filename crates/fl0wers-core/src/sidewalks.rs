@@ -1,0 +1,335 @@
+//! Sidewalks: raised concrete strips with a kerb along both sides of city streets.
+//!
+//! Which side gets one:
+//! - the map's own word first: `sidewalk=both|left|right|no|none|separate`, or
+//!   `sidewalk:left|right|both=yes|no|separate`. `separate` means the sidewalk is mapped as its
+//!   own footway, so nothing is drawn here;
+//! - when the map says nothing, a street (primary to residential) gets a sidewalk on each side
+//!   lined with buildings, unless a mapped footway already runs along that side. This is a
+//!   deliberate exception to CONTRIBUTING rule 2, chosen by the project owner (most maps leave
+//!   sidewalks out: Malatya has none tagged); the build summary splits mapped from guessed, and
+//!   `--no-sidewalks` turns all of them off.
+//!
+//! A sidewalk is 2-3 m wide by road class (or `sidewalk:width`), 15 cm above the road, and stops
+//! short of junctions so it never crosses another road.
+
+use crate::mesh::Mesh;
+use std::collections::{HashMap, HashSet};
+
+type P2 = [f64; 2];
+type Tags = HashMap<String, String>;
+
+/// Height of the kerb above the road surface.
+pub const KERB: f64 = 0.15;
+
+/// What the map says about one side: Some(true) drawn, Some(false) not (none, or mapped
+/// separately), None when it says nothing.
+fn side_tag(t: &Tags, side: &str) -> Option<bool> {
+    let g = |k: &str| t.get(k).map(String::as_str);
+    let yes = |v: &str| matches!(v, "yes" | "both" | "left" | "right");
+    if let Some(v) = g(&format!("sidewalk:{side}")).or(g("sidewalk:both")) {
+        return Some(v == "yes");
+    }
+    match g("sidewalk")? {
+        "both" | "yes" => Some(true),
+        "no" | "none" | "separate" => Some(false),
+        v if v == side => Some(true),
+        v if yes(v) => Some(false), // the other side
+        _ => None,
+    }
+}
+
+/// Which roads can have a sidewalk guessed, and how wide by class.
+fn class_width(hw: &str) -> Option<f64> {
+    Some(match hw {
+        "primary" | "secondary" | "primary_link" | "secondary_link" => 3.0,
+        "tertiary" | "tertiary_link" => 2.5,
+        "residential" | "unclassified" => 2.0,
+        _ => return None,
+    })
+}
+
+/// The plan for one road: width, and for the left and right side whether to draw and whether
+/// the map said so (true) or it was guessed (false). None when the road gets no sidewalk at
+/// all from its tags or class.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plan {
+    pub width: f64,
+    /// (map says draw, map says nothing) for the left and the right side.
+    pub left: Option<bool>,
+    pub right: Option<bool>,
+}
+
+pub fn plan(t: &Tags) -> Option<Plan> {
+    let hw = t.get("highway")?.as_str();
+    if matches!(
+        hw,
+        "footway"
+            | "path"
+            | "cycleway"
+            | "steps"
+            | "pedestrian"
+            | "track"
+            | "bridleway"
+            | "service"
+            | "motorway"
+            | "motorway_link"
+            | "corridor"
+            | "platform"
+    ) || t.get("bridge").is_some_and(|v| v != "no")
+        || t.get("tunnel").is_some_and(|v| v != "no")
+        || t.get("area").is_some_and(|v| v == "yes")
+    {
+        return None;
+    }
+    let (left, right) = (side_tag(t, "left"), side_tag(t, "right"));
+    let width = ["sidewalk:both:width", "sidewalk:width"]
+        .iter()
+        .find_map(|k| t.get(*k)?.trim().parse::<f64>().ok())
+        .filter(|w| (0.8..=8.0).contains(w))
+        .or_else(|| class_width(hw))
+        .unwrap_or(2.0);
+    // a side the map leaves open can only be guessed on street classes
+    let guessable = class_width(hw).is_some();
+    let open = |s: Option<bool>| s.is_none() && guessable;
+    if left != Some(true) && right != Some(true) && !open(left) && !open(right) {
+        return None;
+    }
+    Some(Plan { width, left, right })
+}
+
+/// Coarse 5 m cells marking where something lies.
+#[derive(Default)]
+pub struct Cells(HashSet<(i64, i64)>);
+
+const CELL: f64 = 5.0;
+
+impl Cells {
+    fn key(p: P2) -> (i64, i64) {
+        ((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64)
+    }
+    /// Mark the cells along a polyline (every 2 m).
+    pub fn add_line(&mut self, line: &[P2]) {
+        for w in line.windows(2) {
+            let l = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
+            let n = (l / 2.0).ceil().max(1.0) as usize;
+            for i in 0..=n {
+                let t = i as f64 / n as f64;
+                self.0.insert(Self::key([
+                    w[0][0] + (w[1][0] - w[0][0]) * t,
+                    w[0][1] + (w[1][1] - w[0][1]) * t,
+                ]));
+            }
+        }
+    }
+    pub fn has(&self, p: P2) -> bool {
+        self.0.contains(&Self::key(p))
+    }
+}
+
+/// Point at distance `s` along `line` (clamped to its ends), and the unit left normal there.
+fn at(line: &[P2], s: f64) -> (P2, P2) {
+    let mut left = s.max(0.0);
+    let mut last = (line[0], [0.0, 1.0]);
+    for w in line.windows(2) {
+        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+        let l = (dx * dx + dy * dy).sqrt();
+        if l < 1e-9 {
+            continue;
+        }
+        let nrm = [-dy / l, dx / l];
+        if left <= l {
+            return ([w[0][0] + dx * left / l, w[0][1] + dy * left / l], nrm);
+        }
+        left -= l;
+        last = (w[1], nrm);
+    }
+    last
+}
+
+fn length(line: &[P2]) -> f64 {
+    line.windows(2)
+        .map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt())
+        .sum()
+}
+
+/// For a side the map leaves open: true when buildings line it (a third of the points every
+/// 10 m along have a building within 15 m beyond the sidewalk) and no mapped footway runs along
+/// it already.
+pub fn guess_side(
+    line: &[P2],
+    half: f64,
+    width: f64,
+    sign: f64,
+    buildings: &Cells,
+    footways: &Cells,
+) -> bool {
+    let total = length(line);
+    if total < 20.0 {
+        return false;
+    }
+    let n = (total / 10.0).floor().max(1.0) as usize;
+    let (mut built, mut walked) = (0, 0);
+    for i in 0..n {
+        let (p, nrm) = at(line, (i as f64 + 0.5) * total / n as f64);
+        let off = |d: f64| [p[0] + nrm[0] * sign * d, p[1] + nrm[1] * sign * d];
+        if [2.0, 6.0, 10.0, 15.0]
+            .iter()
+            .any(|d| buildings.has(off(half + width + d)))
+        {
+            built += 1;
+        }
+        if [1.0, 3.0, 5.0].iter().any(|d| footways.has(off(half + d))) {
+            walked += 1;
+        }
+    }
+    built * 3 >= n && walked * 3 < n
+}
+
+/// Draw a sidewalk on one side (`sign` +1 left, -1 right) of the road centre line `line`, the
+/// road `half` wide each side, leaving out the stretches in `cuts`. `z` is the road surface
+/// height. Returns metres drawn.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    line: &[P2],
+    half: f64,
+    width: f64,
+    sign: f64,
+    cuts: &[(f64, f64)],
+    z: &dyn Fn(f64, f64) -> f64,
+    top: &mut Mesh,
+    kerb: &mut Mesh,
+) -> f64 {
+    let mut done = 0.0;
+    let mut s0 = 0.0;
+    for seg in line.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = (dx * dx + dy * dy).sqrt();
+        if l < 1e-6 {
+            continue;
+        }
+        let (ux, uy) = (dx / l, dy / l);
+        let (nx, ny) = (-uy * sign, ux * sign);
+        let mut on = vec![(s0, s0 + l)];
+        for &(c0, c1) in cuts {
+            on = on
+                .into_iter()
+                .flat_map(|(p0, p1)| {
+                    let mut r = Vec::new();
+                    if c0 > p0 {
+                        r.push((p0, p1.min(c0)));
+                    }
+                    if c1 < p1 {
+                        r.push((p0.max(c1), p1));
+                    }
+                    r.into_iter().filter(|(x, y)| y - x > 0.3)
+                })
+                .collect();
+        }
+        for (p0, p1) in on {
+            done += p1 - p0;
+            // pieces of at most 5 m where the ground bends, one piece where it is straight
+            let mut steps = ((p1 - p0) / 5.0).ceil().max(1.0) as usize;
+            let along = |t: f64| {
+                let q = [a[0] + ux * (t - s0), a[1] + uy * (t - s0)];
+                z(q[0], q[1])
+            };
+            let (z0, z1) = (along(p0), along(p1));
+            if (1..steps).all(|i| {
+                let f = i as f64 / steps as f64;
+                (along(p0 + (p1 - p0) * f) - (z0 + (z1 - z0) * f)).abs() < 0.01
+            }) {
+                steps = 1;
+            }
+            for i in 0..steps {
+                let t0 = p0 + (p1 - p0) * i as f64 / steps as f64 - s0;
+                let t1 = p0 + (p1 - p0) * (i + 1) as f64 / steps as f64 - s0;
+                let xy = |t: f64, o: f64| [a[0] + ux * t + nx * o, a[1] + uy * t + ny * o];
+                let p = |q: P2, up: f64| [q[0] as f32, q[1] as f32, (z(q[0], q[1]) + up) as f32];
+                let (i0, i1) = (xy(t0, half), xy(t1, half));
+                let (o0, o1) = (xy(t0, half + width), xy(t1, half + width));
+                // top, wound counter-clockwise seen from above on either side
+                if sign > 0.0 {
+                    top.quad(p(i0, KERB), p(i1, KERB), p(o1, KERB), p(o0, KERB));
+                    kerb.quad(p(i0, 0.0), p(i1, 0.0), p(i1, KERB), p(i0, KERB));
+                    kerb.quad(p(o1, -0.05), p(o0, -0.05), p(o0, KERB), p(o1, KERB));
+                } else {
+                    top.quad(p(i1, KERB), p(i0, KERB), p(o0, KERB), p(o1, KERB));
+                    kerb.quad(p(i1, 0.0), p(i0, 0.0), p(i0, KERB), p(i1, KERB));
+                    kerb.quad(p(o0, -0.05), p(o1, -0.05), p(o1, KERB), p(o0, KERB));
+                }
+            }
+        }
+        s0 += l;
+    }
+    done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tags(kv: &[(&str, &str)]) -> Tags {
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn the_map_decides_first() {
+        let p = plan(&tags(&[("highway", "residential"), ("sidewalk", "left")])).unwrap();
+        assert_eq!((p.left, p.right), (Some(true), Some(false)));
+        let p = plan(&tags(&[("highway", "service"), ("sidewalk", "both")]));
+        assert!(p.is_none(), "service roads never");
+        // separate: the footway is mapped on its own
+        assert!(plan(&tags(&[("highway", "primary"), ("sidewalk", "separate")])).is_none());
+        let p = plan(&tags(&[("highway", "primary"), ("sidewalk:right", "yes")])).unwrap();
+        assert_eq!(p.right, Some(true));
+        assert_eq!(p.left, None);
+        // untagged street: open on both sides, width by class
+        let p = plan(&tags(&[("highway", "secondary")])).unwrap();
+        assert_eq!((p.left, p.right, p.width), (None, None, 3.0));
+        // untagged track: nothing
+        assert!(plan(&tags(&[("highway", "living_street")])).is_none());
+    }
+
+    #[test]
+    fn guessed_only_where_buildings_line_the_street() {
+        let line = [[0.0, 0.0], [100.0, 0.0]];
+        let mut b = Cells::default();
+        // a row of buildings 10 m north of the road centre (left side)
+        b.add_line(&[[0.0, 10.0], [100.0, 10.0]]);
+        let f = Cells::default();
+        assert!(guess_side(&line, 4.5, 2.0, 1.0, &b, &f));
+        assert!(!guess_side(&line, 4.5, 2.0, -1.0, &b, &f));
+        // a mapped footway along the left side: no second sidewalk
+        let mut f = Cells::default();
+        f.add_line(&[[0.0, 7.0], [100.0, 7.0]]);
+        assert!(!guess_side(&line, 4.5, 2.0, 1.0, &b, &f));
+    }
+
+    #[test]
+    fn drawn_with_cuts_and_facing_up() {
+        let line = [[0.0, 0.0], [50.0, 0.0]];
+        let (mut top, mut kerb) = (Mesh::default(), Mesh::default());
+        let m = draw(
+            &line,
+            4.0,
+            2.0,
+            -1.0,
+            &[(20.0, 30.0)],
+            &|_, _| 0.0,
+            &mut top,
+            &mut kerb,
+        );
+        assert!((m - 40.0).abs() < 1e-9);
+        // the top faces up and lies on the right (south) side, 4-6 m out, 15 cm up
+        assert!(top.normals.iter().all(|n| n[2] > 0.99));
+        for p in &top.positions {
+            assert!((-6.001..=-3.999).contains(&(p[1] as f64)), "{p:?}");
+            assert!((p[2] - 0.15).abs() < 1e-6);
+            assert!(!(20.0..30.0).contains(&(p[0] as f64)) || p[0] == 20.0);
+        }
+    }
+}

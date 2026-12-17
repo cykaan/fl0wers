@@ -287,6 +287,8 @@ pub struct BuildOptions {
     pub ground_cover: bool,
     /// Lane lines on roads (on by default; see lanes.rs). Off keeps every road plain asphalt.
     pub lane_markings: bool,
+    /// Raised sidewalks along streets (on by default; see sidewalks.rs).
+    pub sidewalks: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -346,6 +348,7 @@ impl Default for BuildOptions {
             clean_ground: true,
             ground_cover: true,
             lane_markings: true,
+            sidewalks: true,
             canopy: None,
             settled: None,
             props: None,
@@ -428,6 +431,9 @@ pub struct Stats {
     /// Of those, the kilometres on roads whose lanes or markings the map gives; the rest are on
     /// main roads painted by their class alone.
     pub lane_marking_km_mapped: f64,
+    /// Kilometres of sidewalk (each side counted), and of those the ones the map gives.
+    pub sidewalk_km: f64,
+    pub sidewalk_km_mapped: f64,
     /// Towers on a podium: the facade starts on the podium's roof.
     pub towers_on_podiums: usize,
     /// Grandstands drawn as stepped seating facing their pitch.
@@ -2607,6 +2613,33 @@ fn build_map(
             )
     };
     let mut lane_stops: HashMap<(i64, i64), f64> = HashMap::new();
+    // junctions again for sidewalks: the widest road's half width there
+    let mut walk_stops: HashMap<(i64, i64), f64> = HashMap::new();
+    // where buildings stand and footways run, for sidewalks the map leaves open
+    let mut built_cells = crate::sidewalks::Cells::default();
+    let mut foot_cells = crate::sidewalks::Cells::default();
+    if opts.sidewalks {
+        for c in &cands {
+            let mut ring = c.outer.clone();
+            if let Some(f) = ring.first().copied() {
+                ring.push(f);
+            }
+            built_cells.add_line(&ring);
+        }
+        for w in &osm.ways {
+            let foot = matches!(
+                w.tags.get("highway").map(String::as_str),
+                Some("footway" | "path" | "pedestrian" | "cycleway" | "steps")
+            );
+            if foot {
+                if let Some(l) = pts_of(&w.refs) {
+                    foot_cells.add_line(&l);
+                }
+            }
+        }
+    }
+    let mut walk_top = Mesh::default();
+    let mut walk_kerb = Mesh::default();
     {
         let mut arms: HashMap<i64, (usize, f64)> = HashMap::new();
         for w in &osm.ways {
@@ -2627,6 +2660,10 @@ fn build_map(
                 continue;
             };
             let p = proj.xy(nd.lat, nd.lon);
+            if *n >= 3 {
+                let e = walk_stops.entry(key(p)).or_insert(*half);
+                *e = e.max(*half);
+            }
             // two nodes at the same spot: keep the larger stop, whatever order they come in
             let r = if *n >= 3 {
                 half + 1.5
@@ -2693,6 +2730,54 @@ fn build_map(
                 );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
+                // sidewalks on the sides the map gives, or lined with buildings
+                if let Some(sw) = crate::sidewalks::plan(&w.tags).filter(|_| opts.sidewalks) {
+                    let half = width / 2.0;
+                    let mut cuts = Vec::new();
+                    let mut s = 0.0;
+                    for (i, q) in line.iter().enumerate() {
+                        if i > 0 {
+                            s += ((q[0] - line[i - 1][0]).powi(2)
+                                + (q[1] - line[i - 1][1]).powi(2))
+                            .sqrt();
+                        }
+                        let k = ((q[0] * 100.0).round() as i64, (q[1] * 100.0).round() as i64);
+                        if let Some(h) = walk_stops.get(&k) {
+                            let r = h + 3.0;
+                            cuts.push((s - r, s + r));
+                        }
+                    }
+                    let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + lift;
+                    for (side, sign) in [(sw.left, 1.0), (sw.right, -1.0)] {
+                        let draw = match side {
+                            Some(d) => d,
+                            None => crate::sidewalks::guess_side(
+                                &line,
+                                half,
+                                sw.width,
+                                sign,
+                                &built_cells,
+                                &foot_cells,
+                            ),
+                        };
+                        if draw {
+                            let m = crate::sidewalks::draw(
+                                &line,
+                                half,
+                                sw.width,
+                                sign,
+                                &cuts,
+                                &z,
+                                &mut walk_top,
+                                &mut walk_kerb,
+                            );
+                            st.sidewalk_km += m / 1000.0;
+                            if side.is_some() {
+                                st.sidewalk_km_mapped += m / 1000.0;
+                            }
+                        }
+                    }
+                }
                 // lane markings, stopping short of junctions and crossings
                 if let Some(plan) =
                     crate::lanes::plan(&w.tags, width).filter(|_| opts.lane_markings)
@@ -2932,6 +3017,16 @@ fn build_map(
         facades.void,
     );
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    push(
+        "sidewalks",
+        mat("paving", [0.70, 0.68, 0.64], 0.9),
+        walk_top,
+    );
+    push(
+        "sidewalk_kerbs",
+        mat("kerb", [0.62, 0.61, 0.58], 0.9),
+        walk_kerb,
+    );
     push(
         "lane_markings",
         mat("road_paint", [0.92, 0.92, 0.88], 0.8),

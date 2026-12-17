@@ -30,6 +30,7 @@ pub mod roof;
 pub mod ruin;
 pub mod seed;
 pub mod settled;
+pub mod sidewalks;
 pub mod statue;
 pub mod style;
 pub mod terrain;
@@ -576,6 +577,67 @@ mod tests {
             .filter(|p| p[2] > 0.5 && p[0].abs() < 1.0 && p[1] > 15.0)
             .count();
         assert_eq!(near_gate, 0, "no fence across the gateway");
+    }
+
+    #[test]
+    fn sidewalks_on_the_built_side_or_where_the_map_says() {
+        // an east-west residential street with a row of houses on its north side only
+        let mut osm = String::from(
+            r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3000"/><node id="2" lat="38.3500" lon="38.3020"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>"#,
+        );
+        for i in 0..6 {
+            let lon = 38.3002 + 0.0003 * i as f64;
+            let b = 100 + i * 10;
+            osm += &format!(
+                r#"<node id="{}" lat="38.35012" lon="{lon}"/><node id="{}" lat="38.35012" lon="{}"/>
+<node id="{}" lat="38.35022" lon="{}"/><node id="{}" lat="38.35022" lon="{lon}"/>
+<way id="{b}"><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/><tag k="building" v="house"/></way>"#,
+                b + 1,
+                b + 2,
+                lon + 0.0002,
+                b + 3,
+                lon + 0.0002,
+                b + 4,
+                b + 1,
+                b + 2,
+                b + 3,
+                b + 4,
+                b + 1
+            );
+        }
+        osm += "</osm>";
+        let opts = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(&osm, &opts).unwrap();
+        assert!(st.sidewalk_km > 0.1, "{}", st.sidewalk_km);
+        assert_eq!(st.sidewalk_km_mapped, 0.0);
+        let road_y = build::Projection::new(st.centre[0], st.centre[1]).xy(38.35, 38.30)[1];
+        let top = sc.parts.iter().find(|p| p.name == "sidewalks").unwrap();
+        assert!(
+            top.mesh.positions.iter().all(|p| p[1] as f64 > road_y),
+            "only on the north (built) side"
+        );
+        // the map says both sides: both drawn, counted as mapped
+        let both = osm.replace(
+            r#"<tag k="highway" v="residential"/>"#,
+            r#"<tag k="highway" v="residential"/><tag k="sidewalk" v="both"/>"#,
+        );
+        let (sc2, st2) = build_from_osm(&both, &opts).unwrap();
+        assert!((st2.sidewalk_km_mapped - st2.sidewalk_km).abs() < 1e-9);
+        let top2 = sc2.parts.iter().find(|p| p.name == "sidewalks").unwrap();
+        assert!(top2.mesh.positions.iter().any(|p| (p[1] as f64) < road_y));
+        // switched off
+        let off = BuildOptions {
+            sidewalks: false,
+            ..opts
+        };
+        let (sc3, st3) = build_from_osm(&both, &off).unwrap();
+        assert_eq!(st3.sidewalk_km, 0.0);
+        assert!(sc3.parts.iter().all(|p| p.name != "sidewalks"));
     }
 
     #[test]
