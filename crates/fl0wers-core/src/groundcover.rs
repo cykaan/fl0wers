@@ -90,11 +90,24 @@ impl Taken {
         };
         for part in &scene.parts {
             // the ground itself, and trees (grass grows under them), do not take ground
+            // what never touches the ground (windows, roofs, insides, paint on roads already
+            // marked, wires) is skipped: the walls and roads below it mark the same ground
+            const ABOVE: [&str; 8] = [
+                "facade_",
+                "roofs",
+                "parapets",
+                "interior_",
+                "power_wires",
+                "lane_markings",
+                "zebra",
+                "domes",
+            ];
             if part.name == "ground"
                 || part.name.starts_with("tree")
                 || part.name.starts_with("ground_grass")
                 || part.name.starts_with("ground_dry_grass")
                 || part.name.starts_with("ground_rock")
+                || ABOVE.iter().any(|a| part.name.starts_with(a))
             {
                 continue;
             }
@@ -185,6 +198,15 @@ impl Taken {
     fn mark(&mut self, p: &[P2]) {
         for q in p {
             self.set(*q);
+        }
+        // a triangle within one cell (most of a scene's): its corners marked it already
+        let cell = |v: f64, o: f64| ((v - o) / CELL).floor() as i64;
+        let (cx, cy) = (cell(p[0][0], self.lo[0]), cell(p[0][1], self.lo[1]));
+        if p[1..]
+            .iter()
+            .all(|q| cell(q[0], self.lo[0]) == cx && cell(q[1], self.lo[1]) == cy)
+        {
+            return;
         }
         for (c, r) in self.cells_under(p) {
             self.cells[r * self.nx + c] = true;
