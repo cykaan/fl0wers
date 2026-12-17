@@ -193,9 +193,23 @@ pub fn build(
     // entrance nodes at the surface, for their lower ends to defer to
     let surface_entrances: Vec<P2> = ids
         .iter()
-        .filter(|id| is_garage(&osm.nodes[**id].tags) && level_of(&osm.nodes[**id].tags) >= 0.0)
+        .filter(|id| {
+            let t = &osm.nodes[**id].tags;
+            is_garage(t) && level_of(t) >= 0.0 && !on(t, "parking", &["surface", "multi-storey"])
+        })
         .filter_map(|id| xy(id))
         .collect();
+    // and their lower ends (level below zero), which make a surface node beside them an
+    // underground entrance too
+    let lower_ends: Vec<P2> = ids
+        .iter()
+        .filter(|id| {
+            let t = &osm.nodes[**id].tags;
+            is_garage(t) && level_of(t) < 0.0
+        })
+        .filter_map(|id| xy(id))
+        .collect();
+    let near = |l: &[P2], p: P2| l.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 15.0);
     for id in ids {
         let node = &osm.nodes[id];
         let t = &node.tags;
@@ -285,7 +299,10 @@ pub fn build(
                 || t.get("level")
                     .and_then(|v| v.parse::<f64>().ok())
                     .is_some_and(|l| l < 0.0)
-                || down.is_some();
+                || down.is_some()
+                || (level_of(t) >= 0.0
+                    && !on(t, "parking", &["surface", "multi-storey"])
+                    && near(&lower_ends, p));
             // a level -1 node next to a surface entrance node (within 15 m) is the same
             // entrance's lower end: one portal, at the top
             if !underground
@@ -451,6 +468,20 @@ mod tests {
         let d = build_xml(&format!(
             r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="level" v="-1"/></node>
 <node id="4" lat="39.92003" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="parking" v="underground"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="4"/><nd ref="3"/><tag k="highway" v="service"/></way>"#
+        ));
+        assert_eq!(d.counts.get("underground car park entrances"), Some(&1));
+        // the surface node untagged: it takes the portal from its lower end
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="level" v="-1"/></node>
+<node id="4" lat="39.92001" lon="32.8500"><tag k="amenity" v="parking_entrance"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="4"/><nd ref="3"/><tag k="highway" v="service"/></way>"#
+        ));
+        assert_eq!(d.counts.get("underground car park entrances"), Some(&1));
+        // a surface car park's gate beside it does not take it over
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="level" v="-1"/></node>
+<node id="4" lat="39.92001" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="parking" v="surface"/></node>
 <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="4"/><nd ref="3"/><tag k="highway" v="service"/></way>"#
         ));
         assert_eq!(d.counts.get("underground car park entrances"), Some(&1));
