@@ -200,6 +200,17 @@ pub fn draw(
     top: &mut Mesh,
     kerb: &mut Mesh,
 ) -> f64 {
+    // a node repeated in place would hide the bend from the mitre and the corner piece
+    let mut pts: Vec<P2> = Vec::with_capacity(line.len());
+    for q in line {
+        if pts
+            .last()
+            .is_none_or(|l: &P2| (q[0] - l[0]).hypot(q[1] - l[1]) > 1e-6)
+        {
+            pts.push(*q);
+        }
+    }
+    let line = &pts[..];
     let mut done = 0.0;
     let mut s0 = 0.0;
     // on the inside of a bend the two straight pieces overlap: cut both back along the
@@ -221,7 +232,8 @@ pub fn draw(
             let turn = ((u[0] * v[0] + u[1] * v[1]) / (lu * lv))
                 .clamp(-1.0, 1.0)
                 .acos();
-            (turn / 2.0).tan().min(4.0)
+            // capped only to keep a near U-turn finite; each cut stops at the segment's middle
+            (turn / 2.0).tan().min(100.0)
         })
         .collect();
     for (j, seg) in line.windows(2).enumerate() {
@@ -471,6 +483,19 @@ mod tests {
         }
         // every kerb face on the corner faces away from or towards the bend, never up or down
         assert!(kerb.normals.iter().all(|n| n[2].abs() < 1e-3));
+    }
+
+    #[test]
+    fn a_repeated_node_does_not_hide_the_bend() {
+        let plain = [[0.0, 0.0], [30.0, 0.0], [30.0, 30.0]];
+        let twice = [[0.0, 0.0], [30.0, 0.0], [30.0, 0.0], [30.0, 30.0]];
+        for sign in [1.0, -1.0] {
+            let (mut a, mut ak) = (Mesh::default(), Mesh::default());
+            let (mut b, mut bk) = (Mesh::default(), Mesh::default());
+            draw(&plain, 4.0, 2.0, sign, &[], &|_, _| 0.0, &mut a, &mut ak);
+            draw(&twice, 4.0, 2.0, sign, &[], &|_, _| 0.0, &mut b, &mut bk);
+            assert_eq!(a.positions, b.positions);
+        }
     }
 
     #[test]
