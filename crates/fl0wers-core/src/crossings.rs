@@ -13,7 +13,7 @@
 //! A road crossing of a main line with nothing mapped about barriers (or `barrier=no`) gets
 //! the cross sign anyway: in Turkey it marks every crossing without barriers. This is a
 //! guess, counted on its own in the summary; `--no-guessed-crossing-signs` leaves it off,
-//! and `crossing:saltire=no` always wins. Tram crossings and path crossings get only what
+//! and `crossing:saltire=no` always wins. Tram, light-rail and path crossings get only what
 //! the map says.
 //!
 //! Buffer stops (`railway=buffer_stop`) at the end of a track: a concrete block with two
@@ -318,7 +318,8 @@ pub fn build(
         let Some(rail) = dir_at(rails[0]) else {
             continue;
         };
-        let tram = rails.iter().all(|w| on(&w.tags, "railway", &["tram"]));
+        // the guess is for main lines only (`railway=rail`), never trams or light rail
+        let main_line = rails.iter().any(|w| on(&w.tags, "railway", &["rail"]));
         let road_crossing = on(t, "railway", &["level_crossing"]);
         let Some(road) = ways
             .iter()
@@ -335,7 +336,7 @@ pub fn build(
         let sign = match t.get("crossing:saltire").map(String::as_str) {
             Some("yes") => Some(SIGNS_MAPPED),
             Some(_) => None,
-            None if guess && road_crossing && !tram && !has_barrier => Some(SIGNS_GUESSED),
+            None if guess && road_crossing && main_line && !has_barrier => Some(SIGNS_GUESSED),
             None => None,
         };
         if !has_barrier && !light && sign.is_none() {
@@ -472,6 +473,24 @@ mod tests {
         );
         let yes = r#"<node id="2" lat="39.9200" lon="32.8500"><tag k="railway" v="level_crossing"/><tag k="crossing:saltire" v="yes"/></node>"#;
         assert_eq!(run(yes, false).counts.get(SIGNS_MAPPED), Some(&2));
+        // light rail is not a main line: no guess
+        let light = bare;
+        let xml = format!(
+            r#"<osm><node id="1" lat="39.9190" lon="32.8500"/>{light}<node id="3" lat="39.9210" lon="32.8500"/>
+<node id="4" lat="39.9200" lon="32.8490"/><node id="5" lat="39.9200" lon="32.8510"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="tertiary"/></way>
+<way id="11"><nd ref="4"/><nd ref="2"/><nd ref="5"/><tag k="railway" v="light_rail"/></way></osm>"#
+        );
+        let osm = crate::osm::parse(&xml).unwrap();
+        let d = build(
+            &osm,
+            &Projection::new(39.92, 32.85),
+            &|_, _| 0.0,
+            &|_| true,
+            &|_| 7.5,
+            true,
+        );
+        assert!(d.counts.is_empty(), "{:?}", d.counts);
     }
 
     #[test]
