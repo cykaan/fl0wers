@@ -405,7 +405,7 @@ type Simple<'a> = (P2, Option<P2>, &'a Tags, Option<f64>, Option<(P2, f64)>);
 /// Painted bays on a surface car park: along its long side, rows of 2.5 m bays 5 m deep,
 /// back to back in pairs with a 6 m aisle between pairs (one row if it is too narrow for
 /// two). A line is painted only where both its ends lie 0.4 m or more inside the outline
-/// and are `clear` (off the roads and buildings in the car park).
+/// and it is `clear` all along (off the roads and buildings in the car park).
 /// Lots under 150 m² or under 7.5 m wide get none. Returns the number of bays.
 fn parking_bays(
     ring: &[P2],
@@ -448,12 +448,12 @@ fn parking_bays(
         for i in 0..=n {
             let a = start + i as f64 * 2.5;
             let (p, q) = (at(a, edge), at(a, back));
-            let good = ok(p) && ok(q);
+            let good = ok(p) && ok(q) && clear_along(p, q, clear);
             if good {
                 segs.push((p, q));
-                if last_ok {
+                // the back line of this bay
+                if last_ok && clear_along(at(a - 2.5, back), q, clear) {
                     bays += 1;
-                    // the back line of this bay
                     segs.push((at(a - 2.5, back), q));
                 }
             }
@@ -495,6 +495,16 @@ fn merge_straight(pieces: Vec<(P2, P2, f64)>) -> Vec<(P2, P2, f64)> {
     out
 }
 
+/// Whether a painted line from p to q is clear all along (checked every 0.5 m).
+fn clear_along(p: P2, q: P2, clear: &dyn Fn(P2) -> bool) -> bool {
+    let l = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
+    let n = (l / 0.5).ceil().max(1.0) as usize;
+    (0..=n).all(|i| {
+        let t = i as f64 / n as f64;
+        clear([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t])
+    })
+}
+
 /// Whether a point lies inside a ring with `m` metres to spare on all four sides.
 fn well_inside(ring: &[P2], p: P2, m: f64) -> bool {
     inside(ring, p)
@@ -503,7 +513,8 @@ fn well_inside(ring: &[P2], p: P2, m: f64) -> bool {
             .all(|d| inside(ring, [p[0] + d[0], p[1] + d[1]]))
 }
 
-/// Painted bays along the aisles mapped through a car park: on both sides of each aisle, a
+/// Painted bays along the aisles mapped through a car park (the caller leaves out car parks
+/// too small for bays): on both sides of each aisle, a
 /// line every 2.5 m running 5 m out from the aisle's edge, square to it, joined at the back.
 /// A line is painted only where both ends lie 0.4 m or more inside the outline and are
 /// `clear`, and not
@@ -543,9 +554,9 @@ fn aisle_bays(
                 let base = [a[0] + u[0] * t, a[1] + u[1] * t];
                 let p = [base[0] + n[0] * side * off, base[1] + n[1] * side * off];
                 let q = [p[0] + n[0] * side * 5.0, p[1] + n[1] * side * 5.0];
-                if ok(p) && ok(q) && !taken(q) && !taken(p) {
+                if ok(p) && ok(q) && !taken(q) && !taken(p) && clear_along(p, q, clear) {
                     segs.push((p, q));
-                    if let Some(pq) = prev {
+                    if let Some(pq) = prev.filter(|&pq| clear_along(pq, q, clear)) {
                         segs.push((pq, q));
                         bays += 1;
                     }
@@ -2197,7 +2208,12 @@ pub fn build(
                 .copied()
                 .collect(),
         );
-        let bays = if aisles.is_empty() {
+        // too small or narrow for bays: none, with or without aisles
+        let small = mesh::signed_area(ring).abs() < 150.0
+            || min_rect(ring).is_none_or(|(_, _, _, wid)| wid < 7.5);
+        let bays = if small {
+            0
+        } else if aisles.is_empty() {
             parking_bays(ring, 0.03, gz, &clear, &mut lines)
         } else {
             aisle_bays(ring, &aisles, 0.03, gz, &clear, &mut lines)
@@ -2918,6 +2934,18 @@ mod tests {
         assert_eq!(merged.len(), 1);
         let mut m = Mesh::default();
         assert!(aisle_bays(&lot19, &merged, 0.03, &flat, &all, &mut m) >= 2 * 14);
+        // a long kiosk across the first row: no bay line runs through it
+        let kiosk = vec![[5.0, 3.0], [35.0, 3.0], [35.0, 4.5], [5.0, 4.5]];
+        let off_kiosk = |p: P2| !inside(&kiosk, p);
+        let mut m = Mesh::default();
+        parking_bays(&lot, 0.03, &flat, &off_kiosk, &mut m);
+        for t in m.indices.chunks(3) {
+            let c = t.iter().fold([0.0f64; 2], |a, &i| {
+                let p = m.positions[i as usize];
+                [a[0] + p[0] as f64 / 3.0, a[1] + p[1] as f64 / 3.0]
+            });
+            assert!(!inside(&kiosk, c), "paint on the kiosk at {c:?}");
+        }
         // too small: none
         let tiny = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
         assert_eq!(
