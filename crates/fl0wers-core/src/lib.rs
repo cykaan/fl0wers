@@ -606,6 +606,35 @@ mod tests {
                 assert!(d(*p) > 4.0, "grass on the road at {p:?}");
             }
         }
+        // no two patches overlap: no patch centre lies inside another patch's fan
+        let fans: Vec<Vec<[f32; 3]>> = sc
+            .parts
+            .iter()
+            .filter(|p| {
+                ["ground_grass", "ground_dry_grass", "ground_rock"].contains(&p.name.as_str())
+            })
+            .flat_map(|p| {
+                p.mesh
+                    .positions
+                    .chunks(13)
+                    .map(|f| f.to_vec())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for (i, a) in fans.iter().enumerate() {
+            let r = a[1..]
+                .iter()
+                .map(|q| (q[0] - a[0][0]).hypot(q[1] - a[0][1]))
+                .fold(f32::MAX, f32::min);
+            for (j, b) in fans.iter().enumerate() {
+                if i != j {
+                    assert!(
+                        (b[0][0] - a[0][0]).hypot(b[0][1] - a[0][1]) > r,
+                        "patches overlap"
+                    );
+                }
+            }
+        }
         // switched off: none
         let off = BuildOptions {
             ground_cover: false,

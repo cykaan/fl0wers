@@ -207,7 +207,8 @@ pub struct Counts {
 
 /// Patches of cover on the open ground of `scene` between `lo` and `hi`, on the ground `gz`.
 /// `terrain` says whether `gz` holds real heights. Patches are about every 22 m where the
-/// ground is free, each a soft-edged blob 8 to 22 m across (the biggest that fits).
+/// ground is free, each a hard-edged, wobbly blob roughly 6 to 28 m across (the biggest that
+/// fits). Patches never overlap one another.
 pub fn patches(
     scene: &Scene,
     lo: P2,
@@ -215,7 +216,7 @@ pub fn patches(
     gz: &dyn Fn(f64, f64) -> f64,
     terrain: bool,
 ) -> (Vec<Part>, Counts) {
-    let taken = Taken::of(scene, lo, hi);
+    let mut taken = Taken::of(scene, lo, hi);
     let mut meshes: [Mesh; 3] = Default::default();
     let mut counts = Counts::default();
     let spacing = 22.0;
@@ -251,7 +252,7 @@ pub fn patches(
             let Some(kind) = kind_at(slope, hollow, noise(c[0], c[1], 120.0), terrain) else {
                 continue;
             };
-            // the biggest blob (22, 16, 12 or 8 m across) lying wholly on free ground
+            // the biggest blob (about 22, 16, 12 or 8 m across) lying wholly on free ground
             let n = 12;
             let wobble: Vec<f64> = (0..n)
                 .map(|k| 0.7 + 0.6 * crate::seed::unit(key, &format!("ground.r{k}")))
@@ -283,6 +284,11 @@ pub fn patches(
             for k in 0..n as u32 {
                 m.indices
                     .extend([first, first + 1 + k, first + 1 + (k + 1) % n as u32]);
+            }
+            // the patch now takes its ground, so the next one keeps off it (two at the same
+            // height would flicker where they overlap)
+            for k in 0..n {
+                taken.mark(&[c, rim[k], rim[(k + 1) % n]]);
             }
             match kind {
                 0 => counts.grass += 1,
