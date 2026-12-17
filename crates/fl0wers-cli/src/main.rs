@@ -50,6 +50,8 @@ OPTIONS:
       --no-facades            skip windows, doors, shop fronts and balconies
       --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
                               their class even when the map gives no lanes)
+      --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
+                              says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
                               patches placed by the ground's shape)
       --facade-detail <full|low>  low = panes and balcony slabs only (default: full)
@@ -658,6 +660,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-facades" => opts.facades = false,
             "--no-ground-cover" => opts.ground_cover = false,
             "--no-lane-markings" => opts.lane_markings = false,
+            "--no-sidewalks" => opts.sidewalks = false,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -1471,6 +1474,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 } else {
                     "no terrain: placed by noise only"
                 }
+            );
+        }
+        if st.sidewalk_km > 0.0 {
+            println!(
+                "sidewalks: {:.1} km ({:.1} km where the map gives them, {:.1} km on street sides lined with buildings)",
+                st.sidewalk_km,
+                st.sidewalk_km_mapped,
+                st.sidewalk_km - st.sidewalk_km_mapped
             );
         }
         if st.lane_marking_km > 0.0 {
