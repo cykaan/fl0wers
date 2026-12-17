@@ -24,6 +24,7 @@ pub mod mesh;
 pub mod openings;
 pub mod osm;
 pub mod piap;
+pub mod play;
 pub mod power;
 pub mod props;
 pub mod render;
