@@ -1,8 +1,11 @@
 //! Lane markings: the white lines painted on roads, from what the map says about the road.
 //!
-//! Drawn only where there is reason to think the road is marked (CONTRIBUTING rule 2):
-//! - main roads (motorway, trunk, primary, secondary, tertiary and their links with a `lanes`
-//!   tag) are marked in nearly every country, so they get lines by default;
+//! Drawn where there is reason to think the road is marked:
+//! - main roads (motorway, trunk, primary, secondary, tertiary) get lines by default, even with
+//!   no `lanes` tag: most maps leave lanes out (Malatya: four main roads in five), yet such
+//!   roads are painted in nearly every country. This is a deliberate exception to CONTRIBUTING
+//!   rule 2, chosen by the project owner; the build summary says how much paint came from the
+//!   map and how much from road class alone, and `--no-lane-markings` turns all of it off;
 //! - any other road gets them only when the map gives `lanes` (2 or more) or
 //!   `lane_markings=yes`;
 //! - `lane_markings=no` always wins.
@@ -55,6 +58,12 @@ fn oneway(t: &Tags) -> bool {
     ) || t.get("junction").map(String::as_str) == Some("roundabout")
         || (t.get("highway").map(String::as_str) == Some("motorway")
             && t.get("oneway").map(String::as_str) != Some("no"))
+}
+
+/// Whether the map itself says how the road is laned or marked (`lanes` or `lane_markings`),
+/// rather than its class alone.
+pub fn from_map(t: &Tags) -> bool {
+    t.contains_key("lanes") || t.get("lane_markings").map(String::as_str) == Some("yes")
 }
 
 /// The lines to paint on a road `width` metres wide with tags `t`, or None when there is no

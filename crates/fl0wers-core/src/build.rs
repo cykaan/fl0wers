@@ -285,6 +285,8 @@ pub struct BuildOptions {
     /// Patches of grass, dry grass and rock on the open ground, placed by the ground's
     /// shape (on by default; see groundcover.rs).
     pub ground_cover: bool,
+    /// Lane lines on roads (on by default; see lanes.rs). Off keeps every road plain asphalt.
+    pub lane_markings: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -343,6 +345,7 @@ impl Default for BuildOptions {
             terrain: None,
             clean_ground: true,
             ground_cover: true,
+            lane_markings: true,
             canopy: None,
             settled: None,
             props: None,
@@ -422,6 +425,9 @@ pub struct Stats {
     pub zebra_crossings: usize,
     /// Kilometres of lane lines painted (each line counted, dashes by their painted length).
     pub lane_marking_km: f64,
+    /// Of those, the kilometres on roads whose lanes or markings the map gives; the rest are on
+    /// main roads painted by their class alone.
+    pub lane_marking_km_mapped: f64,
     /// Towers on a podium: the facade starts on the podium's roof.
     pub towers_on_podiums: usize,
     /// Grandstands drawn as stepped seating facing their pitch.
@@ -2621,11 +2627,16 @@ fn build_map(
                 continue;
             };
             let p = proj.xy(nd.lat, nd.lon);
-            if *n >= 3 {
-                lane_stops.insert(key(p), half + 1.5);
+            // two nodes at the same spot: keep the larger stop, whatever order they come in
+            let r = if *n >= 3 {
+                half + 1.5
             } else if zebra_marked(&nd.tags) {
-                lane_stops.insert(key(p), 2.0);
-            }
+                2.0
+            } else {
+                continue;
+            };
+            let e = lane_stops.entry(key(p)).or_insert(r);
+            *e = e.max(r);
         }
     }
     let mut lanes = Mesh::default();
@@ -2683,7 +2694,9 @@ fn build_map(
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
                 // lane markings, stopping short of junctions and crossings
-                if let Some(plan) = crate::lanes::plan(&w.tags, width) {
+                if let Some(plan) =
+                    crate::lanes::plan(&w.tags, width).filter(|_| opts.lane_markings)
+                {
                     let mut cuts = Vec::new();
                     let mut s = 0.0;
                     for (i, q) in line.iter().enumerate() {
@@ -2701,6 +2714,9 @@ fn build_map(
                     let m = crate::lanes::paint(&line, &plan, &cuts, &z, &mut lanes);
                     if m > 0.0 {
                         st.lane_marking_km += m / 1000.0;
+                        if crate::lanes::from_map(&w.tags) {
+                            st.lane_marking_km_mapped += m / 1000.0;
+                        }
                     }
                 }
             }

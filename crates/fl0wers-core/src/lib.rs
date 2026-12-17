@@ -596,6 +596,16 @@ mod tests {
         };
         let (sc, st) = build_from_osm(osm, &opts).unwrap();
         assert!(st.lane_marking_km > 0.1, "{}", st.lane_marking_km);
+        // none of these roads has lanes on the map: all of it is by class
+        assert_eq!(st.lane_marking_km_mapped, 0.0);
+        let off = BuildOptions {
+            lane_markings: false,
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (sc_off, st_off) = build_from_osm(osm, &off).unwrap();
+        assert_eq!(st_off.lane_marking_km, 0.0);
+        assert!(sc_off.parts.iter().all(|p| p.name != "lane_markings"));
         let lanes = sc.parts.iter().find(|p| p.name == "lane_markings").unwrap();
         // the junction at node 3: no paint within 6 m of it on either road (the cut is the
         // widest road's half width, 5.5 m, plus 1.5 m)
