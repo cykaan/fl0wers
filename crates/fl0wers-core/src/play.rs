@@ -6,6 +6,7 @@
 //! seed, centred at least 3 m in from its edge (a slide's chute, the longest reach,
 //! stays inside) and 5.5 m apart. Painted steel in the usual red, yellow and blue.
 
+use crate::features::{inside, seg_d};
 use crate::mesh::Mesh;
 use crate::power::beam;
 
@@ -162,27 +163,6 @@ pub fn piece(out: &mut Play, kind: Kind, p: P2, g: f64, yaw: f64) {
     }
 }
 
-fn inside(ring: &[P2], p: P2) -> bool {
-    let mut c = false;
-    let n = ring.len();
-    for i in 0..n {
-        let (a, b) = (ring[i], ring[(i + n - 1) % n]);
-        if (a[1] > p[1]) != (b[1] > p[1])
-            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
-        {
-            c = !c;
-        }
-    }
-    c
-}
-
-fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let l2 = (dx * dx + dy * dy).max(1e-12);
-    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
-    (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dy * t)
-}
-
 /// Fill a playground area `ring` that has no equipment mapped: about one piece per 60 m² (at
 /// most six), centred at least 3 m in from the edge and 5.5 m from each other, kinds and turns by seed; fewer where no more fit. `gz` is the ground. Returns how many were put up.
 pub fn fill(ring: &[P2], gz: &dyn Fn(f64, f64) -> f64, out: &mut Play) -> usize {
@@ -204,7 +184,7 @@ pub fn fill(ring: &[P2], gz: &dyn Fn(f64, f64) -> f64, out: &mut Play) -> usize 
         let mut x = lo[0] + 1.0;
         while x < hi[0] {
             let p = [x, y];
-            if inside(ring, p) && (0..n).all(|i| seg_dist(ring[i], ring[(i + 1) % n], p) >= 3.0) {
+            if inside(ring, p) && (0..n).all(|i| seg_d(p, ring[i], ring[(i + 1) % n]) >= 3.0) {
                 spots.push((crate::seed::key_xy(x, y), p));
             }
             x += 1.0;

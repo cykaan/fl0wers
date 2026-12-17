@@ -1100,7 +1100,7 @@ fn subdivide(
 }
 
 /// Distance from `p` to the segment `a`–`b`.
-fn seg_d(p: P2, a: P2, b: P2) -> f64 {
+pub(crate) fn seg_d(p: P2, a: P2, b: P2) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
     let t = if l2 < 1e-12 {
@@ -1111,7 +1111,7 @@ fn seg_d(p: P2, a: P2, b: P2) -> f64 {
     (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
 }
 
-fn inside(ring: &[P2], p: P2) -> bool {
+pub(crate) fn inside(ring: &[P2], p: P2) -> bool {
     let mut c = false;
     let n = ring.len();
     for i in 0..n {
@@ -1924,11 +1924,14 @@ pub fn build(
     let mapped_play: Vec<P2> = osm
         .nodes
         .values()
+        // every point the point branch below may draw: a piece, or a playground mapped as
+        // a point (drawn as a swing set)
         .filter(|n| {
-            n.tags
-                .get("playground")
-                .and_then(|v| crate::play::Kind::from_tag(v))
-                .is_some()
+            is(&n.tags, "leisure", &["playground"])
+                || n.tags
+                    .get("playground")
+                    .and_then(|v| crate::play::Kind::from_tag(v))
+                    .is_some()
         })
         .map(|n| proj.xy(n.lat, n.lon))
         .collect();
@@ -3741,6 +3744,12 @@ mod tests {
         // a playground mapped as a point, of a kind not drawn (a sandpit): a swing set
         let point = r#"<node id="2" lat="39.9195" lon="32.8495"><tag k="leisure" v="playground"/><tag k="playground" v="sandpit"/></node>"#;
         assert_eq!(count(&(area(5, 32.85) + slide + point)), 2);
+        // a bare playground point inside the second area: drawn once, the area left alone
+        let inner = r#"<node id="3" lat="39.92009" lon="32.85112"><tag k="leisure" v="playground"/></node>"#;
+        assert_eq!(
+            count(&(area(5, 32.85) + slide + &area(6, 32.851) + inner)),
+            2
+        );
     }
 
     #[test]
