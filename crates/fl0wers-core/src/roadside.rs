@@ -183,6 +183,25 @@ pub fn build(
             }
         }
     }
+    // the nearest way passing the test within `r` metres of `p`, for nodes mapped beside
+    // their road or track rather than on it: (the way, the nearest point on it, its
+    // direction there)
+    let nearest_way = |p: P2, r: f64, test: &dyn Fn(&Tags) -> bool| -> Option<(&Way, P2, P2)> {
+        let mut best: Option<(f64, &Way, P2, P2)> = None;
+        for w in osm.ways.iter().filter(|w| test(&w.tags)) {
+            let pts: Vec<P2> = w.refs.iter().filter_map(xy).collect();
+            for sg in pts.windows(2) {
+                let q = nearest_on(p, sg[0], sg[1]);
+                let dd = (q[0] - p[0]).hypot(q[1] - p[1]);
+                if dd < r && best.as_ref().is_none_or(|b| dd < b.0) {
+                    if let Some(u) = unit(sg[0], sg[1]) {
+                        best = Some((dd, w, q, u));
+                    }
+                }
+            }
+        }
+        best.map(|(_, w, q, u)| (w, q, u))
+    };
     let mut ids: Vec<&i64> = want.keys().collect();
     ids.sort();
     let level_of = |t: &Tags| -> f64 {
@@ -231,17 +250,26 @@ pub fn build(
         };
         let backward = |w: &Way| on(&w.tags, "oneway", &["-1", "reverse"]);
         if is_camera(t) {
-            let Some(road) = ways
+            let roadish = |t: &Tags| {
+                t.contains_key("highway")
+                    && !on(
+                        t,
+                        "highway",
+                        &["footway", "path", "steps", "cycleway", "pedestrian"],
+                    )
+            };
+            let on_way = ways
                 .iter()
-                .filter(|w| w.tags.contains_key("highway"))
+                .filter(|w| roadish(&w.tags))
                 .max_by(|a, b| road_width(&a.tags).total_cmp(&road_width(&b.tags)))
-            else {
+                .and_then(|w| Some((*w, p, dir_at(w)?)));
+            // a camera mapped beside its road: the road within 10 m
+            let Some((road, p, u)) = on_way.or_else(|| nearest_way(p, 10.0, &roadish)) else {
                 continue;
             };
             if raised(&road.tags) || below(&road.tags) {
                 continue;
             }
-            let Some(u) = dir_at(road) else { continue };
             let s = match t.get("direction").map(String::as_str) {
                 Some("backward") => -1.0,
                 Some("forward") => 1.0,
@@ -258,16 +286,18 @@ pub fn build(
             camera(&mut d, q, gz(q[0], q[1]), v, (w / 2.0).min(4.0) + 0.6);
             *d.counts.entry("speed cameras").or_default() += 1;
         } else if is_stop(t) {
-            let Some(track) = ways
+            let tramish = |t: &Tags| on(t, "railway", &["tram", "light_rail"]);
+            let on_way = ways
                 .iter()
-                .find(|w| on(&w.tags, "railway", &["tram", "light_rail"]))
-            else {
+                .find(|w| tramish(&w.tags))
+                .and_then(|w| Some((*w, p, dir_at(w)?)));
+            // a stop mapped beside its track: the track within 6 m
+            let Some((track, p, u)) = on_way.or_else(|| nearest_way(p, 6.0, &tramish)) else {
                 continue;
             };
             if raised(&track.tags) || below(&track.tags) {
                 continue;
             }
-            let Some(u) = dir_at(track) else { continue };
             let v = if backward(track) { [-u[0], -u[1]] } else { u };
             // the nearest platform within 15 m, else the right of the tram (2 m off the track)
             let mut best: Option<(f64, P2)> = None;
@@ -318,6 +348,11 @@ pub fn build(
                 .copied()
                 .find(|w| w.tags.contains_key("highway") && !below(&w.tags))
                 .or(down.copied())
+                // an entrance mapped on its own: the driveway within 10 m
+                .or_else(|| {
+                    nearest_way(p, 10.0, &|t: &Tags| t.contains_key("highway") && !below(t))
+                        .map(|(w, _, _)| w)
+                })
             else {
                 continue;
             };
@@ -339,7 +374,16 @@ pub fn build(
                 unit(p, xy(next)?)
             }) {
                 Some(u) => (u, 5.0, false),
-                None => (dir_at(road).unwrap_or([1.0, 0.0]), 5.0, true),
+                None => (
+                    dir_at(road)
+                        .or_else(|| {
+                            nearest_way(p, 10.0, &|t: &Tags| std::ptr::eq(t, &road.tags))
+                                .map(|(_, _, u)| u)
+                        })
+                        .unwrap_or([1.0, 0.0]),
+                    5.0,
+                    true,
+                ),
             };
             let start = if centred {
                 [p[0] - u[0] * len / 2.0, p[1] - u[1] * len / 2.0]
@@ -409,6 +453,29 @@ mod tests {
             .map(|p| p[0])
             .fold(f32::MAX, f32::min);
         assert!(lo < -4.4, "{lo}");
+    }
+
+    #[test]
+    fn a_camera_mapped_beside_its_road_is_drawn() {
+        // 2 m east of a one-way road north, not on it
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"/><node id="7" lat="39.9200" lon="32.850023"><tag k="highway" v="speed_camera"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="primary"/><tag k="oneway" v="yes"/></way>"#
+        ));
+        assert_eq!(d.counts.get("speed cameras"), Some(&1));
+        let hi = d
+            .metal
+            .positions
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::MIN, f32::max);
+        assert!(hi > 4.4 && hi < 4.8, "{hi}");
+        // 30 m away: not its road
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"/><node id="7" lat="39.9200" lon="32.85035"><tag k="highway" v="speed_camera"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="primary"/></way>"#
+        ));
+        assert!(d.counts.is_empty());
     }
 
     #[test]
