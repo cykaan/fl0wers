@@ -2005,6 +2005,7 @@ pub fn build(
     } else {
         Vec::new()
     };
+    let widest = all_paths.iter().map(|p| p.2).fold(0.0, f64::max);
     let all_houses: Vec<Vec<P2>> = if has_cemetery {
         osm.ways
             .iter()
@@ -2038,9 +2039,9 @@ pub fn build(
                 lo = [lo[0].min(p[0]), lo[1].min(p[1])];
                 hi = [hi[0].max(p[0]), hi[1].max(p[1])];
             }
-            // as far out as the widest road reaches into the plot (half a motorway, 7 m, plus a
-            // sidewalk's room and the margin)
-            let reach = 11.0;
+            // as far out as the widest road there is reaches into the plot (its half width with
+            // any sidewalk room, plus the margin)
+            let reach = widest + 1.0;
             let near = |a: P2, b: P2| {
                 a[0].min(b[0]) < hi[0] + reach
                     && a[0].max(b[0]) > lo[0] - reach

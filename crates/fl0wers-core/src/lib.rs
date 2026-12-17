@@ -684,6 +684,20 @@ mod tests {
             .positions
             .iter()
             .all(|p| (yr - p[1] as f64) > 9.0));
+        // a 30 m wide boulevard whose middle runs 13 m off the plot still reaches into it
+        let wide = osm.replace(
+            "</osm>",
+            r#"<node id="7" lat="38.35052" lon="38.3095"/><node id="8" lat="38.35052" lon="38.3112"/>
+<way id="12"><nd ref="7"/><nd ref="8"/><tag k="highway" v="primary"/><tag k="width" v="30"/></way></osm>"#,
+        );
+        let (sc4, st4) = build_from_osm(&wide, &opts).unwrap();
+        let stones = sc4.parts.iter().find(|p| p.name == "headstones").unwrap();
+        let yw = build::Projection::new(st4.centre[0], st4.centre[1]).xy(38.35052, 38.31)[1];
+        assert!(stones
+            .mesh
+            .positions
+            .iter()
+            .all(|p| (yw - p[1] as f64) > 18.0));
         // a chapel in the cemetery: no stone inside it or against its walls
         let chapel = osm.replace(
             "</osm>",
