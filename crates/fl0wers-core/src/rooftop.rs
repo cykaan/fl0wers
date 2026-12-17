@@ -1,13 +1,14 @@
 //! What stands on a Turkish block of flats' flat roof: solar water heaters (a tilted
 //! collector facing south with its tank above), black plastic water tanks, TV antennas.
 //!
-//! None of it is in the map, so this is a guess (the project owner's choice, an exception to
-//! CONTRIBUTING rule 2): only on flat-roofed blocks of flats in Turkey, about one heater per
-//! flat's worth of roof, kept off the roof's edge and the stairwell head. Heaters stand side
-//! by side in rows, as fitters put them up: one block in the middle of the roof's longest
-//! row (of equal stretches, the one nearest the roof's middle), more rows 3 m behind in the
-//! same columns; tanks at the back (beside them where the roof has room for one row only). Placement is seeded by place, so the same map gives the
-//! same roofs. `--no-guessed-styles` turns it off along with the other guesses.
+//! None of it is in the map, so this is a guess (the project owner's choice, an exception
+//! to CONTRIBUTING rule 2): only on flat-roofed blocks of flats in Turkey, about one heater
+//! per flat's worth of roof, kept off the roof's edge and the stairwell head. Heaters stand
+//! side by side in rows, as fitters put them up: one block in the middle of the roof's
+//! longest row (of equal stretches, the one nearest the roof's middle), more rows 3 m
+//! behind in the same columns; tanks at the back (beside them where the roof has room for
+//! one row only). Placement is seeded by place, so the same map gives the same roofs.
+//! `--no-guessed-styles` turns it off along with the other guesses.
 
 use crate::mesh::Mesh;
 
