@@ -407,6 +407,8 @@ pub struct Stats {
     pub parapets: usize,
     /// Grid heights not used: a large footprint at ground level (built after the survey).
     pub grid_heights_doubted: usize,
+    /// Zebra crossings painted on roads where the map marks a crossing.
+    pub zebra_crossings: usize,
     /// Towers on a podium: the facade starts on the podium's roof.
     pub towers_on_podiums: usize,
     /// Grandstands drawn as stepped seating facing their pitch.
@@ -567,6 +569,55 @@ fn colour_key(c: [f32; 3]) -> String {
         (c[1] * 255.0).round() as u8,
         (c[2] * 255.0).round() as u8
     )
+}
+
+/// Whether a node is a crossing the map says is painted (zebra or marked, or one with
+/// traffic signals, which in most countries is striped too); not an unmarked one.
+fn zebra_marked(t: &Tags) -> bool {
+    let g = |k: &str| t.get(k).map(String::as_str);
+    if g("highway") != Some("crossing") {
+        return false;
+    }
+    if matches!(g("crossing"), Some("unmarked" | "no" | "informal"))
+        || matches!(g("crossing:markings"), Some("no"))
+    {
+        return false;
+    }
+    matches!(g("crossing:markings"), Some(m) if m != "no")
+        || matches!(
+            g("crossing"),
+            Some("zebra" | "marked" | "uncontrolled" | "traffic_signals")
+        )
+        || g("crossing_ref") == Some("zebra")
+}
+
+/// A zebra crossing at `p` on a road `width` wide running along `dir`: white bars 0.5 m
+/// wide and 3 m long, along the road, one per metre across it (as many as fit with at least
+/// 0.3 m to spare at each edge), centred. Returns whether any bar was painted.
+fn zebra(p: P2, dir: P2, width: f64, z: &dyn Fn(f64, f64) -> f32, m: &mut Mesh) -> bool {
+    let across = [-dir[1], dir[0]];
+    let usable = width - 0.6;
+    let n = (usable / 1.0).floor() as usize;
+    if n == 0 {
+        return false;
+    }
+    let first = -(n as f64 - 1.0) / 2.0;
+    for i in 0..n {
+        let c = first + i as f64; // bar centre, metres across from the middle
+        let corner = |a: f64, b: f64| {
+            let x = p[0] + dir[0] * a + across[0] * (c + b);
+            let y = p[1] + dir[1] * a + across[1] * (c + b);
+            [x as f32, y as f32, z(x, y)]
+        };
+        // counter-clockwise from above: along the road, then across to the left
+        m.quad(
+            corner(-1.5, -0.25),
+            corner(1.5, -0.25),
+            corner(1.5, 0.25),
+            corner(-1.5, 0.25),
+        );
+    }
+    true
 }
 
 fn road_width(tags: &Tags) -> Option<f64> {
@@ -2518,6 +2569,8 @@ fn build_map(
             .fold(0.0, f64::max)
     };
     let mut roads = Mesh::default();
+    let mut zebras = Mesh::default();
+    let mut zebra_done: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
     for w in &osm.ways {
         if is_bld(&w.tags) || w.tags.contains_key("area") || feats.skip_ways.contains(&w.id) {
             continue;
@@ -2568,6 +2621,60 @@ fn build_map(
                 );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
+            }
+            // zebra crossings where the map marks a crossing on a road for vehicles
+            let drivable = !matches!(
+                w.tags.get("highway").map(String::as_str),
+                Some(
+                    "footway"
+                        | "path"
+                        | "cycleway"
+                        | "steps"
+                        | "pedestrian"
+                        | "track"
+                        | "bridleway"
+                )
+            ) && !w.tags.contains_key("bridge")
+                && !w.tags.contains_key("tunnel");
+            if drivable {
+                let lift = if base.is_some() { 0.25 } else { 0.03 };
+                for k in 0..w.refs.len() {
+                    let Some(nd) = osm.nodes.get(&w.refs[k]) else {
+                        continue;
+                    };
+                    // once per crossing, even where two road ways share the node
+                    if !zebra_marked(&nd.tags) || zebra_done.contains(&w.refs[k]) {
+                        continue;
+                    }
+                    let p = proj.xy(nd.lat, nd.lon);
+                    if clip_sq.is_some_and(|q| {
+                        !(q[0]..=q[2]).contains(&p[0]) || !(q[1]..=q[3]).contains(&p[1])
+                    }) {
+                        continue;
+                    }
+                    // the road's direction there, from its neighbours
+                    let at = |j: usize| osm.nodes.get(&w.refs[j]).map(|n| proj.xy(n.lat, n.lon));
+                    let a = if k > 0 { at(k - 1) } else { Some(p) };
+                    let b = if k + 1 < w.refs.len() {
+                        at(k + 1)
+                    } else {
+                        Some(p)
+                    };
+                    let (Some(a), Some(b)) = (a, b) else {
+                        continue;
+                    };
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let l = (dx * dx + dy * dy).sqrt();
+                    if l < 0.5 {
+                        continue;
+                    }
+                    let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.015) as f32;
+                    // done only once painted: another road through the node may still paint it
+                    if zebra(p, [dx / l, dy / l], width, &z, &mut zebras) {
+                        zebra_done.insert(w.refs[k]);
+                        st.zebra_crossings += 1;
+                    }
+                }
             }
         }
     }
@@ -2727,6 +2834,11 @@ fn build_map(
         facades.void,
     );
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    push(
+        "zebra_crossings",
+        mat("road_paint", [0.92, 0.92, 0.88], 0.8),
+        zebras,
+    );
     for l in feats.layers {
         push(l.name, mat(l.material, l.color, l.roughness), l.mesh);
     }

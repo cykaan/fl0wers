@@ -495,6 +495,44 @@ mod tests {
     }
 
     #[test]
+    fn zebra_crossings_on_marked_crossings() {
+        // a 9 m secondary road with a marked crossing in the middle, an unmarked one, and a
+        // marked crossing on a footway (not painted: no road for vehicles)
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3090"/>
+<node id="2" lat="38.3500" lon="38.3100"><tag k="highway" v="crossing"/><tag k="crossing" v="marked"/></node>
+<node id="3" lat="38.3500" lon="38.3105"><tag k="highway" v="crossing"/><tag k="crossing" v="unmarked"/></node>
+<node id="4" lat="38.3500" lon="38.3110"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><tag k="highway" v="secondary"/></way>
+<node id="5" lat="38.3495" lon="38.3095"/>
+<node id="6" lat="38.3496" lon="38.3095"><tag k="highway" v="crossing"/><tag k="crossing" v="zebra"/></node>
+<node id="7" lat="38.3497" lon="38.3095"/>
+<way id="11"><nd ref="5"/><nd ref="6"/><nd ref="7"/><tag k="highway" v="footway"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        assert_eq!(st.zebra_crossings, 1);
+        let z = sc
+            .parts
+            .iter()
+            .find(|p| p.name.starts_with("zebra_crossings"))
+            .expect("painted");
+        // 9 m road, 0.3 m kept clear at each side: 8 bars, each a quad
+        assert_eq!(z.mesh.indices.len(), 8 * 6);
+        let (lo, hi) = z.mesh.bounds().unwrap();
+        // the bars run 3 m along the road (east-west here) and span under 9 m across it
+        assert!((hi[0] - lo[0] - 3.0).abs() < 0.05);
+        assert!(hi[1] - lo[1] < 8.5 && hi[1] - lo[1] > 7.0);
+        assert!(z.mesh.normals.iter().all(|n| n[2] > 0.99), "facing up");
+        // a road too narrow for a bar: nothing painted, nothing counted
+        let narrow = osm.replace(
+            r#"<tag k="highway" v="secondary"/>"#,
+            r#"<tag k="highway" v="service"/><tag k="width" v="1.5"/>"#,
+        );
+        let (_, st) = build_from_osm(&narrow, &BuildOptions::default()).unwrap();
+        assert_eq!(st.zebra_crossings, 0);
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();

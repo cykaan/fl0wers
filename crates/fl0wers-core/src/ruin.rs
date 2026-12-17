@@ -306,7 +306,10 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
     for p in scene.parts.iter_mut() {
         let t = if is_building_part(&p.name) && !p.name.starts_with("interior_") {
             k.grime * 0.55
-        } else if p.name.starts_with("roads") || p.name.starts_with("bridge") {
+        } else if p.name.starts_with("roads")
+            || p.name.starts_with("zebra")
+            || p.name.starts_with("bridge")
+        {
             k.grime * 0.35
         } else if p.name.starts_with("ground") {
             k.grime * 0.4
