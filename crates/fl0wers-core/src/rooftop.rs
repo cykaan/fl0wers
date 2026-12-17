@@ -5,7 +5,7 @@
 //! CONTRIBUTING rule 2): only on flat-roofed blocks of flats in Turkey, about one heater per
 //! flat's worth of roof, kept off the roof's edge and the stairwell head. Heaters stand side
 //! by side in rows, as fitters put them up: one block in the middle of the roof's longest
-//! row, more rows 3 m behind in the same columns; tanks at the back. Placement is seeded
+//! row (of equal stretches, the one nearest the roof's middle), more rows 3 m behind in the same columns; tanks at the back. Placement is seeded
 //! by place, so the same map gives the same roofs. `--no-guessed-styles` turns it off
 //! along with the other guesses.
 
@@ -244,7 +244,15 @@ pub fn dress(
     };
     // Heaters go in one block in the middle of the roof's longest row (the southernmost of
     // equals), then in the same columns of the rows behind it (north), then in front.
-    let longest = |row: &[(i64, P2)]| runs(row).into_iter().max_by_key(|r| r.len());
+    // a row's longest run; of equal ones, the one whose middle is nearest the roof's
+    let mid_x = (lo[0] + hi[0]) / 2.0;
+    let longest = |row: &[(i64, P2)]| {
+        runs(row).into_iter().max_by(|a, b| {
+            let off =
+                |r: &Vec<P2>| (((r[0][0] + r[r.len() - 1][0]) / 2.0 - mid_x).abs() * 1000.0) as i64;
+            a.len().cmp(&b.len()).then(off(b).cmp(&off(a)))
+        })
+    };
     let start = (0..rows.len())
         .max_by_key(|&j| {
             (
@@ -417,6 +425,26 @@ mod tests {
         cols.sort_by(f32::total_cmp);
         cols.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
         assert!(cols.len() <= 3, "{cols:?}");
+    }
+
+    #[test]
+    fn a_stair_head_does_not_split_the_block() {
+        // a 30 m roof with a stair head in the middle: the heaters stay together on one side
+        let ring = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 6.0], [0.0, 6.0]];
+        let mut out = Rooftop::default();
+        let c = dress(&ring, &[], 10.0, Some(([15.0, 3.0], 2.0)), 7, &mut out);
+        assert_eq!(c.heaters, 3);
+        let mut xs: Vec<f32> = out
+            .glass
+            .positions
+            .chunks(4)
+            .map(|q| (q[0][0] + q[1][0]) / 2.0)
+            .collect();
+        xs.sort_by(f32::total_cmp);
+        for w in xs.windows(2) {
+            assert!((w[1] - w[0] - 2.3).abs() < 1e-3, "{xs:?}");
+        }
+        assert!(xs.iter().all(|x| (x - 15.0).abs() > 3.0), "{xs:?}");
     }
 
     #[test]
