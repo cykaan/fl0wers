@@ -46,6 +46,8 @@ pub struct OsmData {
     pub relations: Vec<Relation>,
     /// The area the file was cut for (`<bounds>`): min lat, min lon, max lat, max lon.
     pub bounds: Option<[f64; 4]>,
+    /// Nodes left out for lying far away from the rest of the map (see `drop_far`).
+    pub far_dropped: usize,
 }
 
 #[derive(Debug)]
@@ -93,8 +95,13 @@ pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
                 match e.name().as_ref() {
                     "node" => {
                         let id = attr(e, "id").and_then(|v| v.parse().ok());
-                        let lat = attr(e, "lat").and_then(|v| v.parse().ok());
-                        let lon = attr(e, "lon").and_then(|v| v.parse().ok());
+                        // a coordinate that is no place on Earth (nan, 1e308) drops the node
+                        let lat = attr(e, "lat")
+                            .and_then(|v| v.parse().ok())
+                            .filter(|v: &f64| v.abs() <= 90.0);
+                        let lon = attr(e, "lon")
+                            .and_then(|v| v.parse().ok())
+                            .filter(|v: &f64| v.abs() <= 180.0);
                         if let (Some(id), Some(lat), Some(lon)) = (id, lat, lon) {
                             let n = Node {
                                 lat,
@@ -113,7 +120,9 @@ pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
                         if let (Some(a), Some(b), Some(c), Some(d)) =
                             (g("minlat"), g("minlon"), g("maxlat"), g("maxlon"))
                         {
-                            if a < c && b < d {
+                            let on_earth = [a, c].iter().all(|v| v.abs() <= 90.0)
+                                && [b, d].iter().all(|v| v.abs() <= 180.0);
+                            if on_earth && a < c && b < d {
                                 data.bounds = Some([a, b, c, d]);
                             }
                         }
@@ -206,5 +215,97 @@ pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
             "no nodes found (is this an .osm XML file?)".into(),
         ));
     }
+    data.far_dropped = drop_far(&mut data.nodes);
     Ok(data)
+}
+
+/// Leave out nodes far away from the rest of the map: one stray point 20 degrees off would
+/// stretch the level's area over half a continent and stall the build. Far means more than
+/// three times the distance from the map's middle (its median point) that 95 in 100 nodes
+/// stay within, and at least half a degree (about 50 km): a few stray points go, a whole
+/// province's villages stay. Returns how many were left out.
+pub fn drop_far(nodes: &mut BTreeMap<i64, Node>) -> usize {
+    if nodes.len() < 3 {
+        return 0;
+    }
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let lat0 = median(nodes.values().map(|n| n.lat).collect());
+    let lon0 = median(nodes.values().map(|n| n.lon).collect());
+    let k = lat0.to_radians().cos().max(0.01);
+    let dist = |n: &Node| {
+        // the shorter way round in longitude
+        let mut dl = (n.lon - lon0).abs();
+        if dl > 180.0 {
+            dl = 360.0 - dl;
+        }
+        (n.lat - lat0).hypot(dl * k)
+    };
+    let mut ds: Vec<f64> = nodes.values().map(dist).collect();
+    ds.sort_by(f64::total_cmp);
+    let p95 = ds[(ds.len() - 1) * 95 / 100];
+    let limit = (p95 * 3.0).max(0.5);
+    let before = nodes.len();
+    nodes.retain(|_, n| dist(n) <= limit);
+    before - nodes.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLOCK: &str = r#"<node id="1" lat="38.35" lon="38.31"/><node id="2" lat="38.3502" lon="38.31"/>
+<node id="3" lat="38.3502" lon="38.3102"/><node id="4" lat="38.35" lon="38.3102"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="building" v="yes"/></way>"#;
+
+    #[test]
+    fn coordinates_off_the_earth_drop_their_node() {
+        for bad in ["nan", "NaN", "inf", "-inf", "1e308", "91", "-90.5"] {
+            let xml = format!(
+                r#"<osm>{BLOCK}<node id="9" lat="{bad}" lon="38.31"/><node id="8" lat="38.35" lon="{bad}"/></osm>"#
+            );
+            let d = parse(&xml).unwrap();
+            assert!(!d.nodes.contains_key(&9), "{bad}");
+            // a bad lon: 91 and -90.5 are fine longitudes
+            // (91 and -90.5 are real longitudes, only far from this map)
+            if bad != "91" && bad != "-90.5" {
+                assert!(!d.nodes.contains_key(&8), "{bad}");
+            }
+        }
+        // bounds that are no place on Earth are ignored, not trusted
+        let xml = format!(
+            r#"<osm><bounds minlat="nan" minlon="38" maxlat="39" maxlon="39"/><bounds minlat="38" minlon="38" maxlat="1e308" maxlon="39"/>{BLOCK}</osm>"#
+        );
+        assert!(parse(&xml).unwrap().bounds.is_none());
+        // and the build of such a file runs to the end
+        let xml = format!(r#"<osm>{BLOCK}<node id="9" lat="nan" lon="1e308"/></osm>"#);
+        let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+    }
+
+    #[test]
+    fn a_node_far_from_the_map_is_left_out_with_a_warning() {
+        for far in [("58.35", "38.31"), ("38.35", "78.31"), ("-80", "-170")] {
+            let xml = format!(
+                r#"<osm>{BLOCK}<node id="9" lat="{}" lon="{}"><tag k="amenity" v="bench"/></node></osm>"#,
+                far.0, far.1
+            );
+            let d = parse(&xml).unwrap();
+            assert_eq!(d.far_dropped, 1, "{far:?}");
+            assert!(!d.nodes.contains_key(&9));
+            let t = std::time::Instant::now();
+            let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+            assert!(t.elapsed().as_secs() < 5, "{far:?}: {:?}", t.elapsed());
+            assert_eq!(st.far_nodes_dropped, 1);
+            assert_eq!(st.buildings, 1);
+        }
+        // a big map keeps its far corners: two towns 1.5 degrees apart (the smaller with
+        // fewer points)
+        let xml = format!(
+            r#"<osm>{BLOCK}<node id="11" lat="39.85" lon="38.31"/><node id="12" lat="39.8502" lon="38.31"/><node id="13" lat="39.8502" lon="38.3102"/></osm>"#
+        );
+        assert_eq!(parse(&xml).unwrap().far_dropped, 0);
+    }
 }

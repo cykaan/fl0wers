@@ -1507,6 +1507,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 st.sea_m2 / 1e6
             );
         }
+        if st.far_nodes_dropped > 0 {
+            eprintln!(
+                "warning: {} point(s) far away from the rest of the map left out (more than three times as far from its middle as nearly all the others; they would stretch the level over a huge area and stall the build)",
+                st.far_nodes_dropped
+            );
+        }
         if st.clipped_to_bounds {
             println!("area: the file's <bounds>, a little wider (anything past it left out); --whole-file keeps everything");
         }

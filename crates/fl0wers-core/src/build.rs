@@ -447,6 +447,8 @@ pub struct Stats {
     /// The level's area came from the file's <bounds> (see BuildOptions::whole_file); set
     /// whether or not anything lay past them.
     pub clipped_to_bounds: bool,
+    /// Nodes left out for lying far from the rest of the map (bad points in the file).
+    pub far_nodes_dropped: usize,
     /// Round joints drawn where roads bend or meet.
     pub road_joints: usize,
     /// Road pieces drawn in something other than asphalt, by material (paving, cobblestone,
@@ -1285,6 +1287,7 @@ fn build_map(
 ) -> (Scene, Stats) {
     let mut st = Stats {
         footprints: footprints.as_ref().map(|f| f.0),
+        far_nodes_dropped: osm.far_dropped,
         ..Default::default()
     };
     let lh = opts.level_height;
