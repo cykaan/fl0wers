@@ -29,6 +29,7 @@ pub mod play;
 pub mod power;
 pub mod props;
 pub mod render;
+pub mod roadside;
 pub mod roof;
 pub mod rooftop;
 pub mod ruin;

@@ -79,7 +79,7 @@ fn is_track(t: &Tags) -> bool {
 }
 
 /// A box: centre `c` (its middle, not its base), half extents along the unit axes `a`, `b`, `n` (any handedness).
-fn block(m: &mut Mesh, c: P3, [a, b, n]: [P3; 3], [ha, hb, hn]: [f64; 3]) {
+pub(crate) fn block(m: &mut Mesh, c: P3, [a, b, n]: [P3; 3], [ha, hb, hn]: [f64; 3]) {
     let cr = [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
