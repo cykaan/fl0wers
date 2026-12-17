@@ -662,6 +662,24 @@ mod tests {
         };
         assert_eq!(style(10).as_deref(), Some("shop_apartment"));
         assert_ne!(style(20).as_deref(), Some("shop_apartment"));
+        // a terraced neighbour sharing building 10's east wall, the cafe 0.5 m from that wall
+        // inside 10: the neighbour gets no shop front
+        let terrace = osm
+            .replace(r#"lat="38.3501" lon="38.3101""#, r#"lat="38.3501" lon="38.31029""#)
+            .replace(
+                "</osm>",
+                r#"<node id="31" lat="38.3500" lon="38.3106"/><node id="32" lat="38.3502" lon="38.3106"/>
+<way id="30"><nd ref="2"/><nd ref="31"/><nd ref="32"/><nd ref="3"/><nd ref="2"/><tag k="building" v="yes"/></way></osm>"#,
+            );
+        let (_, st) = build_from_osm(&terrace, &BuildOptions::default()).unwrap();
+        let style = |w: i64| {
+            st.style_choices
+                .iter()
+                .find(|(id, _)| *id == w)
+                .map(|(_, c)| c.style.clone())
+        };
+        assert_eq!(style(10).as_deref(), Some("shop_apartment"));
+        assert_ne!(style(30).as_deref(), Some("shop_apartment"));
     }
 
     #[test]
