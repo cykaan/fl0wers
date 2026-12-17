@@ -78,7 +78,7 @@ fn is_track(t: &Tags) -> bool {
     )
 }
 
-/// A box: centre `c`, half extents along the unit axes `a`, `b`, `n` (any handedness).
+/// A box: centre `c` (its middle, not its base), half extents along the unit axes `a`, `b`, `n` (any handedness).
 fn block(m: &mut Mesh, c: P3, [a, b, n]: [P3; 3], [ha, hb, hn]: [f64; 3]) {
     let cr = [
         a[1] * b[2] - a[2] * b[1],
@@ -187,7 +187,13 @@ fn lamps(d: &mut Drawn, q: P2, g: f64, v: P2) {
 fn barrier(d: &mut Drawn, q: P2, g: f64, v: P2, len: f64) {
     let r = [v[1], -v[0], 0.0];
     let fw = [v[0], v[1], 0.0];
-    block(&mut d.white, [q[0], q[1], g], [fw, r, UP], [0.2, 0.2, 1.1]);
+    // standing on the ground, its top a little above the arm
+    block(
+        &mut d.white,
+        [q[0], q[1], g + 0.6],
+        [fw, r, UP],
+        [0.2, 0.2, 0.6],
+    );
     let n = (len / 0.6).ceil() as usize;
     for i in 0..n {
         let (t0, t1) = (i as f64 * 0.6, ((i + 1) as f64 * 0.6).min(len));
@@ -302,9 +308,9 @@ pub fn build(
             let o3 = [out[0], out[1], 0.0];
             block(
                 &mut d.concrete,
-                [p[0] + out[0] * 0.6, p[1] + out[1] * 0.6, g],
+                [p[0] + out[0] * 0.6, p[1] + out[1] * 0.6, g + 0.6],
                 [o3, side, UP],
-                [0.5, 1.1, 1.2],
+                [0.5, 1.1, 0.6],
             );
             for s in [-0.875, 0.875] {
                 let base = [p[0] + side[0] * s, p[1] + side[1] * s];
@@ -459,6 +465,19 @@ mod tests {
             .iter()
             .fold((f32::MAX, f32::MIN), |a, &x| (a.0.min(x), a.1.max(x)));
         assert!(lo > -4.6 && hi < 4.6 && lo < -0.1 && hi > 0.1, "{lo} {hi}");
+        // everything stands on the ground (z = 0), none of it buried
+        for m in [&d.posts, &d.red, &d.white, &d.lamps, &d.concrete] {
+            let low = m.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+            assert!(low > -0.01, "{low}");
+        }
+        let housing_top = d
+            .white
+            .positions
+            .iter()
+            .filter(|p| p[2] > 1.0)
+            .map(|p| p[2])
+            .fold(f32::MIN, f32::max);
+        assert!(housing_top > 1.1 && housing_top < 1.3, "{housing_top}");
         assert_eq!(d.counts.get("buffer stops"), Some(&1));
     }
 
@@ -468,8 +487,11 @@ mod tests {
         assert_eq!(run(bare, true).counts.get(SIGNS_GUESSED), Some(&2));
         assert!(!run(bare, false).counts.contains_key(SIGNS_GUESSED));
         let no = r#"<node id="2" lat="39.9200" lon="32.8500"><tag k="railway" v="level_crossing"/><tag k="crossing:saltire" v="no"/></node>"#;
+        let d = run(no, true);
         assert!(
-            run(no, true).counts.is_empty() || !run(no, true).counts.contains_key(SIGNS_GUESSED)
+            d.counts.keys().all(|k| !k.starts_with("level crossing")),
+            "{:?}",
+            d.counts
         );
         let yes = r#"<node id="2" lat="39.9200" lon="32.8500"><tag k="railway" v="level_crossing"/><tag k="crossing:saltire" v="yes"/></node>"#;
         assert_eq!(run(yes, false).counts.get(SIGNS_MAPPED), Some(&2));
@@ -540,5 +562,11 @@ mod tests {
             .map(|p| p[0])
             .fold(f32::MAX, f32::min);
         assert!((rlo as f64) < stop_x - 0.3);
+        let (zlo, zhi) = d
+            .concrete
+            .positions
+            .iter()
+            .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[2]), a.1.max(p[2])));
+        assert!(zlo.abs() < 0.01 && zhi > 1.1 && zhi < 1.3, "{zlo} {zhi}");
     }
 }
