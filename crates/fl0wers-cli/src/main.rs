@@ -58,6 +58,9 @@ OPTIONS:
       --no-guessed-crossing-signs
                               no St Andrew's cross on railway crossings the map gives no
                               barriers or signs for (otherwise put up, as in Turkey)
+      --no-guessed-airfield-markings
+                              plain runways, taxiways and helipads (otherwise they get the
+                              standard paint: centre lines, edges, thresholds, the H)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -671,6 +674,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-sidewalks" => opts.sidewalks = false,
             "--no-guessed-styles" => opts.guess_styles = false,
             "--no-guessed-crossing-signs" => opts.guess_crossing_signs = false,
+            "--no-guessed-airfield-markings" => opts.guess_airfield_markings = false,
             "--whole-file" => opts.whole_file = true,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;

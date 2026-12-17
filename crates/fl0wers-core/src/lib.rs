@@ -7,6 +7,7 @@
 //! or a default), road ribbons, trees at their real positions, a ground plane;
 //! exported as `.glb` and previewed as a PNG.
 
+pub mod aero;
 pub mod build;
 pub mod canopy;
 pub mod crossings;
