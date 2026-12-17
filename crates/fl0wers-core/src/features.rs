@@ -3700,6 +3700,50 @@ mod tests {
     }
 
     #[test]
+    fn playgrounds_get_equipment_unless_mapped() {
+        // two 20 m playgrounds; the first has a slide mapped inside it
+        let area = |id: u32, lon: f64| {
+            let n = [
+                (0.0, 0.0),
+                (0.0, 0.00024),
+                (0.00018, 0.00024),
+                (0.00018, 0.0),
+            ];
+            let mut x = String::new();
+            for (k, (a, b)) in n.iter().enumerate() {
+                x += &format!(
+                    r#"<node id="{}" lat="{}" lon="{}"/>"#,
+                    id * 10 + k as u32,
+                    39.92 + a,
+                    lon + b
+                );
+            }
+            let r: String = (0..5)
+                .map(|k| format!(r#"<nd ref="{}"/>"#, id * 10 + (k % 4) as u32))
+                .collect();
+            x + &format!(r#"<way id="{id}">{r}<tag k="leisure" v="playground"/></way>"#)
+        };
+        let slide =
+            r#"<node id="1" lat="39.92009" lon="32.85012"><tag k="playground" v="slide"/></node>"#;
+        let count = |body: &str| {
+            let xml = format!("<osm>{body}</osm>");
+            let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+            st.features
+                .get("playground equipment")
+                .copied()
+                .unwrap_or(0)
+        };
+        // the mapped slide alone: the area around it is left as mapped
+        assert_eq!(count(&(area(5, 32.85) + slide)), 1);
+        // the second, bare playground is filled
+        let both = count(&(area(5, 32.85) + slide + &area(6, 32.851)));
+        assert!((2..=7).contains(&both), "{both}");
+        // a playground mapped as a point, of a kind not drawn (a sandpit): a swing set
+        let point = r#"<node id="2" lat="39.9195" lon="32.8495"><tag k="leisure" v="playground"/><tag k="playground" v="sandpit"/></node>"#;
+        assert_eq!(count(&(area(5, 32.85) + slide + point)), 2);
+    }
+
+    #[test]
     fn stairs_go_down() {
         let m = stairs(&[[0.0, 0.0], [10.0, 0.0]], 2.0, 5.0, &|_, _| 0.0);
         let (lo, hi) = m.bounds().unwrap();

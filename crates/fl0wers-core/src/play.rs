@@ -3,7 +3,8 @@
 //! Where the map places a piece (`playground=swing|slide|seesaw|climbingframe`) it stands
 //! there. A playground area with none mapped inside gets a few pieces anyway, as a
 //! playground has them by definition: about one per 60 m², at most six, a mix of kinds by
-//! seed, on free spots 1.5 m off its edge. Painted steel in the usual red, yellow and blue.
+//! seed, centred at least 3 m in from its edge (a slide's chute, the longest reach,
+//! stays inside) and 5.5 m apart. Painted steel in the usual red, yellow and blue.
 
 use crate::mesh::Mesh;
 use crate::power::beam;
@@ -183,8 +184,7 @@ fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
 }
 
 /// Fill a playground area `ring` that has no equipment mapped: about one piece per 60 m² (at
-/// most six), each 1.5 m clear of the edge and 3 m clear of the others, kinds and turns by
-/// seed. `gz` is the ground. Returns how many were put up.
+/// most six), centred at least 3 m in from the edge and 5.5 m from each other, kinds and turns by seed; fewer where no more fit. `gz` is the ground. Returns how many were put up.
 pub fn fill(ring: &[P2], gz: &dyn Fn(f64, f64) -> f64, out: &mut Play) -> usize {
     let n = ring.len();
     if n < 3 {
@@ -197,7 +197,7 @@ pub fn fill(ring: &[P2], gz: &dyn Fn(f64, f64) -> f64, out: &mut Play) -> usize 
         lo = [lo[0].min(p[0]), lo[1].min(p[1])];
         hi = [hi[0].max(p[0]), hi[1].max(p[1])];
     }
-    // candidate spots on a 1 m grid, kept when 1.5 m (plus the piece's reach) off the edge
+    // candidate spots on a 1 m grid, kept when 3 m in from the edge
     let mut spots: Vec<(u64, P2)> = Vec::new();
     let mut y = lo[1] + 1.0;
     while y < hi[1] {
