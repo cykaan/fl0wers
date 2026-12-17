@@ -2643,7 +2643,7 @@ fn build_map(
                         continue;
                     };
                     // once per crossing, even where two road ways share the node
-                    if !zebra_marked(&nd.tags) || !zebra_done.insert(w.refs[k]) {
+                    if !zebra_marked(&nd.tags) || zebra_done.contains(&w.refs[k]) {
                         continue;
                     }
                     let p = proj.xy(nd.lat, nd.lon);
@@ -2669,7 +2669,9 @@ fn build_map(
                         continue;
                     }
                     let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.015) as f32;
+                    // done only once painted: another road through the node may still can
                     if zebra(p, [dx / l, dy / l], width, &z, &mut zebras) {
+                        zebra_done.insert(w.refs[k]);
                         st.zebra_crossings += 1;
                     }
                 }
