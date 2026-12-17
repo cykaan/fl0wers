@@ -1310,6 +1310,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn farmed_land_goes_to_flat_sections_the_game_knows() {
+        // the game textures "yesil" and "bahce" as grass (PIAPSehirSahnesi.cpp, Cimen)
+        for (m, want) in [
+            ("orchard", "yesil"),
+            ("orchard_rows", "yesil"),
+            ("vineyard", "yesil"),
+            ("vine_rows", "yesil"),
+            ("farmland", "bahce"),
+            ("furrows_aged", "bahce"),
+        ] {
+            assert_eq!(section_for(m, [0.5, 0.5, 0.5]), want, "{m}");
+        }
+    }
+
+    #[test]
     fn every_road_surface_is_a_flat_section() {
         // flat sections are kept through ruin areas; a road must never lose pieces there
         for m in [
