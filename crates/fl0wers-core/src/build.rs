@@ -238,6 +238,9 @@ pub struct BuildOptions {
     /// Keep only what lies in a square of this half-size (m) around this (lat, lon); used for
     /// downloaded areas so long streets do not stretch the level.
     pub clip: Option<([f64; 2], f64)>,
+    /// Keep everything in the file, even what lies beyond its `<bounds>` (by default a file
+    /// with bounds is cut to them, a little wider, like a downloaded area).
+    pub whole_file: bool,
     /// Storeys assumed when OSM has neither `height` nor `building:levels`.
     pub default_levels: u32,
     /// Metres per storey.
@@ -327,6 +330,7 @@ impl Default for BuildOptions {
             tile_exact: false,
             street_objects: Vec::new(),
             clip: None,
+            whole_file: false,
             default_levels: 3,
             level_height: 3.0,
             tree_height: 7.0,
@@ -426,6 +430,8 @@ pub struct Stats {
     pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
+    /// The file's <bounds> cut the level (see BuildOptions::whole_file).
+    pub clipped_to_bounds: bool,
     /// Round joints drawn where roads bend or meet.
     pub road_joints: usize,
     /// Road pieces drawn in something other than asphalt, by material (paving, cobblestone,
@@ -1400,11 +1406,22 @@ fn build_map(
 
     // A downloaded area keeps to the square asked for: buildings by their middle, roads cut
     // at its edge (map servers return whole streets, often kilometres long).
-    let clip_sq: Option<[f64; 4]> = opts.clip.map(|(c, r)| {
-        let [x, y] = proj.xy(c[0], c[1]);
-        let h = if opts.tile_exact { r } else { r * 1.1 };
-        [x - h, y - h, x + h, y + h]
-    });
+    // A file cut for an area (its <bounds>) keeps to that area the same way: ferry routes,
+    // tram lines and long streets run on for kilometres past it.
+    let clip_sq: Option<[f64; 4]> = opts
+        .clip
+        .map(|(c, r)| {
+            let [x, y] = proj.xy(c[0], c[1]);
+            let h = if opts.tile_exact { r } else { r * 1.1 };
+            [x - h, y - h, x + h, y + h]
+        })
+        .or_else(|| {
+            let b = osm.bounds.filter(|_| !opts.whole_file)?;
+            let ([x0, y0], [x1, y1]) = (proj.xy(b[0], b[1]), proj.xy(b[2], b[3]));
+            let m = (0.05 * (x1 - x0).max(y1 - y0)).max(20.0);
+            st.clipped_to_bounds = true;
+            Some([x0 - m, y0 - m, x1 + m, y1 + m])
+        });
     if let Some(q) = clip_sq {
         cands.retain(|c| {
             let mx = (c.bbox[0] + c.bbox[2]) / 2.0;

@@ -641,6 +641,36 @@ mod tests {
     }
 
     #[test]
+    fn a_file_keeps_to_its_bounds_unless_asked() {
+        // a 400 m area with a house, and a ferry-like footway running 20 km off to the west
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<bounds minlat="38.3480" minlon="38.3080" maxlat="38.3520" maxlon="38.3120"/>
+<node id="1" lat="38.3490" lon="38.3090"/><node id="2" lat="38.3490" lon="38.3110"/>
+<node id="3" lat="38.3490" lon="38.0800"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
+<way id="11"><nd ref="1"/><nd ref="3"/><tag k="highway" v="footway"/></way>
+<node id="21" lat="38.3500" lon="38.3095"/><node id="22" lat="38.3500" lon="38.3097"/>
+<node id="23" lat="38.3502" lon="38.3097"/><node id="24" lat="38.3502" lon="38.3095"/>
+<way id="20"><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="21"/><tag k="building" v="house"/></way>
+</osm>"#;
+        let width = |sc: &Scene| {
+            let g = sc.parts.iter().find(|p| p.name == "ground").unwrap();
+            let (lo, hi) = g.mesh.bounds().unwrap();
+            hi[0] - lo[0]
+        };
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        assert!(st.clipped_to_bounds);
+        assert!(width(&sc) < 600.0, "{}", width(&sc));
+        let whole = BuildOptions {
+            whole_file: true,
+            ..Default::default()
+        };
+        let (sc2, st2) = build_from_osm(osm, &whole).unwrap();
+        assert!(!st2.clipped_to_bounds);
+        assert!(width(&sc2) > 15_000.0, "{}", width(&sc2));
+    }
+
+    #[test]
     fn roads_get_round_joints_where_they_bend_or_meet() {
         // an L-shaped road (one bend) and a second road ending on its far end
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
