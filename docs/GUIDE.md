@@ -109,6 +109,7 @@ Early (v0.8). This is the first working slice:
 - [x] Simple 3D Buildings: `building:part`, `min_height` / `building:min_level` (outlines with parts are drawn by their parts)
 - [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone, mansard, sawtooth (gambrel and round map to the nearest shape); right-angled L/T/U outlines get cross roofs, with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
 - [x] Courtyards from multipolygon relations (inner rings)
+- [x] Zebra crossings painted on roads for vehicles at `highway=crossing` nodes the map marks (`crossing=zebra|marked|uncontrolled|traffic_signals` or `crossing:markings`); unmarked ones and footways are left bare
 - [x] Outdoor swimming pools (`leisure=swimming_pool`, not `indoor` or `covered`) with a raised concrete rim round the water
 - [x] Canopies (`man_made=canopy`: petrol stations, bus platforms) as a roof slab at `height` (else 4.5 m) on a row of columns; silos and storage tanks (`man_made=silo|storage_tank`, nodes or outlines) as cylinders with a low cone, sized by `diameter` / the outline and `height`
 - [x] Grandstands (`building=grandstand`) beside a mapped pitch are drawn as stepped seating rising away from it, under a canopy with a back wall when `covered=yes` or a roof shape is mapped; without a pitch in the map they stay a plain box
