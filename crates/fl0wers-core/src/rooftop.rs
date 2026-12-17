@@ -6,7 +6,7 @@
 //! flat's worth of roof, kept off the roof's edge and the stairwell head. Heaters stand side
 //! by side in rows, as fitters put them up: one block in the middle of the roof's longest
 //! row (of equal stretches, the one nearest the roof's middle), more rows 3 m behind in the
-//! same columns; tanks at the back. Placement is seeded by place, so the same map gives the
+//! same columns; tanks at the back (beside them where the roof has room for one row only). Placement is seeded by place, so the same map gives the
 //! same roofs. `--no-guessed-styles` turns it off along with the other guesses.
 
 use crate::mesh::Mesh;
@@ -291,7 +291,8 @@ pub fn dress(
         }
         left -= k;
     }
-    // a black water tank or two behind them: the free spots of the northernmost rows
+    // a black water tank or two behind them: the free spots of the northernmost rows (on a
+    // roof one row deep, that is the heaters' row, so they stand beside them)
     let mut tank_spots: Vec<P2> = rows
         .iter()
         .rev()
