@@ -917,6 +917,8 @@ pub struct Facts<'a> {
     /// Guess a style from footprint and neighbours where the map says nothing (see the
     /// "guessed" rule; on by default, `--no-guessed-styles` turns it off).
     pub guess: bool,
+    /// Shops, cafes, banks and the like mapped as points inside the outline (or on its wall).
+    pub shops_in: usize,
 }
 
 /// Landmarks within 200 m that make a place a historic quarter.
@@ -1285,6 +1287,24 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             "shop or shop-like amenity in the map",
         );
     }
+    // a shop or cafe mapped as a point inside (OpenStreetMap's usual way for the shops on
+    // a block's ground floor), on a building of no other kind
+    // (not in historic quarters, where a cafe in an old house keeps the house's own look)
+    if f.shops_in > 0
+        && !f.is_part
+        && f.landmarks < HISTORIC_QUARTER
+        && matches!(b, "yes" | "apartments" | "residential" | "house")
+    {
+        return choice(
+            "shop_apartment",
+            0.75,
+            format!(
+                "{} shop{} mapped inside",
+                f.shops_in,
+                if f.shops_in == 1 { "" } else { "s" }
+            ),
+        );
+    }
     // 3c. outside Turkey: the country's everyday houses and blocks of flats, for buildings
     // the map calls homes or gives no type
     if let Some(c) = f.country.filter(|_| !f.turkey) {
@@ -1604,6 +1624,7 @@ mod tests {
                     settled: None,
                     grid_levels: grid,
                     guess: false,
+                    shops_in: 0,
                 },
             )
             .style
@@ -1615,6 +1636,42 @@ mod tests {
         assert_eq!(f(true, 0, None), "plain");
     }
     use super::*;
+
+    #[test]
+    fn a_shop_mapped_inside_gives_a_shop_front() {
+        let set = StyleSet::default();
+        let tags: Tags = [("building".to_string(), "yes".to_string())]
+            .into_iter()
+            .collect();
+        let f = |shops_in: usize, landmarks: usize| {
+            detect(
+                &set,
+                &Facts {
+                    tags: &tags,
+                    worship: false,
+                    levels: 4.0,
+                    levels_known: true,
+                    zone: None,
+                    neighbours: 10,
+                    neighbour_area: 200.0,
+                    turkey: true,
+                    country: Some("TR"),
+                    landmarks,
+                    area: 200.0,
+                    is_part: false,
+                    settled: None,
+                    grid_levels: None,
+                    guess: true,
+                    shops_in,
+                },
+            )
+        };
+        let c = f(2, 0);
+        assert_eq!(c.style, "shop_apartment");
+        assert_eq!(c.reason, "2 shops mapped inside");
+        assert_eq!(f(0, 0).style, "apartment");
+        assert_ne!(f(2, HISTORIC_QUARTER).style, "shop_apartment");
+    }
 
     #[test]
     fn town_blocks_are_guessed_only_where_footprint_and_neighbours_say_so() {
@@ -1641,6 +1698,7 @@ mod tests {
                     settled: None,
                     grid_levels: grid,
                     guess,
+                    shops_in: 0,
                 },
             )
         };
@@ -1682,6 +1740,7 @@ mod tests {
                     is_part: false,
                     grid_levels: None,
                     guess: false,
+                    shops_in: 0,
                     settled: None,
                 },
             )
@@ -1719,6 +1778,7 @@ mod tests {
             settled: Some(2010),
             grid_levels: None,
             guess: false,
+            shops_in: 0,
         };
         assert_eq!(detect(&s, &f).style, "toki_block");
         f.settled = Some(1985); // an old town says nothing
@@ -1802,6 +1862,7 @@ mod tests {
                     is_part: false,
                     grid_levels: None,
                     guess: false,
+                    shops_in: 0,
                     settled: None,
                 },
             )
@@ -1844,6 +1905,7 @@ mod tests {
                     is_part: false,
                     grid_levels: None,
                     guess: false,
+                    shops_in: 0,
                     settled: None,
                 },
             )
@@ -1995,6 +2057,7 @@ mod language_tests {
                     is_part: false,
                     grid_levels: None,
                     guess: false,
+                    shops_in: 0,
                     settled: None,
                     country: Some("TR"),
                 },
@@ -2076,6 +2139,7 @@ mod language_tests {
                     is_part: false,
                     grid_levels: None,
                     guess: false,
+                    shops_in: 0,
                     settled,
                     country: Some("TR"),
                 },
