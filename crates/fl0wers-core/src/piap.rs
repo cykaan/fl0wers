@@ -397,7 +397,8 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "stone_wall" | "fountain_stone" | "grave_stone" => "tas".into(),
         "gravel" => "cakil".into(),
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" | "pylon_steel"
-        | "wire" => "celik".into(),
+        | "wire" | "play_red" => "celik".into(),
+        "play_yellow" | "play_blue" => "pano".into(),
         "sign_paint" | "kiosk_paint" => "pano".into(),
         _ => m.to_string(),
     }

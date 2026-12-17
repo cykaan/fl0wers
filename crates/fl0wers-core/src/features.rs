@@ -1920,6 +1920,44 @@ pub fn build(
             *f.counts.entry(label).or_default() += 1;
         }
     }
+    // Playground areas with no equipment mapped inside: a few pieces (play.rs)
+    let mapped_play: Vec<P2> = osm
+        .nodes
+        .values()
+        .filter(|n| {
+            n.tags
+                .get("playground")
+                .and_then(|v| crate::play::Kind::from_tag(v))
+                .is_some()
+        })
+        .map(|n| proj.xy(n.lat, n.lon))
+        .collect();
+    for w in &osm.ways {
+        if !is(&w.tags, "leisure", &["playground"])
+            || w.refs.len() < 4
+            || w.refs.first() != w.refs.last()
+        {
+            continue;
+        }
+        let Some(ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        // only whole playgrounds in the area, and only where nothing is mapped
+        if !ring.iter().all(|p| in_clip(*p)) || mapped_play.iter().any(|p| inside(&ring, *p)) {
+            continue;
+        }
+        let mut pl = crate::play::Play::default();
+        let n = crate::play::fill(&ring, gz, &mut pl);
+        if n > 0 {
+            bins.get("play_frames", "play_red", [0.80, 0.20, 0.15], 0.6)
+                .append(&pl.frame);
+            bins.get("play_panels", "play_yellow", [0.95, 0.78, 0.15], 0.6)
+                .append(&pl.panel);
+            bins.get("play_slides", "play_blue", [0.20, 0.45, 0.80], 0.6)
+                .append(&pl.slide);
+            *f.counts.entry("playground equipment").or_default() += n;
+        }
+    }
     // Platforms beside tracks, above ground: a raised concrete slab, 55 cm for trains
     // (Turkish main-line height), 30 cm for trams, 90 cm for metros at the surface, a kerb's
     // height for other platforms (ferry or unspecified); height=* wins. Platforms underground
@@ -3186,21 +3224,22 @@ pub fn build(
             );
             hit = Some("cabinets");
         } else if is(t, "leisure", &["playground"]) && size.is_none()
-            || is(t, "playground", &["slide", "swing", "climbingframe"])
+            || t.get("playground")
+                .and_then(|v| crate::play::Kind::from_tag(v))
+                .is_some()
         {
-            let m = put!("playgrounds", "play_paint", [0.25, 0.5, 0.8]);
-            cube(m, p[0], p[1], g, 2.0, 1.0, 1.5, yaw);
-            cube(
-                put!("signs", "sign_paint", C_YELLOW),
-                p[0] + 2.0,
-                p[1],
-                g,
-                2.5,
-                0.6,
-                0.3,
-                yaw,
-            );
-            hit = Some("playgrounds");
+            // a piece of equipment where the map puts one (a playground mapped as a point:
+            // a swing set)
+            let kind = t
+                .get("playground")
+                .and_then(|v| crate::play::Kind::from_tag(v))
+                .unwrap_or(crate::play::Kind::Swing);
+            let mut pl = crate::play::Play::default();
+            crate::play::piece(&mut pl, kind, p, g, yaw);
+            put!("play_frames", "play_red", [0.80, 0.20, 0.15]).append(&pl.frame);
+            put!("play_panels", "play_yellow", [0.95, 0.78, 0.15]).append(&pl.panel);
+            put!("play_slides", "play_blue", [0.20, 0.45, 0.80]).append(&pl.slide);
+            hit = Some("playground equipment");
         }
         if let Some(k) = hit {
             let k = match t.get("source").map(|s| s.as_str()) {
