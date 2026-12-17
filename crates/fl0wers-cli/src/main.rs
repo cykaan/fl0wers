@@ -1511,6 +1511,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .join(", ")
             );
         }
+        if st.rooftop.iter().sum::<usize>() > 0 {
+            println!(
+                "rooftops (guessed, Turkish blocks of flats): {} solar water heaters, {} water tanks, {} TV antennas; --no-guessed-styles leaves them off",
+                st.rooftop[0], st.rooftop[1], st.rooftop[2]
+            );
+        }
         if st.sidewalk_km > 0.0 {
             println!(
                 "sidewalks: {:.1} km ({:.1} km where the map gives them, {:.1} km on street sides lined with buildings)",

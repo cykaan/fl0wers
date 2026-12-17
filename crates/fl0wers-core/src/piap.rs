@@ -853,6 +853,8 @@ pub fn export(
             || part.material.name.starts_with("parapets")
             // ground cover patches: tens of thousands over a whole city, too heavy for the
             // game's single city mesh
+            // roof clutter: thousands of small pieces the game's city mesh can do without
+            || part.name.starts_with("rooftop_")
             || part.material.name.starts_with("ground_grass")
             || part.material.name.starts_with("ground_dry_grass")
             || part.material.name.starts_with("ground_rock")
