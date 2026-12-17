@@ -533,6 +533,50 @@ mod tests {
     }
 
     #[test]
+    fn gates_barriers_blocks_and_containers() {
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3095"/>
+<node id="2" lat="38.3500" lon="38.3100"><tag k="barrier" v="lift_gate"/></node>
+<node id="3" lat="38.3500" lon="38.3105"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="service"/></way>
+<node id="4" lat="38.3502" lon="38.3095"/>
+<node id="5" lat="38.3502" lon="38.3100"><tag k="barrier" v="gate"/></node>
+<node id="6" lat="38.3502" lon="38.3105"/>
+<way id="11"><nd ref="4"/><nd ref="5"/><nd ref="6"/><tag k="barrier" v="fence"/></way>
+<node id="7" lat="38.34985" lon="38.3102"><tag k="barrier" v="block"/></node>
+<node id="8" lat="38.34985" lon="38.3098"><tag k="amenity" v="waste_disposal"/></node>
+</osm>"#;
+        let (sc, _) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let has = |n: &str| sc.parts.iter().any(|p| p.name.starts_with(n));
+        assert!(has("barrier_arms") && has("barrier_blocks") && has("containers"));
+        // the boom spans the 4 m service road across it (north-south here), at waist height
+        let arm = sc
+            .parts
+            .iter()
+            .find(|p| p.name.starts_with("barrier_arms"))
+            .unwrap();
+        let (lo, hi) = arm.mesh.bounds().unwrap();
+        assert!(
+            (hi[1] - lo[1] - 4.0).abs() < 0.2 && hi[0] - lo[0] < 0.5,
+            "{lo:?} {hi:?}"
+        );
+        assert!((lo[2] - 0.85).abs() < 0.01);
+        // the fence has an opening at the gate: two pieces, not one
+        let fence = sc
+            .parts
+            .iter()
+            .find(|p| p.name.starts_with("fences"))
+            .unwrap();
+        let near_gate = fence
+            .mesh
+            .positions
+            .iter()
+            .filter(|p| p[2] > 0.5 && p[0].abs() < 1.0 && p[1] > 15.0)
+            .count();
+        assert_eq!(near_gate, 0, "no fence across the gateway");
+    }
+
+    #[test]
     fn terrain_lifts_and_drapes() {
         // ground rises 10 m per 0.0002 deg of longitude (~17.5 m): a steep slope rising east
         let mut rows = String::new();
