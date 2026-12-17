@@ -1470,6 +1470,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
             );
         }
+        if st.lane_marking_km > 0.0 {
+            println!(
+                "lane markings: {:.1} km of lines on main roads and roads with mapped lanes (stopped at junctions and crossings)",
+                st.lane_marking_km
+            );
+        }
         if opts.evidence.is_some() {
             println!(
                 "photos: {} walls built from street photos ({} anchored at true positions), {} windows, {} balconies, {} relief blocks, {} buildings got their storey count from photos",

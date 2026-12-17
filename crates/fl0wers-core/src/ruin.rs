@@ -308,6 +308,7 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
             k.grime * 0.55
         } else if p.name.starts_with("roads")
             || p.name.starts_with("zebra")
+            || p.name.starts_with("lane_markings")
             || p.name.starts_with("bridge")
         {
             k.grime * 0.35

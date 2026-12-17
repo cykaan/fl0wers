@@ -19,6 +19,7 @@ pub mod glb;
 pub mod groundcover;
 pub mod heightgrid;
 pub mod interior;
+pub mod lanes;
 pub mod mesh;
 pub mod openings;
 pub mod osm;
@@ -575,6 +576,42 @@ mod tests {
             .filter(|p| p[2] > 0.5 && p[0].abs() < 1.0 && p[1] > 15.0)
             .count();
         assert_eq!(near_gate, 0, "no fence across the gateway");
+    }
+
+    #[test]
+    fn lane_lines_on_main_roads_stop_at_junctions() {
+        // a primary road crossed by a secondary at node 3; a residential street off node 2
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3000"/><node id="3" lat="38.3500" lon="38.3020"/>
+<node id="2" lat="38.3500" lon="38.3040"/>
+<node id="4" lat="38.3490" lon="38.3020"/><node id="5" lat="38.3510" lon="38.3020"/>
+<node id="6" lat="38.3520" lon="38.3040"/>
+<way id="10"><nd ref="1"/><nd ref="3"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+<way id="11"><nd ref="4"/><nd ref="3"/><nd ref="5"/><tag k="highway" v="secondary"/></way>
+<way id="12"><nd ref="2"/><nd ref="6"/><tag k="highway" v="residential"/></way>
+</osm>"#;
+        let opts = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(osm, &opts).unwrap();
+        assert!(st.lane_marking_km > 0.1, "{}", st.lane_marking_km);
+        let lanes = sc.parts.iter().find(|p| p.name == "lane_markings").unwrap();
+        // the junction at node 3: no paint within 6 m of it on either road (the cut is the
+        // widest road's half width, 5.5 m, plus 1.5 m)
+        let p3 = {
+            let proj = build::Projection::new(st.centre[0], st.centre[1]);
+            proj.xy(38.3500, 38.3020)
+        };
+        for q in &lanes.mesh.positions {
+            let d = (q[0] as f64 - p3[0]).hypot(q[1] as f64 - p3[1]);
+            assert!(d > 6.0, "paint {d:.1} m from the junction");
+        }
+        // the residential street is not marked: no paint north of the primary near node 6
+        let p6 = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3520, 38.3040);
+        for q in &lanes.mesh.positions {
+            assert!((q[0] as f64 - p6[0]).hypot(q[1] as f64 - p6[1]) > 100.0);
+        }
     }
 
     #[test]
