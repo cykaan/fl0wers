@@ -3072,8 +3072,19 @@ mod tests {
             [0.0, 40.0],
         ];
         let rows = rows_in(&l, 5.0);
-        let upper = rows.iter().filter(|(a, _)| a[1] > 22.0).count();
-        assert_eq!(upper % 2, 0, "rows above the notch come in pairs: {rows:?}");
+        // every row above the notch (y 20-40) is two pieces, x 2.5-37.5 and 62.5-97.5, and
+        // nothing is drawn over the notch itself
+        let upper: Vec<(f64, f64)> = rows
+            .iter()
+            .filter(|(a, _)| a[1] > 20.0)
+            .map(|(a, b)| (a[0].min(b[0]), a[0].max(b[0])))
+            .collect();
+        assert_eq!(upper.len(), 8, "{rows:?}");
+        for (x0, x1) in &upper {
+            let left = (x0 - 2.5).abs() < 1e-6 && (x1 - 37.5).abs() < 1e-6;
+            let right = (x0 - 62.5).abs() < 1e-6 && (x1 - 97.5).abs() < 1e-6;
+            assert!(left || right, "{x0}..{x1}");
+        }
     }
 
     #[test]
