@@ -5,9 +5,9 @@
 //! CONTRIBUTING rule 2): only on flat-roofed blocks of flats in Turkey, about one heater per
 //! flat's worth of roof, kept off the roof's edge and the stairwell head. Heaters stand side
 //! by side in rows, as fitters put them up: one block in the middle of the roof's longest
-//! row (of equal stretches, the one nearest the roof's middle), more rows 3 m behind in the same columns; tanks at the back. Placement is seeded
-//! by place, so the same map gives the same roofs. `--no-guessed-styles` turns it off
-//! along with the other guesses.
+//! row (of equal stretches, the one nearest the roof's middle), more rows 3 m behind in the
+//! same columns; tanks at the back. Placement is seeded by place, so the same map gives the
+//! same roofs. `--no-guessed-styles` turns it off along with the other guesses.
 
 use crate::mesh::Mesh;
 
@@ -244,7 +244,7 @@ pub fn dress(
     };
     // Heaters go in one block in the middle of the roof's longest row (the southernmost of
     // equals), then in the same columns of the rows behind it (north), then in front.
-    // a row's longest run; of equal ones, the one whose middle is nearest the roof's
+    // a row's longest run; of equal ones, the one whose middle is nearest the roof's middle
     let mid_x = (lo[0] + hi[0]) / 2.0;
     let longest = |row: &[(i64, P2)]| {
         runs(row).into_iter().max_by(|a, b| {
