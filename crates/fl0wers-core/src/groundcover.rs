@@ -113,10 +113,9 @@ impl Taken {
     }
 
     /// Marks the cells a triangle touches (its cells' centres inside it, and its corners).
-    fn mark(&mut self, p: &[P2]) {
-        for q in p {
-            self.set(*q);
-        }
+    /// Cells (column, row) whose square the triangle overlaps, however thinly: a 2 m footway
+    /// marks every cell it passes through, not only those whose centre it covers.
+    fn cells_under(&self, p: &[P2]) -> Vec<(usize, usize)> {
         let (x0, x1) = (
             p[0][0].min(p[1][0]).min(p[2][0]),
             p[0][0].max(p[1][0]).max(p[2][0]),
@@ -129,25 +128,51 @@ impl Taken {
         let c1 = (((x1 - self.lo[0]) / CELL).floor() as i64).min(self.nx as i64 - 1);
         let r0 = (((y0 - self.lo[1]) / CELL).floor() as i64).max(0);
         let r1 = (((y1 - self.lo[1]) / CELL).floor() as i64).min(self.ny as i64 - 1);
-        let area =
-            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
-        if area.abs() < 1e-9 {
-            return;
-        }
+        let mut out = Vec::new();
         for r in r0..=r1 {
             for c in c0..=c1 {
-                let q = [
-                    self.lo[0] + (c as f64 + 0.5) * CELL,
-                    self.lo[1] + (r as f64 + 0.5) * CELL,
+                let bx = self.lo[0] + c as f64 * CELL;
+                let by = self.lo[1] + r as f64 * CELL;
+                let corners = [
+                    [bx, by],
+                    [bx + CELL, by],
+                    [bx, by + CELL],
+                    [bx + CELL, by + CELL],
                 ];
-                let side =
-                    |a: P2, b: P2| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
-                let (s0, s1, s2) = (side(p[0], p[1]), side(p[1], p[2]), side(p[2], p[0]));
-                if (s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0) {
-                    self.cells[r as usize * self.nx + c as usize] = true;
+                // separating axis test on the three edge normals (the box axes are covered by
+                // the bounding-box loop): the cell is clear if all its corners lie beyond one
+                // edge, on the side away from the triangle's third corner
+                let apart = (0..3).any(|k| {
+                    let (a, b, o) = (p[k], p[(k + 1) % 3], p[(k + 2) % 3]);
+                    let side =
+                        |q: P2| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+                    let so = side(o);
+                    so != 0.0 && corners.iter().all(|&q| side(q) * so < 0.0)
+                });
+                if !apart {
+                    out.push((c as usize, r as usize));
                 }
             }
         }
+        out
+    }
+
+    fn mark(&mut self, p: &[P2]) {
+        for q in p {
+            self.set(*q);
+        }
+        for (c, r) in self.cells_under(p) {
+            self.cells[r * self.nx + c] = true;
+        }
+    }
+
+    /// True when no cell under the triangle is taken, and it lies inside the area.
+    fn clear(&self, p: &[P2]) -> bool {
+        p.iter().all(|&q| !self.at(q))
+            && self
+                .cells_under(p)
+                .iter()
+                .all(|&(c, r)| !self.cells[r * self.nx + c])
     }
 
     fn set(&mut self, q: P2) {
@@ -226,7 +251,7 @@ pub fn patches(
             let Some(kind) = kind_at(slope, hollow, noise(c[0], c[1], 120.0), terrain) else {
                 continue;
             };
-            // the biggest blob (22, 16, 12 or 8 m across) whose rim is free
+            // the biggest blob (22, 16, 12 or 8 m across) lying wholly on free ground
             let n = 12;
             let wobble: Vec<f64> = (0..n)
                 .map(|k| 0.7 + 0.6 * crate::seed::unit(key, &format!("ground.r{k}")))
@@ -243,7 +268,7 @@ pub fn patches(
             let Some(rim) = [11.0, 8.0, 6.0, 4.0]
                 .iter()
                 .map(|&r| rim_at(r))
-                .find(|rim| rim.iter().all(|&q| !taken.at(q)))
+                .find(|rim| (0..n).all(|k| taken.clear(&[c, rim[k], rim[(k + 1) % n]])))
             else {
                 continue;
             };
@@ -296,6 +321,26 @@ mod tests {
         assert_eq!(kind_at(35.0, 0.0, 0.9, false), Some(0));
         assert_eq!(kind_at(0.0, 0.0, 0.5, false), Some(1));
         assert_eq!(kind_at(0.0, 0.0, 0.2, false), None);
+    }
+
+    #[test]
+    fn a_thin_strip_inside_a_blob_still_takes_its_cells() {
+        // a footway 1.4 m wide between y = 2.4 and 3.8: the 4 m cells start at -20, so their
+        // centres sit at y = 2 and 6, outside the strip; every cell it passes through must be
+        // taken all the same
+        let footway = [[0.0, 2.4], [40.0, 2.4], [40.0, 3.8]];
+        let mut t = Taken {
+            lo: [-20.0, -20.0],
+            nx: 20,
+            ny: 20,
+            cells: vec![false; 400],
+        };
+        t.mark(&footway);
+        t.mark(&[[0.0, 2.4], [40.0, 3.8], [0.0, 3.8]]);
+        // a fan triangle reaching over the strip from 10 m away is not clear
+        assert!(!t.clear(&[[10.0, -8.0], [16.0, 12.0], [4.0, 12.0]]));
+        // one beside it is
+        assert!(t.clear(&[[10.0, -8.0], [16.0, -2.0], [4.0, -2.0]]));
     }
 
     #[test]
