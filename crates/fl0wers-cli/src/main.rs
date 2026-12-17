@@ -50,6 +50,8 @@ OPTIONS:
       --no-facades            skip windows, doors, shop fronts and balconies
       --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
                               their class even when the map gives no lanes)
+      --whole-file            keep everything in the .osm file, even past its <bounds>
+                              (by default a file with bounds is cut to them)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -661,6 +663,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-ground-cover" => opts.ground_cover = false,
             "--no-lane-markings" => opts.lane_markings = false,
             "--no-sidewalks" => opts.sidewalks = false,
+            "--whole-file" => opts.whole_file = true,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -1475,6 +1478,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     "no terrain: placed by noise only"
                 }
             );
+        }
+        if st.clipped_to_bounds {
+            println!("area: the file's <bounds>, a little wider (anything past it left out); --whole-file keeps everything");
         }
         if !st.road_surfaces.is_empty() {
             println!(

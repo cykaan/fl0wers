@@ -44,6 +44,8 @@ pub struct OsmData {
     pub nodes: BTreeMap<i64, Node>, // ordered: keeps output deterministic
     pub ways: Vec<Way>,
     pub relations: Vec<Relation>,
+    /// The area the file was cut for (`<bounds>`): min lat, min lon, max lat, max lon.
+    pub bounds: Option<[f64; 4]>,
 }
 
 #[derive(Debug)]
@@ -103,6 +105,16 @@ pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
                                 data.nodes.insert(id, n);
                             } else {
                                 cur_node = Some((id, n));
+                            }
+                        }
+                    }
+                    "bounds" => {
+                        let g = |k: &str| attr(e, k).and_then(|v| v.parse::<f64>().ok());
+                        if let (Some(a), Some(b), Some(c), Some(d)) =
+                            (g("minlat"), g("minlon"), g("maxlat"), g("maxlon"))
+                        {
+                            if a < c && b < d {
+                                data.bounds = Some([a, b, c, d]);
                             }
                         }
                     }
