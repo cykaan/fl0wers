@@ -643,6 +643,46 @@ mod tests {
     }
 
     #[test]
+    fn a_cafe_mapped_inside_a_block_gives_it_a_shop_front() {
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3100"/><node id="2" lat="38.3500" lon="38.3103"/>
+<node id="3" lat="38.3502" lon="38.3103"/><node id="4" lat="38.3502" lon="38.3100"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="building" v="yes"/></way>
+<node id="5" lat="38.3501" lon="38.3101"><tag k="amenity" v="cafe"/></node>
+<node id="11" lat="38.3510" lon="38.3100"/><node id="12" lat="38.3510" lon="38.3103"/>
+<node id="13" lat="38.3512" lon="38.3103"/><node id="14" lat="38.3512" lon="38.3100"/>
+<way id="20"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="building" v="yes"/></way>
+</osm>"#;
+        let (_, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let style = |w: i64| {
+            st.style_choices
+                .iter()
+                .find(|(id, _)| *id == w)
+                .map(|(_, c)| c.style.clone())
+        };
+        assert_eq!(style(10).as_deref(), Some("shop_apartment"));
+        assert_ne!(style(20).as_deref(), Some("shop_apartment"));
+        // a terraced neighbour sharing building 10's east wall, the cafe just inside that wall
+        // inside 10 (about 0.9 m): the neighbour gets no shop front
+        let terrace = osm
+            .replace(r#"lat="38.3501" lon="38.3101""#, r#"lat="38.3501" lon="38.31029""#)
+            .replace(
+                "</osm>",
+                r#"<node id="31" lat="38.3500" lon="38.3106"/><node id="32" lat="38.3502" lon="38.3106"/>
+<way id="30"><nd ref="2"/><nd ref="31"/><nd ref="32"/><nd ref="3"/><nd ref="2"/><tag k="building" v="yes"/></way></osm>"#,
+            );
+        let (_, st) = build_from_osm(&terrace, &BuildOptions::default()).unwrap();
+        let style = |w: i64| {
+            st.style_choices
+                .iter()
+                .find(|(id, _)| *id == w)
+                .map(|(_, c)| c.style.clone())
+        };
+        assert_eq!(style(10).as_deref(), Some("shop_apartment"));
+        assert_ne!(style(30).as_deref(), Some("shop_apartment"));
+    }
+
+    #[test]
     fn power_lines_get_pylons_and_sagging_wires() {
         // three towers 200 m apart on a 154 kV line, and a road so the area is drawn
         let osm = r#"<?xml version="1.0"?><osm version="0.6">

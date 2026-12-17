@@ -819,6 +819,40 @@ fn point_in_ring(ring: &[P2], p: P2) -> bool {
     c
 }
 
+/// Shop points (by 50 m cell) inside an outline, or within 2 m of its wall when they lie in
+/// no building at all (a point inside the next-door house is that house's).
+fn shops_inside(
+    cells: &HashMap<(i64, i64), Vec<(P2, bool)>>,
+    ring: &[P2],
+    bbox: [f64; 4],
+) -> usize {
+    if cells.is_empty() {
+        return 0;
+    }
+    let cell = |v: f64| (v / 50.0).floor() as i64;
+    let mut n = 0;
+    for cx in cell(bbox[0] - 2.0)..=cell(bbox[2] + 2.0) {
+        for cy in cell(bbox[1] - 2.0)..=cell(bbox[3] + 2.0) {
+            for (p, in_some) in cells.get(&(cx, cy)).into_iter().flatten() {
+                if p[0] < bbox[0] - 2.0
+                    || p[0] > bbox[2] + 2.0
+                    || p[1] < bbox[1] - 2.0
+                    || p[1] > bbox[3] + 2.0
+                {
+                    continue;
+                }
+                let on_wall = !in_some
+                    && (0..ring.len())
+                        .any(|i| seg_dist(ring[i], ring[(i + 1) % ring.len()], *p) < 2.0);
+                if on_wall || roof::contains(ring, *p) {
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
+}
+
 fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
@@ -1591,6 +1625,41 @@ fn build_map(
         .values()
         .filter_map(|n| program_of(&n.tags).map(|p| (proj.xy(n.lat, n.lon), p)))
         .collect();
+    // shops, cafes, banks... mapped as points, by 50 m cell (for the shop-front rule)
+    // (each with whether it lies inside some building: then only that building has it)
+    let mut shop_points: HashMap<(i64, i64), Vec<(P2, bool)>> = HashMap::new();
+    for n in osm.nodes.values() {
+        let t = &n.tags;
+        let shop = t.contains_key("shop")
+            || matches!(
+                t.get("amenity").map(String::as_str),
+                Some(
+                    "restaurant"
+                        | "cafe"
+                        | "bank"
+                        | "pharmacy"
+                        | "fast_food"
+                        | "bar"
+                        | "pub"
+                        | "ice_cream"
+                        | "bureau_de_change"
+                )
+            );
+        if shop && !t.contains_key("building") {
+            let p = proj.xy(n.lat, n.lon);
+            let in_some = cands.iter().any(|c| {
+                p[0] >= c.bbox[0]
+                    && p[0] <= c.bbox[2]
+                    && p[1] >= c.bbox[1]
+                    && p[1] <= c.bbox[3]
+                    && roof::contains(&c.outer, p)
+            });
+            shop_points
+                .entry(((p[0] / 50.0).floor() as i64, (p[1] / 50.0).floor() as i64))
+                .or_default()
+                .push((p, in_some));
+        }
+    }
     // shops and cafes mapped as points inside buildings
     let pois: Vec<(P2, &'static str)> = osm
         .nodes
@@ -1828,6 +1897,7 @@ fn build_map(
                     is_part: c.is_part,
                     grid_levels: ds_height.filter(|_| grid_height).map(|h| h / lh),
                     guess: opts.guess_styles,
+                    shops_in: shops_inside(&shop_points, &c.outer, c.bbox),
                     settled: opts.settled.as_ref().and_then(|g| {
                         let mut pts: Vec<[f64; 2]> =
                             c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
