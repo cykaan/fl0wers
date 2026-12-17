@@ -3,8 +3,10 @@
 //!
 //! None of it is in the map, so this is a guess (the project owner's choice, an exception to
 //! CONTRIBUTING rule 2): only on flat-roofed blocks of flats in Turkey, about one heater per
-//! flat's worth of roof, kept off the roof's edge and the stairwell head. Placement is
-//! seeded by place, so the same map gives the same roofs. `--no-guessed-styles` turns it off
+//! flat's worth of roof, kept off the roof's edge and the stairwell head. Heaters stand side
+//! by side in rows, as fitters put them up: one block in the middle of the roof's longest
+//! row, more rows 3 m behind in the same columns; tanks at the back. Placement is seeded
+//! by place, so the same map gives the same roofs. `--no-guessed-styles` turns it off
 //! along with the other guesses.
 
 use crate::mesh::Mesh;
@@ -204,36 +206,93 @@ pub fn dress(
             && holes.iter().all(|h| !inside(h, p) && clear_of(h, p, r))
             && avoid.is_none_or(|(c, rad)| (p[0] - c[0]).hypot(p[1] - c[1]) >= rad + r)
     };
-    let mut spots: Vec<P2> = Vec::new();
+    // Spots on a grid: 2.3 m apart along east-west (a heater is 2.1 m wide, so a row of
+    // them stands side by side as fitters put them up) and 3 m apart north-south (room for
+    // the row behind to stay out of the front row's shadow).
+    let (px, py) = (2.3, 3.0);
+    let mut rows: Vec<Vec<(i64, P2)>> = Vec::new();
     let mut y = lo[1] + 1.5;
     while y < hi[1] - 1.0 {
-        let mut x = lo[0] + 1.6;
+        let mut row = Vec::new();
+        let mut i = 0;
+        // columns laid out from the roof's middle, so a block in the middle of a row sits
+        // in the middle of the roof
+        let cx = (lo[0] + hi[0]) / 2.0;
+        let mut x = cx - px * ((cx - lo[0] - 1.4) / px).floor();
         while x < hi[0] - 1.0 {
             if free([x, y], 1.25) {
-                spots.push([x, y]);
+                row.push((i, [x, y]));
             }
-            x += 3.0;
+            i += 1;
+            x += px;
         }
-        y += 2.5;
+        rows.push(row);
+        y += py;
     }
-    // a fixed shuffle by the seed, so the same roof always gets the same spots
-    let mut order: Vec<(u64, P2)> = spots
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
+    // runs of neighbouring spots in a row (no gap between them)
+    let runs = |row: &[(i64, P2)]| -> Vec<Vec<P2>> {
+        let mut out: Vec<Vec<P2>> = Vec::new();
+        let mut last = i64::MIN;
+        for &(i, p) in row {
+            if i != last + 1 || out.is_empty() {
+                out.push(Vec::new());
+            }
+            out.last_mut().unwrap().push(p);
+            last = i;
+        }
+        out
+    };
+    // Heaters go in one block in the middle of the roof's longest row (the southernmost of
+    // equals), then in the same columns of the rows behind it (north), then in front.
+    let longest = |row: &[(i64, P2)]| runs(row).into_iter().max_by_key(|r| r.len());
+    let start = (0..rows.len())
+        .max_by_key(|&j| {
             (
-                crate::seed::key_xy(p[0], p[1]) ^ seed.rotate_left(i as u32 % 63),
-                *p,
+                longest(&rows[j]).map_or(0, |r| r.len()),
+                std::cmp::Reverse(j),
             )
         })
-        .collect();
-    order.sort_by_key(|x| x.0);
-    for (i, (_, p)) in order.iter().enumerate() {
-        if i < want {
+        .unwrap_or(0);
+    let order: Vec<usize> = (start..rows.len()).chain((0..start).rev()).collect();
+    let mut used: Vec<P2> = Vec::new();
+    let mut left = want;
+    // the columns the first row took: the rows after it keep to them where they can
+    let mut cols: Vec<f64> = Vec::new();
+    for j in order {
+        if left == 0 {
+            break;
+        }
+        let Some(run) = longest(&rows[j]) else {
+            continue;
+        };
+        let k = left.min(run.len());
+        // centred in the run, or under the first row's block when it is there
+        let mut s0 = (run.len() - k) / 2;
+        if let Some(c0) = cols.first() {
+            if let Some(i) = run.iter().position(|p| (p[0] - c0).abs() < 0.1) {
+                s0 = i.min(run.len() - k);
+            }
+        }
+        for p in &run[s0..s0 + k] {
             heater(out, *p, z);
             counts.heaters += 1;
-        } else if i < want + 2 && unit(&format!("tank{i}")) < 0.6 {
-            // a black water tank or two in the spots left over
+            used.push(*p);
+            if cols.len() < want {
+                cols.push(p[0]);
+            }
+        }
+        left -= k;
+    }
+    // a black water tank or two behind them: the free spots of the northernmost rows
+    let mut tank_spots: Vec<P2> = rows
+        .iter()
+        .rev()
+        .flat_map(|r| r.iter().map(|(_, p)| *p))
+        .filter(|p| !used.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1.0))
+        .collect();
+    tank_spots.truncate(2);
+    for (i, p) in tank_spots.into_iter().enumerate() {
+        if unit(&format!("tank{i}")) < 0.6 {
             cylinder(
                 &mut out.tanks,
                 [p[0], p[1], z],
@@ -321,6 +380,43 @@ mod tests {
         let mut again = Rooftop::default();
         dress(&ring, &[], 12.0, Some(([10.0, 7.0], 2.5)), 42, &mut again);
         assert_eq!(out.glass.positions, again.glass.positions);
+    }
+
+    #[test]
+    fn heaters_stand_in_a_row_side_by_side() {
+        // a 30 x 12 m roof: five heaters, in one row, 2.3 m apart, in the middle
+        let ring = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 12.0], [0.0, 12.0]];
+        let mut out = Rooftop::default();
+        let c = dress(&ring, &[], 10.0, None, 7, &mut out);
+        assert_eq!(c.heaters, 5);
+        let mut xs: Vec<f32> = Vec::new();
+        let mut ys: Vec<f32> = Vec::new();
+        // each heater's collector is one quad: its four corners, low edge first
+        for q in out.glass.positions.chunks(4) {
+            xs.push((q[0][0] + q[1][0]) / 2.0);
+            ys.push(q[0][1]);
+        }
+        assert!(ys.iter().all(|y| (y - ys[0]).abs() < 1e-3), "{ys:?}");
+        xs.sort_by(f32::total_cmp);
+        for w in xs.windows(2) {
+            assert!((w[1] - w[0] - 2.3).abs() < 1e-3, "{xs:?}");
+        }
+        let mid = (xs[0] + xs[4]) / 2.0;
+        assert!((mid - 15.0).abs() < 1.5, "{mid}");
+        // an 8 m wide roof holds three a row: the next two stand in the same columns
+        let ring = vec![[0.0, 0.0], [8.0, 0.0], [8.0, 40.0], [0.0, 40.0]];
+        let mut out = Rooftop::default();
+        let c = dress(&ring, &[], 10.0, None, 7, &mut out);
+        assert_eq!(c.heaters, 5);
+        let mut cols: Vec<f32> = out
+            .glass
+            .positions
+            .chunks(4)
+            .map(|q| (q[0][0] + q[1][0]) / 2.0)
+            .collect();
+        cols.sort_by(f32::total_cmp);
+        cols.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+        assert!(cols.len() <= 3, "{cols:?}");
     }
 
     #[test]
