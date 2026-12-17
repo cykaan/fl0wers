@@ -74,6 +74,46 @@ fn main() {
     }
 }
 
+/// Where define_style may write a style: only a .json file, only inside `base` (the
+/// fl0wers-out folder). A relative path is taken inside `base` (a leading `fl0wers-out/` is
+/// allowed); absolute paths, `..` and links leading out of `base` are refused.
+fn style_save_path(base: &std::path::Path, p: &str) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let given = std::path::Path::new(p);
+    let json = given
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if !json {
+        return Err(format!("save_path must be a .json file, got '{p}'"));
+    }
+    if !given
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(format!(
+            "save_path must be a relative path inside {} (no '..', no absolute path), got '{p}'",
+            base.display()
+        ));
+    }
+    let inner = given.strip_prefix(base).unwrap_or(given);
+    let path = base.join(inner);
+    let dir = path.parent().unwrap_or(base);
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // a link inside fl0wers-out must not lead out of it
+    let (real_base, real_dir) = (
+        base.canonicalize().map_err(|e| e.to_string())?,
+        dir.canonicalize().map_err(|e| e.to_string())?,
+    );
+    if !real_dir.starts_with(&real_base) {
+        return Err(format!("save_path leads out of {}", base.display()));
+    }
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("save_path '{p}' is a link; give a plain file"));
+    }
+    Ok(path)
+}
+
 fn error(id: Value, code: i64, msg: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}})
 }
@@ -671,10 +711,16 @@ impl Server {
         let text = serde_json::to_string(v).map_err(|e| e.to_string())?;
         let mut set = (*self.styles).clone();
         let ids = set.add_json(&text)?;
-        if let Some(p) = a["save_path"].as_str() {
-            let pretty = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
-            std::fs::write(p, pretty).map_err(|e| format!("cannot write {p}: {e}"))?;
-        }
+        let saved = match a["save_path"].as_str() {
+            Some(p) => {
+                let path = style_save_path(std::path::Path::new("fl0wers-out"), p)?;
+                let pretty = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
+                std::fs::write(&path, pretty)
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                Some(path.display().to_string())
+            }
+            None => None,
+        };
         self.styles = Arc::new(set);
         let summary: Vec<String> = ids
             .iter()
@@ -693,7 +739,7 @@ impl Server {
         Ok(json!([{"type": "text", "text": format!(
             "Defined {} (for this session{}). Look at it with preview_style, then use it in build_level with style (every building) or style_for (chosen buildings).\n{}",
             ids.join(", "),
-            a["save_path"].as_str().map(|p| format!("; saved to {p}, reusable with style_pack_paths")).unwrap_or_default(),
+            saved.map(|p| format!("; saved to {p}, reusable with style_pack_paths")).unwrap_or_default(),
             summary.join("\n")
         )}]))
     }
@@ -1038,7 +1084,7 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "style": {"type": "object", "description": "The style pack: an object with at least \"id\" (see list_styles for every field)."},
-                    "save_path": {"type": "string", "description": "Also write it to this .json file (reusable with style_pack_paths)."}
+                    "save_path": {"type": "string", "description": "Also write it to this .json file inside ./fl0wers-out (a relative path, e.g. styles/mine.json; reusable with style_pack_paths)."}
                 },
                 "required": ["style"]
             }
@@ -1256,5 +1302,36 @@ mod tests {
             .unwrap();
         assert_eq!(r["result"]["isError"], true);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod save_path_tests {
+    use super::*;
+
+    #[test]
+    fn styles_are_saved_only_as_json_inside_the_out_folder() {
+        let tmp = std::env::temp_dir().join(format!("fl0wers-save-{}", std::process::id()));
+        let base = tmp.join("fl0wers-out");
+        std::fs::create_dir_all(&base).unwrap();
+        let ok = style_save_path(&base, "styles/mine.json").unwrap();
+        assert!(ok.starts_with(&base) && ok.ends_with("styles/mine.json"));
+        assert!(style_save_path(&base, "mine.JSON").is_ok());
+        for bad in [
+            "mine.txt",
+            "mine",
+            "../mine.json",
+            "/etc/x.json",
+            "a/../../x.json",
+        ] {
+            assert!(style_save_path(&base, bad).is_err(), "{bad}");
+        }
+        // a link inside the out folder that leads out of it
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&tmp, base.join("out")).unwrap();
+            assert!(style_save_path(&base, "out/x.json").is_err());
+        }
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }
