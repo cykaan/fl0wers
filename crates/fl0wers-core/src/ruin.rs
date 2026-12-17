@@ -162,6 +162,8 @@ fn near_ring(ring: &[P2], p: P2, d: f64) -> bool {
 fn is_building_part(name: &str) -> bool {
     name.starts_with("walls_")
         || name.starts_with("roofs_")
+        // solar heaters, tanks and antennas fall with their roof
+        || name.starts_with("rooftop_")
         || name.starts_with("facade_")
         || name.starts_with("domes")
         || name.starts_with("minaret")
@@ -876,6 +878,13 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roof_things_belong_to_their_building() {
+        for n in ["rooftop_solar", "rooftop_metal", "rooftop_tanks"] {
+            assert!(is_building_part(n), "{n}");
+        }
+    }
 
     #[test]
     fn presets_get_worse() {
