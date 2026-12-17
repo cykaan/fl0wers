@@ -635,6 +635,45 @@ mod tests {
                 }
             }
         }
+        // patches do not hang on the scene's edge: the same spot, far from a building added
+        // at the edge, keeps its patch
+        let more = osm.replace(
+            "</osm>",
+            r#"<node id="11" lat="38.3480" lon="38.3076"/><node id="12" lat="38.3480" lon="38.3078"/>
+<node id="13" lat="38.3482" lon="38.3078"/><node id="14" lat="38.3482" lon="38.3076"/>
+<way id="6"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="building" v="yes"/></way>
+</osm>"#,
+        );
+        // both on the same fixed origin (a level's local frame is otherwise centred on its data)
+        let fixed = BuildOptions {
+            origin: Some(([38.35, 38.31], None)),
+            ..Default::default()
+        };
+        let (sc1, _) = build_from_osm(osm, &fixed).unwrap();
+        let (sc2, _) = build_from_osm(&more, &fixed).unwrap();
+        let centres = |sc: &Scene| -> Vec<[i64; 2]> {
+            let mut v: Vec<[i64; 2]> = sc
+                .parts
+                .iter()
+                .filter(|p| p.name == "ground_grass")
+                .flat_map(|p| {
+                    p.mesh
+                        .positions
+                        .chunks(13)
+                        .map(|f| [f[0][0] as i64, f[0][1] as i64])
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let (a, b) = (centres(&sc1), centres(&sc2));
+        let kept = a.iter().filter(|q| b.contains(q)).count();
+        assert!(
+            kept * 10 >= a.len() * 8,
+            "{kept} of {} patches kept",
+            a.len()
+        );
         // switched off: none
         let off = BuildOptions {
             ground_cover: false,

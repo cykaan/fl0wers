@@ -5,7 +5,8 @@
 //! heights, when the level has them):
 //! - steep ground (over 28 degrees) is bare rock and gravel;
 //! - hollows and valley floors (lower than the ground around them) hold water, so grass;
-//! - ridges and spurs (higher than around them) dry out, so dry grass or bare soil;
+//! - ridges and spurs (higher than around them) dry out, so dry grass or bare ground, and
+//!   rock where they are also steep (over 18 degrees);
 //! - on top of that, a slow deterministic noise breaks the patches up naturally.
 //!
 //! On a level without terrain only the noise decides, and only grass and dry grass grow.
@@ -112,7 +113,6 @@ impl Taken {
         t
     }
 
-    /// Marks the cells a triangle touches (its cells' centres inside it, and its corners).
     /// Cells (column, row) whose square the triangle overlaps, however thinly: a 2 m footway
     /// marks every cell it passes through, not only those whose centre it covers.
     fn cells_under(&self, p: &[P2]) -> Vec<(usize, usize)> {
@@ -216,7 +216,20 @@ pub fn patches(
     gz: &dyn Fn(f64, f64) -> f64,
     terrain: bool,
 ) -> (Vec<Part>, Counts) {
+    // the spot grid (22 m) and the raster (4 m) are anchored to whole multiples of 44 m in the
+    // level's frame, not to the scene's edge: removing a building at the edge must not move
+    // every patch in the level
+    let area_lo = lo;
+    let lo = [(lo[0] / 44.0).floor() * 44.0, (lo[1] / 44.0).floor() * 44.0];
     let mut taken = Taken::of(scene, lo, hi);
+    // the strip added below the old edge has no ground under it
+    for r in 0..taken.ny {
+        for c in 0..taken.nx {
+            if lo[0] + (c as f64) * CELL < area_lo[0] || lo[1] + (r as f64) * CELL < area_lo[1] {
+                taken.cells[r * taken.nx + c] = true;
+            }
+        }
+    }
     let mut meshes: [Mesh; 3] = Default::default();
     let mut counts = Counts::default();
     let spacing = 22.0;
