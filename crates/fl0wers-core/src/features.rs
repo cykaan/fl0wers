@@ -1920,47 +1920,6 @@ pub fn build(
             *f.counts.entry(label).or_default() += 1;
         }
     }
-    // Playground areas with no equipment mapped inside: a few pieces (play.rs)
-    let mapped_play: Vec<P2> = osm
-        .nodes
-        .values()
-        // every point the point branch below may draw: a piece, or a playground mapped as
-        // a point (drawn as a swing set)
-        .filter(|n| {
-            is(&n.tags, "leisure", &["playground"])
-                || n.tags
-                    .get("playground")
-                    .and_then(|v| crate::play::Kind::from_tag(v))
-                    .is_some()
-        })
-        .map(|n| proj.xy(n.lat, n.lon))
-        .collect();
-    for w in &osm.ways {
-        if !is(&w.tags, "leisure", &["playground"])
-            || w.refs.len() < 4
-            || w.refs.first() != w.refs.last()
-        {
-            continue;
-        }
-        let Some(ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
-            continue;
-        };
-        // only whole playgrounds in the area, and only where nothing is mapped
-        if !ring.iter().all(|p| in_clip(*p)) || mapped_play.iter().any(|p| inside(&ring, *p)) {
-            continue;
-        }
-        let mut pl = crate::play::Play::default();
-        let n = crate::play::fill(&ring, gz, &mut pl);
-        if n > 0 {
-            bins.get("play_frames", "play_red", [0.80, 0.20, 0.15], 0.6)
-                .append(&pl.frame);
-            bins.get("play_panels", "play_yellow", [0.95, 0.78, 0.15], 0.6)
-                .append(&pl.panel);
-            bins.get("play_slides", "play_blue", [0.20, 0.45, 0.80], 0.6)
-                .append(&pl.slide);
-            *f.counts.entry("playground equipment").or_default() += n;
-        }
-    }
     // Platforms beside tracks, above ground: a raised concrete slab, 55 cm for trains
     // (Turkish main-line height), 30 cm for trams, 90 cm for metros at the surface, a kerb's
     // height for other platforms (ferry or unspecified); height=* wins. Platforms underground
@@ -2713,6 +2672,8 @@ pub fn build(
         simple.push((p, away, t, size, span));
     }
     // Pass 2: the simple shapes, except where a prop already stands.
+    // (playground pieces drawn from the map, so their areas are not filled again)
+    let mut drawn_play: Vec<P2> = Vec::new();
     for (p, away, t, size, span) in simple {
         if room.crowded(p, 0.4, 0.0) {
             continue;
@@ -3242,6 +3203,7 @@ pub fn build(
             put!("play_frames", "play_red", [0.80, 0.20, 0.15]).append(&pl.frame);
             put!("play_panels", "play_yellow", [0.95, 0.78, 0.15]).append(&pl.panel);
             put!("play_slides", "play_blue", [0.20, 0.45, 0.80]).append(&pl.slide);
+            drawn_play.push(p);
             hit = Some("playground equipment");
         }
         if let Some(k) = hit {
@@ -3251,6 +3213,36 @@ pub fn build(
                 _ => k,
             };
             *f.counts.entry(k).or_default() += 1;
+        }
+    }
+
+    // Playground areas with no equipment drawn inside from the map (after the point pass,
+    // so a mapped piece that was skipped for want of room does not leave the area bare):
+    // a few pieces (play.rs)
+    for w in &osm.ways {
+        if !is(&w.tags, "leisure", &["playground"])
+            || w.refs.len() < 4
+            || w.refs.first() != w.refs.last()
+        {
+            continue;
+        }
+        let Some(ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        // only whole playgrounds in the area, and only where no mapped piece was drawn
+        if !ring.iter().all(|p| in_clip(*p)) || drawn_play.iter().any(|p| inside(&ring, *p)) {
+            continue;
+        }
+        let mut pl = crate::play::Play::default();
+        let n = crate::play::fill(&ring, gz, &mut pl);
+        if n > 0 {
+            bins.get("play_frames", "play_red", [0.80, 0.20, 0.15], 0.6)
+                .append(&pl.frame);
+            bins.get("play_panels", "play_yellow", [0.95, 0.78, 0.15], 0.6)
+                .append(&pl.panel);
+            bins.get("play_slides", "play_blue", [0.20, 0.45, 0.80], 0.6)
+                .append(&pl.slide);
+            *f.counts.entry("playground equipment").or_default() += n;
         }
     }
 
@@ -3750,6 +3742,22 @@ mod tests {
             count(&(area(5, 32.85) + slide + &area(6, 32.851) + inner)),
             2
         );
+        // a mapped slide with no room (a fountain stands on the spot) is not drawn: the
+        // area gets the inferred pieces instead of staying bare
+        let fountain =
+            r#"<node id="4" lat="39.92009" lon="32.85012"><tag k="amenity" v="fountain"/></node>"#;
+        let o = crate::BuildOptions {
+            props: Some(std::sync::Arc::new(crate::props::tests::offline())),
+            ..Default::default()
+        };
+        let xml = format!("<osm>{}{slide}{fountain}</osm>", area(5, 32.85));
+        let (_, st) = crate::build_from_osm(&xml, &o).unwrap();
+        let n = st
+            .features
+            .get("playground equipment")
+            .copied()
+            .unwrap_or(0);
+        assert!(n >= 2, "{n} {:?}", st.features);
     }
 
     #[test]

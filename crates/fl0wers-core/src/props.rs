@@ -1356,7 +1356,7 @@ impl<'a> Placer<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn tags(kv: &[(&str, &str)]) -> Tags {
@@ -1736,7 +1736,7 @@ mod tests {
 <way id="102"><nd ref="30"/><nd ref="31"/><tag k="highway" v="footway"/></way>
 </osm>"#;
 
-    fn offline() -> Props {
+    pub(crate) fn offline() -> Props {
         Props {
             library: Library::builtin(),
             sculta: None,
