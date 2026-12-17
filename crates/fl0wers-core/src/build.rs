@@ -460,6 +460,9 @@ pub struct Stats {
     pub grandstands_roofed: usize,
     /// Flat roofs of blocks of four storeys or more given a stairwell head.
     pub roof_heads: usize,
+    /// Guessed roof things on Turkish blocks of flats: solar water heaters, water tanks,
+    /// TV antennas (rooftop.rs).
+    pub rooftop: [usize; 3],
     /// Buildings drawn plain because the map said too little.
     pub styles_unsure: usize,
     /// Per building (OSM way id): the style, how sure, and why.
@@ -1673,6 +1676,8 @@ fn build_map(
         .collect();
     // each enterable building's insides, kept apart so a game can load them one by one
     let mut insides: Vec<(i64, [Mesh; 4])> = Vec::new();
+    let (mut rooftop_glass, mut rooftop_metal, mut rooftop_tanks) =
+        (Mesh::default(), Mesh::default(), Mesh::default());
 
     // 3. Build each candidate.
     // Without a requested area, keep parks, woods and walls to the built-up part (land-use
@@ -2390,6 +2395,7 @@ fn build_map(
             .append(&edge);
             st.parapets += 1;
             let storeys = (wall_top - min_z) / lh;
+            let mut head: Option<P2> = None;
             if storeys >= 3.5 && (60.0..5000.0).contains(&area) {
                 if let Some((p, d)) = roof::deepest_point(&c.outer, &c.holes) {
                     if d >= 2.4 {
@@ -2405,10 +2411,44 @@ fn build_map(
                             .unwrap_or(0.0);
                         roof::block(p, wall_top, 3.8, 2.8, 2.7, a, &mut extra);
                         st.roof_heads += 1;
+                        head = Some(p);
                     }
                 }
             }
             wall_mesh.append(&extra);
+            // a Turkish block of flats' roof: solar water heaters, water tanks, an antenna
+            // (guessed, see rooftop.rs)
+            let flats = choice.as_ref().is_some_and(|ch| {
+                matches!(
+                    ch.style.as_str(),
+                    "apartment" | "town_block" | "toki_block" | "shop_apartment"
+                )
+            });
+            if opts.guess_styles
+                && turkey
+                && flats
+                && storeys >= 2.5
+                && (60.0..3000.0).contains(&area)
+            {
+                let mut top = crate::rooftop::Rooftop::default();
+                let n = crate::rooftop::dress(
+                    &c.outer,
+                    &c.holes,
+                    wall_top,
+                    head.map(|p| (p, 2.4)),
+                    bseed(c, "rooftop"),
+                    &mut top,
+                );
+                for m in [&mut top.glass, &mut top.metal, &mut top.tanks] {
+                    m.lift(lift);
+                }
+                rooftop_glass.append(&top.glass);
+                rooftop_metal.append(&top.metal);
+                rooftop_tanks.append(&top.tanks);
+                st.rooftop[0] += n.heaters;
+                st.rooftop[1] += n.tanks;
+                st.rooftop[2] += n.antennas;
+            }
         }
         *st.roofs.entry(used.name().into()).or_default() += 1;
         // facade relief seen in photos (bay windows, projecting entrance blocks)
@@ -3222,6 +3262,21 @@ fn build_map(
     for (part, (m, col, mesh)) in roads {
         push(part, mat(m, col, 0.95), mesh);
     }
+    push(
+        "rooftop_solar",
+        mat("solar_glass", [0.13, 0.17, 0.26], 0.3),
+        rooftop_glass,
+    );
+    push(
+        "rooftop_metal",
+        mat("roof_metal", [0.76, 0.77, 0.78], 0.5),
+        rooftop_metal,
+    );
+    push(
+        "rooftop_tanks",
+        mat("tank_plastic", [0.13, 0.13, 0.14], 0.6),
+        rooftop_tanks,
+    );
     push(
         "sidewalks",
         mat("paving", [0.70, 0.68, 0.64], 0.9),

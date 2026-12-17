@@ -28,6 +28,7 @@ pub mod power;
 pub mod props;
 pub mod render;
 pub mod roof;
+pub mod rooftop;
 pub mod ruin;
 pub mod sea;
 pub mod seed;
@@ -640,6 +641,58 @@ mod tests {
         let (sc3, st3) = build_from_osm(&both, &off).unwrap();
         assert_eq!(st3.sidewalk_km, 0.0);
         assert!(sc3.parts.iter().all(|p| p.name != "sidewalks"));
+    }
+
+    #[test]
+    fn turkish_blocks_of_flats_get_roof_heaters_unless_guessing_is_off() {
+        // six 5-storey blocks of flats in Malatya, their roofs untagged (flat or hipped by
+        // seed): the flat ones get heaters, on the roof
+        let mut osm = String::from(r#"<?xml version="1.0"?><osm version="0.6">"#);
+        for i in 0..6 {
+            let lon = 38.3100 + 0.0005 * i as f64;
+            let b = 100 + i * 10;
+            osm += &format!(
+                r#"<node id="{}" lat="38.3500" lon="{lon}"/><node id="{}" lat="38.3500" lon="{}"/>
+<node id="{}" lat="38.3502" lon="{}"/><node id="{}" lat="38.3502" lon="{lon}"/>
+<way id="{b}"><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/>
+<tag k="building" v="apartments"/><tag k="building:levels" v="5"/></way>"#,
+                b + 1,
+                b + 2,
+                lon + 0.0003,
+                b + 3,
+                lon + 0.0003,
+                b + 4,
+                b + 1,
+                b + 2,
+                b + 3,
+                b + 4,
+                b + 1
+            );
+        }
+        osm += "</osm>";
+        let (sc, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        let flat = st.roofs.get("flat").copied().unwrap_or(0);
+        assert!(flat >= 1, "{:?}", st.roofs);
+        // 26 x 22 m roofs: about eight heaters each
+        assert!(
+            st.rooftop[0] >= 4 * flat,
+            "{:?} on {flat} flat roofs",
+            st.rooftop
+        );
+        let glass = sc.parts.iter().find(|p| p.name == "rooftop_solar").unwrap();
+        // 5 storeys: the roof is about 15 m up; the collectors sit on it
+        assert!(glass
+            .mesh
+            .positions
+            .iter()
+            .all(|p| p[2] > 12.0 && p[2] < 19.0));
+        let off = BuildOptions {
+            guess_styles: false,
+            ..Default::default()
+        };
+        let (sc2, st2) = build_from_osm(&osm, &off).unwrap();
+        assert_eq!(st2.rooftop, [0, 0, 0]);
+        assert!(sc2.parts.iter().all(|p| !p.name.starts_with("rooftop_")));
     }
 
     #[test]
