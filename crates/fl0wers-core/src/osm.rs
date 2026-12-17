@@ -270,10 +270,11 @@ mod tests {
             let d = parse(&xml).unwrap();
             assert!(!d.nodes.contains_key(&9), "{bad}");
             // a bad lon: 91 and -90.5 are fine longitudes
-            // (91 and -90.5 are real longitudes, only far from this map)
-            if bad != "91" && bad != "-90.5" {
-                assert!(!d.nodes.contains_key(&8), "{bad}");
-            }
+            assert!(!d.nodes.contains_key(&8), "{bad}");
+            // 91 and -90.5 are real longitudes, only far from this map: node 8 goes as a stray
+            // point (counted, warned about), the rest as no place on Earth (not counted)
+            let far = usize::from(bad == "91" || bad == "-90.5");
+            assert_eq!(d.far_dropped, far, "{bad}");
         }
         // bounds that are no place on Earth are ignored, not trusted
         let xml = format!(
