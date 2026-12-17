@@ -97,9 +97,30 @@ fn dir_inside(base: &std::path::Path, p: &str, what: &str) -> Result<PathBuf, St
         ));
     }
     let inner = given.strip_prefix(base).unwrap_or(given);
-    let dir = base.join(inner);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    // a link inside the folder must not lead out of it
+    std::fs::create_dir_all(base).map_err(|e| format!("cannot create {}: {e}", base.display()))?;
+    // one folder at a time, refusing links, so nothing is ever created through a link that
+    // leads out of the folder
+    let mut dir = base.to_path_buf();
+    for c in inner.components() {
+        let std::path::Component::Normal(part) = c else {
+            continue;
+        };
+        dir.push(part);
+        match std::fs::symlink_metadata(&dir) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!(
+                    "{what} '{p}' goes through a link; give a plain folder"
+                ))
+            }
+            Ok(m) if !m.is_dir() => {
+                return Err(format!("{what} '{p}': {} is a file", dir.display()))
+            }
+            Ok(_) => {}
+            Err(_) => std::fs::create_dir(&dir)
+                .map_err(|e| format!("cannot create {}: {e}", dir.display()))?,
+        }
+    }
+    // and the whole of it still lies inside (the base itself may be reached through a link)
     let (real_base, real_dir) = (
         base.canonicalize().map_err(|e| e.to_string())?,
         dir.canonicalize().map_err(|e| e.to_string())?,
@@ -1385,6 +1406,15 @@ mod save_path_tests {
             .unwrap();
         assert_eq!(r["result"]["isError"], true, "{r}");
         assert!(!tmp.join("elsewhere").exists());
+        // a link inside the out folder leading out of it: refused, and nothing made there
+        #[cfg(unix)]
+        {
+            let outside = tmp.join("outside");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, base.join("ext")).unwrap();
+            assert!(dir_inside(&base, "ext/x", "out_dir").is_err());
+            assert!(!outside.join("x").exists());
+        }
         std::fs::remove_dir_all(&tmp).ok();
     }
 }
