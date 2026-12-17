@@ -339,6 +339,69 @@ fn has_sport(t: &Tags, any: &[&str]) -> bool {
         .is_some_and(|v| v.split(';').any(|s| any.contains(&s.trim())))
 }
 
+/// A line with openings cut out: around point `k` of the line, `half` metres each way along
+/// it. Returns the pieces that remain (each at least two points).
+fn with_gaps(line: &[P2], gaps: &[(usize, f64)]) -> Vec<Vec<P2>> {
+    if gaps.is_empty() || line.len() < 2 {
+        return vec![line.to_vec()];
+    }
+    // distance along the line to each point
+    let mut s = vec![0.0];
+    for w in line.windows(2) {
+        let d = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
+        s.push(s.last().unwrap() + d);
+    }
+    let total = *s.last().unwrap();
+    let cuts: Vec<(f64, f64)> = gaps
+        .iter()
+        .filter(|(k, _)| *k < line.len())
+        .map(|&(k, h)| (s[k] - h, s[k] + h))
+        .collect();
+    let blocked = |x: f64| cuts.iter().any(|&(a, b)| x > a && x < b);
+    // the point at distance x along the line
+    let at = |x: f64| -> P2 {
+        let i = s.partition_point(|&v| v <= x).clamp(1, line.len() - 1);
+        let (a, b) = (line[i - 1], line[i]);
+        let t = if s[i] > s[i - 1] {
+            (x - s[i - 1]) / (s[i] - s[i - 1])
+        } else {
+            0.0
+        };
+        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    };
+    // walk the breakpoints (line points and gap ends) in order, keeping the open stretches
+    let mut marks: Vec<f64> = s.clone();
+    for &(a, b) in &cuts {
+        marks.extend([a.clamp(0.0, total), b.clamp(0.0, total)]);
+    }
+    marks.sort_by(f64::total_cmp);
+    marks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let mut out = Vec::new();
+    let mut cur: Vec<P2> = Vec::new();
+    for w in marks.windows(2) {
+        let mid = (w[0] + w[1]) / 2.0;
+        if blocked(mid) {
+            if cur.len() >= 2 {
+                out.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+        } else {
+            if cur.is_empty() {
+                cur.push(at(w[0]));
+            }
+            cur.push(at(w[1]));
+        }
+    }
+    if cur.len() >= 2 {
+        out.push(cur);
+    }
+    out
+}
+
+/// An object left for a simple shape: its spot, the direction away from the road, its tags,
+/// its size, and the opening it spans (for barriers on a line).
+type Simple<'a> = (P2, Option<P2>, &'a Tags, Option<f64>, Option<(P2, f64)>);
+
 /// The smallest rectangle around a ring (rotating calipers over its edges): centre, unit
 /// long axis, length and width.
 fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
@@ -1261,19 +1324,40 @@ pub fn build(
             let h = num(t, "height")
                 .filter(|h| *h > 0.2 && *h < 20.0)
                 .unwrap_or(hh);
-            for piece in cut(line.clone()) {
-                let m = wall(&piece, th, h, gz);
-                let bin: &'static str = match bin {
-                    "walls" => "walls",
-                    "fences" => "fences",
-                    _ => "hedges",
-                };
-                let matn: &'static str = match matn {
-                    "stone_wall" => "stone_wall",
-                    "fence_metal" => "fence_metal",
-                    _ => "hedge",
-                };
-                bins.get(bin, matn, col, 0.9).append(&m);
+            // an opening where a gate or turnstile stands in the line (as wide as the gate)
+            let gaps: Vec<(usize, f64)> = w
+                .refs
+                .iter()
+                .enumerate()
+                .filter_map(|(k, id)| {
+                    let n = osm.nodes.get(id)?;
+                    if is(&n.tags, "barrier", &["gate", "swing_gate", "lift_gate"]) {
+                        Some((
+                            k,
+                            num(&n.tags, "width").unwrap_or(3.5).clamp(1.0, 12.0) / 2.0,
+                        ))
+                    } else if is(&n.tags, "barrier", &["turnstile"]) {
+                        Some((k, 0.5))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            for open in with_gaps(&line, &gaps) {
+                for piece in cut(open) {
+                    let m = wall(&piece, th, h, gz);
+                    let bin: &'static str = match bin {
+                        "walls" => "walls",
+                        "fences" => "fences",
+                        _ => "hedges",
+                    };
+                    let matn: &'static str = match matn {
+                        "stone_wall" => "stone_wall",
+                        "fence_metal" => "fence_metal",
+                        _ => "hedge",
+                    };
+                    bins.get(bin, matn, col, 0.9).append(&m);
+                }
             }
             *f.counts
                 .entry(match label {
@@ -1922,7 +2006,48 @@ pub fn build(
     let blocked = |p: P2, r: f64| near_solid(p, r * 0.6).is_some();
     let room = crate::props::Room::new(&blocked);
     // Pass 1: props, so the simple shapes of pass 2 can keep clear of them.
-    let mut simple: Vec<(P2, Option<P2>, &Tags, Option<f64>)> = Vec::new();
+    // Barriers on a line (gates, boom barriers, blocks, turnstiles): the direction of the way
+    // they sit on and how wide the opening is (a road's width, else a 3.5 m gateway).
+    let on_line = |t: &Tags| {
+        is(
+            t,
+            "barrier",
+            &["gate", "swing_gate", "lift_gate", "block", "turnstile"],
+        )
+    };
+    let mut line_dir: BTreeMap<i64, (P2, f64)> = BTreeMap::new();
+    for w in &osm.ways {
+        let road = w.tags.contains_key("highway");
+        for k in 0..w.refs.len() {
+            let id = w.refs[k];
+            if line_dir.contains_key(&id) || !osm.nodes.get(&id).is_some_and(|n| on_line(&n.tags)) {
+                continue;
+            }
+            let at = |j: usize| osm.nodes.get(&w.refs[j]).map(|n| proj.xy(n.lat, n.lon));
+            let (Some(a), Some(b)) = (at(k.saturating_sub(1)), at((k + 1).min(w.refs.len() - 1)))
+            else {
+                continue;
+            };
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = (dx * dx + dy * dy).sqrt();
+            if l < 0.3 {
+                continue;
+            }
+            let width = if road {
+                width_of(&w.tags).clamp(2.0, 12.0)
+            } else {
+                num(&osm.nodes[&id].tags, "width")
+                    .unwrap_or(3.5)
+                    .clamp(1.0, 12.0)
+            };
+            // across a road, the barrier spans the road; on a fence or wall, it is in line
+            let along = [dx / l, dy / l];
+            let dir = if road { [-along[1], along[0]] } else { along };
+            line_dir.insert(id, (dir, width));
+        }
+    }
+    // (spot, away from the road, tags, size, the opening a barrier spans)
+    let mut simple: Vec<Simple> = Vec::new();
     for (p0, t, size, osm_id) in points {
         if !in_clip(p0) {
             continue;
@@ -1935,8 +2060,10 @@ pub fn build(
         if landmark && !t.contains_key("building") && near_solid(p0, 0.0).is_some() {
             continue;
         }
-        let movable =
-            size.is_none() && !is(t, "barrier", &["bollard"]) && !t.contains_key("bridge");
+        let movable = size.is_none()
+            && !is(t, "barrier", &["bollard"])
+            && !on_line(t)
+            && !t.contains_key("bridge");
         let indoor = is(t, "indoor", &["yes", "room", "area", "corridor"])
             || is(t, "location", &["indoor", "underground"])
             || t.get("level").is_some_and(|l| l.trim() != "0")
@@ -1948,6 +2075,9 @@ pub fn build(
             None if movable => to_kerb(p0),
             None => (p0, None),
         };
+        let node_id = osm_id
+            .strip_prefix("node/")
+            .and_then(|n| n.parse::<i64>().ok());
         // a Sculta-TR prop stands here instead of the simple shape
         if claim(crate::props::Spot {
             p,
@@ -1959,10 +2089,11 @@ pub fn build(
         }) {
             continue;
         }
-        simple.push((p, away, t, size));
+        let span = node_id.and_then(|id| line_dir.get(&id).copied());
+        simple.push((p, away, t, size, span));
     }
     // Pass 2: the simple shapes, except where a prop already stands.
-    for (p, away, t, size) in simple {
+    for (p, away, t, size, span) in simple {
         if room.crowded(p, 0.4, 0.0) {
             continue;
         }
@@ -2192,6 +2323,95 @@ pub fn build(
                 yaw,
             );
             hit = Some("monuments");
+        } else if on_line(t) {
+            // spans the opening it guards; with no way through the node, a 3.5 m one facing
+            // its own direction
+            let (dir, w) = span.unwrap_or(([yaw.cos(), yaw.sin()], 3.5));
+            let at = |f: f64| [p[0] + dir[0] * f, p[1] + dir[1] * f];
+            let ang = dir[1].atan2(dir[0]);
+            let half = w / 2.0;
+            if is(t, "barrier", &["lift_gate"]) {
+                // a post at one side and a red-and-white arm across, at waist height
+                let post = at(-half);
+                cube(
+                    put!("street_furniture", "street_metal", C_METAL),
+                    post[0],
+                    post[1],
+                    g,
+                    0.3,
+                    0.3,
+                    1.0,
+                    ang,
+                );
+                let mid = at(0.0);
+                cube(
+                    put!("barrier_arms", "arm_paint", C_RED),
+                    mid[0],
+                    mid[1],
+                    g + 0.85,
+                    w,
+                    0.08,
+                    0.08,
+                    ang,
+                );
+                hit = Some("boom barriers");
+            } else if is(t, "barrier", &["block"]) {
+                cube(
+                    put!("barrier_blocks", "concrete", C_CONCRETE),
+                    p[0],
+                    p[1],
+                    g,
+                    1.2,
+                    0.6,
+                    0.6,
+                    ang,
+                );
+                hit = Some("concrete blocks");
+            } else if is(t, "barrier", &["turnstile"]) {
+                let m = put!("street_furniture", "street_metal", C_METAL);
+                cube(m, p[0], p[1], g, 0.3, 0.3, 1.0, ang);
+                cube(m, p[0], p[1], g + 0.85, 0.9, 0.05, 0.05, ang + 0.6);
+                hit = Some("turnstiles");
+            } else {
+                // a gateway: two posts 1.8 m high, the gate leaf standing open against one
+                // of them, so the way stays visibly passable
+                let m = put!("street_furniture", "street_metal", C_METAL);
+                for f in [-half, half] {
+                    let q = at(f);
+                    cube(m, q[0], q[1], g, 0.15, 0.15, 1.8, ang);
+                }
+                let leaf = (w * 0.9).min(4.0);
+                let hinge = at(-half);
+                let open = [-dir[1], dir[0]];
+                let c = [
+                    hinge[0] + open[0] * leaf / 2.0,
+                    hinge[1] + open[1] * leaf / 2.0,
+                ];
+                cube(
+                    m,
+                    c[0],
+                    c[1],
+                    g + 0.1,
+                    leaf,
+                    0.05,
+                    1.5,
+                    ang + std::f64::consts::FRAC_PI_2,
+                );
+                hit = Some("gates");
+            }
+        } else if is(t, "amenity", &["waste_disposal"]) {
+            // a street garbage container
+            cube(
+                put!("containers", "container_paint", [0.20, 0.33, 0.24]),
+                p[0],
+                p[1],
+                g,
+                1.4,
+                1.0,
+                1.3,
+                yaw,
+            );
+            hit = Some("bins");
         } else if is(t, "amenity", &["waste_basket", "recycling"]) {
             let (sx, h) = if is(t, "amenity", &["recycling"]) {
                 (1.6, 1.5)
@@ -2439,6 +2659,23 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gates_cut_openings_in_lines() {
+        // a 20 m line with a 3.5 m gate at its middle point
+        let l = vec![[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]];
+        let parts = with_gaps(&l, &[(1, 1.75)]);
+        assert_eq!(parts.len(), 2);
+        assert!((parts[0].last().unwrap()[0] - 8.25).abs() < 1e-9);
+        assert!((parts[1][0][0] - 11.75).abs() < 1e-9);
+        assert_eq!(parts[1].last().unwrap()[0], 20.0);
+        // a gate at the end: one piece, shortened
+        let parts = with_gaps(&l, &[(2, 1.0)]);
+        assert_eq!(parts.len(), 1);
+        assert!((parts[0].last().unwrap()[0] - 19.0).abs() < 1e-9);
+        // no gates: the line as it is
+        assert_eq!(with_gaps(&l, &[]), vec![l.clone()]);
+    }
 
     #[test]
     fn a_pool_has_a_raised_rim_and_its_water_inside_it() {
