@@ -206,13 +206,22 @@ pub fn draw(
             })
             .clamp(10.0, 90.0)
     };
-    for w in &lines {
-        let circuits = num(&w.tags, "circuits")
+    let circuits_of = |t: &Tags| {
+        num(t, "circuits")
             .map(|c| c as usize)
-            .or_else(|| num(&w.tags, "cables").map(|c| (c as usize / 3).max(1)))
-            .unwrap_or(1);
+            .or_else(|| num(t, "cables").map(|c| (c as usize / 3).max(1)))
+            .unwrap_or(1)
+            .clamp(1, 2)
+    };
+    for w in &lines {
+        let circuits = circuits_of(&w.tags);
         for (k, id) in w.refs.iter().enumerate() {
-            if !is_tower(id) || towers.contains_key(id) {
+            if !is_tower(id) {
+                continue;
+            }
+            // a tower carrying several lines: arms for the most circuits among them
+            if let Some(t) = towers.get_mut(id) {
+                t.2 = t.2.max(circuits);
                 continue;
             }
             let Some(p) = xy(id) else { continue };
@@ -271,6 +280,8 @@ pub fn draw(
     }
     // wires between neighbouring towers along each line, both drawn
     for w in &lines {
+        // a span is drawn with its own line's wires at both ends, so they pair side for side
+        let circuits = circuits_of(&w.tags);
         for pair in w.refs.windows(2) {
             let (a, b) = (&pair[0], &pair[1]);
             if !(drawn.contains(a) && drawn.contains(b)) {
@@ -279,16 +290,18 @@ pub fn draw(
             let (Some(pa), Some(pb)) = (xy(a), xy(b)) else {
                 continue;
             };
-            let (ya, ha, ca) = towers[a];
-            let (yb, hb, cb) = towers[b];
+            let (ya, ha, _) = towers[a];
+            let (yb, hb, _) = towers[b];
             let (fa, fb) = (frame(pa, ya), frame(pb, yb));
-            let (pa_, pb_) = (Pylon::new(ha, ca), Pylon::new(hb, cb));
-            let (aa, ab) = (pa_.attach(), pb_.attach());
+            let (aa, ab) = (
+                Pylon::new(ha, circuits).attach(),
+                Pylon::new(hb, circuits).attach(),
+            );
             let span = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
             let sag = (0.03 * span).clamp(0.3, 15.0);
-            // the same wire at both ends: the one nearest across, side for side
-            for (k, qa) in aa.iter().enumerate() {
-                let qb = ab[k.min(ab.len() - 1)];
+            // the same wire at both ends (same circuits, so the same place in the list)
+            for (qa, qb) in aa.iter().zip(&ab) {
+                let qb = *qb;
                 let (s, e) = (fa(*qa), fb(qb));
                 let n = 10;
                 let pts: Vec<P3> = (0..=n)
@@ -314,6 +327,48 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_span_pairs_its_wires_side_for_side_whatever_the_towers_carry() {
+        // tower 2 carries a one-circuit line and a two-circuit line; the two-circuit span
+        // from 2 to 3 must keep each wire on its own side (no wire crossing the line)
+        let mut osm = OsmData::default();
+        let tower = |lat: f64, lon: f64| crate::osm::Node {
+            lat,
+            lon,
+            tags: [("power".to_string(), "tower".to_string())]
+                .into_iter()
+                .collect(),
+        };
+        osm.nodes.insert(1, tower(38.35, 38.300));
+        osm.nodes.insert(2, tower(38.35, 38.302));
+        osm.nodes.insert(3, tower(38.35, 38.304));
+        let line = |id: i64, refs: Vec<i64>, c: &str| crate::osm::Way {
+            id,
+            refs,
+            tags: [("power", "line"), ("circuits", c)]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        };
+        osm.ways.push(line(10, vec![1, 2], "1"));
+        osm.ways.push(line(11, vec![2, 3], "2"));
+        let proj = crate::build::Projection::new(38.35, 38.302);
+        let xy = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
+        let (_, wires, _, c) = draw(&osm, &xy, &|_| true, &|_, _| 0.0);
+        assert_eq!(c.spans, 2);
+        // along the east span every wire stays on one side of the line (y of one sign)
+        let (x2, x3) = (xy(&2).unwrap()[0], xy(&3).unwrap()[0]);
+        let mut sides = std::collections::BTreeSet::new();
+        for q in wires.positions.chunks(4) {
+            let (x, y) = (q[0][0] as f64, q[0][1] as f64);
+            if x > x2 + 5.0 && x < x3 - 5.0 {
+                sides.insert((y > 0.0) as u8);
+                assert!(y.abs() > 2.0, "a wire crossing the line at {y}");
+            }
+        }
+        assert_eq!(sides.len(), 2, "wires on both sides");
+    }
 
     #[test]
     fn a_beam_has_four_outward_sides() {
