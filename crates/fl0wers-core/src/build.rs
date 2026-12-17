@@ -295,6 +295,9 @@ pub struct BuildOptions {
     /// Guess a style where the map says nothing but footprint and neighbours speak (Turkish
     /// town blocks as apartments; on by default; see style.rs).
     pub guess_styles: bool,
+    /// The St Andrew's cross sign on road crossings of a main line with no barriers mapped
+    /// (on by default; see crossings.rs).
+    pub guess_crossing_signs: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -357,6 +360,7 @@ impl Default for BuildOptions {
             lane_markings: true,
             sidewalks: true,
             guess_styles: true,
+            guess_crossing_signs: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1708,7 +1712,7 @@ fn build_map(
         .as_deref()
         .map(|p| crate::props::Placer::new(p, &gz));
     let mut claim = |spot: crate::props::Spot| placer.as_mut().is_some_and(|pl| pl.place(spot));
-    let feats = crate::features::build(
+    let mut feats = crate::features::build(
         osm,
         &proj,
         &fz,
@@ -1725,6 +1729,45 @@ fn build_map(
         None => (Vec::new(), None),
     };
     st.props = prop_report;
+    // Railway level crossings and buffer stops (crossings.rs)
+    {
+        let clip_ok = |p: P2| {
+            feat_clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3])
+        };
+        let d = crate::crossings::build(
+            osm,
+            &proj,
+            &gz,
+            &clip_ok,
+            &|t: &Tags| road_width(t).unwrap_or(6.0),
+            opts.guess_crossing_signs,
+        );
+        for (name, material, color, mesh) in [
+            (
+                "crossing_posts",
+                "street_metal",
+                [0.30, 0.31, 0.33],
+                d.posts,
+            ),
+            ("crossing_red", "sign_paint", [0.80, 0.12, 0.10], d.red),
+            ("crossing_white", "sign_paint", [0.93, 0.93, 0.92], d.white),
+            ("crossing_lamps", "sign_paint", [0.95, 0.15, 0.10], d.lamps),
+            ("buffer_stops", "concrete", [0.66, 0.65, 0.62], d.concrete),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.6,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
     for (k, n) in &feats.counts {
         st.features.insert(k.to_string(), *n);
     }

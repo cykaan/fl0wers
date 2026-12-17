@@ -55,6 +55,9 @@ OPTIONS:
                               (by default a file with bounds is cut to them)
       --no-guessed-styles     draw plain what the map says nothing about, rather than
                               guessing from footprint and neighbours
+      --no-guessed-crossing-signs
+                              no St Andrew's cross on railway crossings the map gives no
+                              barriers or signs for (otherwise put up, as in Turkey)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -667,6 +670,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-lane-markings" => opts.lane_markings = false,
             "--no-sidewalks" => opts.sidewalks = false,
             "--no-guessed-styles" => opts.guess_styles = false,
+            "--no-guessed-crossing-signs" => opts.guess_crossing_signs = false,
             "--whole-file" => opts.whole_file = true,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
