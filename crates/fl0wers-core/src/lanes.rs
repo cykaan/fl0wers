@@ -145,7 +145,7 @@ pub fn plan(t: &Tags, width: f64) -> Option<Vec<Line>> {
 
 /// Paint `lines` along the road's centre line `line`, leaving out the stretches in `cuts`
 /// (distance from the line's start, from-to). `z` gives the paint height. Returns metres of
-/// line painted.
+/// line painted (a double line counts twice).
 pub fn paint(
     line: &[P2],
     lines: &[Line],
@@ -206,7 +206,7 @@ pub fn paint(
                 _ => &[0.0],
             };
             for &(p0, p1) in &on {
-                painted += p1 - p0;
+                painted += (p1 - p0) * strips.len() as f64;
                 // pieces of at most 5 m, so the paint follows the ground
                 let steps = ((p1 - p0) / 5.0).ceil().max(1.0) as usize;
                 for i in 0..steps {

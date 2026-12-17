@@ -607,10 +607,15 @@ mod tests {
             let d = (q[0] as f64 - p3[0]).hypot(q[1] as f64 - p3[1]);
             assert!(d > 6.0, "paint {d:.1} m from the junction");
         }
-        // the residential street is not marked: no paint north of the primary near node 6
-        let p6 = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3520, 38.3040);
+        // the residential street (north from node 2) is not marked: no paint north of the
+        // primary's edge near node 2 (the secondary crosses about 174 m further west)
+        let p2 = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3500, 38.3040);
         for q in &lanes.mesh.positions {
-            assert!((q[0] as f64 - p6[0]).hypot(q[1] as f64 - p6[1]) > 100.0);
+            let north = q[1] as f64 > p2[1] + 6.0;
+            assert!(
+                !(north && (q[0] as f64 - p2[0]).abs() < 20.0),
+                "paint on the residential at {q:?}"
+            );
         }
     }
 
