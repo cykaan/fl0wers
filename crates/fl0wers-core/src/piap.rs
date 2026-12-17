@@ -379,14 +379,17 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         };
     }
     match m {
-        "asphalt" | "parking_asphalt" | "road_marking" => "yol".into(),
+        // every road surface is road to the game (flat, kept through ruins)
+        "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck" => {
+            "yol".into()
+        }
         "ground" | "dirt" | "sand" => "zemin".into(),
         "grass" | "meadow" | "pitch" => "yesil".into(),
         "water" | "pool_water" => "su".into(),
         "paving" | "bridge_concrete" | "stairs_concrete" | "concrete" | "kerb" | "pool_coping" => {
             "beton".into()
         }
-        "stone_wall" | "fountain_stone" | "cobblestone" => "tas".into(),
+        "stone_wall" | "fountain_stone" => "tas".into(),
         "gravel" => "zemin".into(),
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" => "celik".into(),
         "sign_paint" | "kiosk_paint" => "pano".into(),
@@ -1297,6 +1300,26 @@ pub fn export(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn every_road_surface_is_a_flat_section() {
+        // flat sections are kept through ruin areas; a road must never lose pieces there
+        for m in [
+            "asphalt",
+            "paving",
+            "cobblestone",
+            "dirt",
+            "gravel",
+            "concrete",
+            "wood_deck",
+        ] {
+            let s = section_for(m, [0.5, 0.5, 0.5]);
+            assert!(
+                ["yol", "beton", "zemin"].contains(&s.as_str()),
+                "{m} -> {s}"
+            );
+        }
+    }
     use super::*;
 
     #[test]
