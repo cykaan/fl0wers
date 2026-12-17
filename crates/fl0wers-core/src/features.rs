@@ -402,6 +402,140 @@ fn with_gaps(line: &[P2], gaps: &[(usize, f64)]) -> Vec<Vec<P2>> {
 /// its size, and the opening it spans (for barriers on a line).
 type Simple<'a> = (P2, Option<P2>, &'a Tags, Option<f64>, Option<(P2, f64)>);
 
+/// Painted bays on a surface car park: along its long side, rows of 2.5 m bays 5 m deep,
+/// back to back in pairs with a 6 m aisle between pairs (one row if it is too narrow for
+/// two). A line is painted only where both its ends lie 0.4 m or more inside the outline
+/// and are `clear` (off the roads and buildings in the car park).
+/// Lots under 150 m² or under 7.5 m wide get none. Returns the number of bays.
+fn parking_bays(
+    ring: &[P2],
+    lift: f64,
+    gz: &dyn Fn(f64, f64) -> f64,
+    clear: &dyn Fn(P2) -> bool,
+    lines: &mut Mesh,
+) -> usize {
+    let Some((c, u, len, wid)) = min_rect(ring) else {
+        return 0;
+    };
+    if mesh::signed_area(ring).abs() < 150.0 || wid < 7.5 {
+        return 0;
+    }
+    let v = [-u[1], u[0]];
+    let at = |a: f64, b: f64| [c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b];
+    // well inside, and clear of roads and buildings: the point and every point 0.4 m round
+    let ok = |p: P2| {
+        clear(p)
+            && inside(ring, p)
+            && [[0.4, 0.0], [-0.4, 0.0], [0.0, 0.4], [0.0, -0.4]]
+                .iter()
+                .all(|d| inside(ring, [p[0] + d[0], p[1] + d[1]]))
+    };
+    // the rows across the width: (bay row's aisle-side edge, direction the bays go)
+    let mut rows: Vec<(f64, f64)> = Vec::new();
+    let mut y = -wid / 2.0 + 0.5;
+    while y + 5.0 <= wid / 2.0 - 0.5 {
+        if y + 5.0 + 6.0 + 5.0 <= wid / 2.0 - 0.5 {
+            // a pair facing a shared aisle: bays from y to y+5, aisle, bays y+11 to y+16
+            rows.push((y + 5.0, -1.0));
+            rows.push((y + 11.0, 1.0));
+            y += 16.0 + 1.0;
+        } else {
+            rows.push((y + 5.0, -1.0));
+            break;
+        }
+    }
+    let mut segs: Vec<(P2, P2)> = Vec::new();
+    let mut bays = 0;
+    for (edge, dir) in rows {
+        let back = edge + dir * 5.0;
+        let n = ((len - 1.0) / 2.5).floor() as i64;
+        let start = -(n as f64) * 2.5 / 2.0;
+        let mut last_ok = false;
+        for i in 0..=n {
+            let a = start + i as f64 * 2.5;
+            let (p, q) = (at(a, edge), at(a, back));
+            let good = ok(p) && ok(q);
+            if good {
+                segs.push((p, q));
+                if last_ok {
+                    bays += 1;
+                    // the back line of this bay
+                    segs.push((at(a - 2.5, back), q));
+                }
+            }
+            last_ok = good;
+        }
+    }
+    paint(
+        &segs,
+        0.1,
+        &|p| (gz(p[0], p[1]) + lift + 0.015) as f32,
+        lines,
+    );
+    bays
+}
+
+/// Painted bays along the aisles mapped through a car park: on both sides of each aisle, a
+/// line every 2.5 m running 5 m out from the aisle's edge, square to it, joined at the back.
+/// A line is painted only where both ends lie inside the outline and are `clear`, and not
+/// where an earlier aisle's row already is (two aisles too close for a row each). Returns the
+/// number of bays.
+fn aisle_bays(
+    ring: &[P2],
+    aisles: &[(P2, P2, f64)],
+    lift: f64,
+    gz: &dyn Fn(f64, f64) -> f64,
+    clear: &dyn Fn(P2) -> bool,
+    lines: &mut Mesh,
+) -> usize {
+    let ok = |p: P2| inside(ring, p) && clear(p);
+    let mut segs: Vec<(P2, P2)> = Vec::new();
+    let mut bays = 0;
+    for (ai, &(a, b, half)) in aisles.iter().enumerate() {
+        // between two aisles too close for a row on each: the earlier aisle's row only
+        let taken = |q: P2| {
+            aisles[..ai]
+                .iter()
+                .any(|&(c, d, h)| seg_d(q, c, d) < h + 5.2)
+        };
+        let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        if l < 5.0 {
+            continue;
+        }
+        let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let n = [-u[1], u[0]];
+        let count = ((l - 2.0) / 2.5).floor() as usize;
+        let start = (l - count as f64 * 2.5) / 2.0;
+        for side in [-1.0, 1.0] {
+            let off = half + 0.4;
+            let mut prev: Option<P2> = None;
+            for i in 0..=count {
+                let t = start + i as f64 * 2.5;
+                let base = [a[0] + u[0] * t, a[1] + u[1] * t];
+                let p = [base[0] + n[0] * side * off, base[1] + n[1] * side * off];
+                let q = [p[0] + n[0] * side * 5.0, p[1] + n[1] * side * 5.0];
+                if ok(p) && ok(q) && !taken(q) && !taken(p) {
+                    segs.push((p, q));
+                    if let Some(pq) = prev {
+                        segs.push((pq, q));
+                        bays += 1;
+                    }
+                    prev = Some(q);
+                } else {
+                    prev = None;
+                }
+            }
+        }
+    }
+    paint(
+        &segs,
+        0.1,
+        &|p| (gz(p[0], p[1]) + lift + 0.015) as f32,
+        lines,
+    );
+    bays
+}
+
 /// The smallest rectangle around a ring (rotating calipers over its edges): centre, unit
 /// long axis, length and width.
 fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
@@ -1501,6 +1635,7 @@ pub fn build(
     let mut football: Vec<Vec<P2>> = Vec::new();
     // basketball and tennis courts: (ring, true for basketball)
     let mut courts: Vec<(Vec<P2>, bool)> = Vec::new();
+    let mut lots: Vec<Vec<P2>> = Vec::new();
     for w in &osm.ways {
         if w.refs.len() < 4 || w.refs.first() != w.refs.last() {
             continue;
@@ -1520,6 +1655,13 @@ pub fn build(
                 f.pitches.push(ring.clone());
             }
             court_of(&w.tags, &ring, &whole, &mut courts, &mut f.counts);
+            // a surface car park, whole, gets its bays painted
+            if is(&w.tags, "amenity", &["parking"])
+                && (!w.tags.contains_key("parking") || is(&w.tags, "parking", &["surface"]))
+                && ring == whole
+            {
+                lots.push(ring.clone());
+            }
             // markings only on a whole pitch: a cut one would put them on the cut edge
             if is(&w.tags, "leisure", &["pitch"]) && has_sport(&w.tags, &["soccer"]) {
                 if ring == whole {
@@ -2002,6 +2144,39 @@ pub fn build(
         }
         None
     };
+    // Car park bays, kept off the roads through the car park and off buildings in it.
+    let on_road = |p: P2| -> bool {
+        let key = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        cgrid
+            .get(&key)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .any(|&i| {
+                let (a, b, half) = carriage[i];
+                seg_d(p, a, b) < half + 0.3
+            })
+    };
+    for ring in &lots {
+        let mut lines = Mesh::default();
+        let clear = |p: P2| !on_road(p) && near_solid(p, 0.3).is_none();
+        // the aisles the map draws through the car park: bays line them
+        let aisles: Vec<(P2, P2, f64)> = carriage
+            .iter()
+            .filter(|(a, b, _)| inside(ring, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]))
+            .copied()
+            .collect();
+        let bays = if aisles.is_empty() {
+            parking_bays(ring, 0.03, gz, &clear, &mut lines)
+        } else {
+            aisle_bays(ring, &aisles, 0.03, gz, &clear, &mut lines)
+        };
+        if bays > 0 {
+            bins.get("parking_lines", "line_paint", [0.93, 0.93, 0.90], 0.8)
+                .append(&lines);
+            *f.counts.entry("car parks with bays painted").or_default() += 1;
+        }
+    }
     // a prop may lean a little into a wall's line (its footprint is a rough disc)
     let blocked = |p: P2, r: f64| near_solid(p, r * 0.6).is_some();
     let room = crate::props::Room::new(&blocked);
@@ -2659,6 +2834,60 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn car_park_bays_with_and_without_aisles() {
+        let flat = |_: f64, _: f64| 0.0;
+        let all = |_: P2| true;
+        // a 40 x 17 m lot with no aisle mapped: a pair of rows round a 6 m aisle
+        let lot = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 17.0], [0.0, 17.0]];
+        let mut m = Mesh::default();
+        let n = parking_bays(&lot, 0.03, &flat, &all, &mut m);
+        assert_eq!(n, 2 * 15, "two rows of 15 bays");
+        for p in &m.positions {
+            assert!(
+                p[0] >= 0.4 && p[0] <= 39.6 && p[1] >= 0.4 && p[1] <= 16.6,
+                "{p:?}"
+            );
+        }
+        // a mapped 6 m aisle along the middle: bays on both sides of it, off the aisle
+        let aisle = [([0.0, 8.5], [40.0, 8.5], 3.0)];
+        let mut m = Mesh::default();
+        let n = aisle_bays(&lot, &aisle, 0.03, &flat, &all, &mut m);
+        assert!(n >= 2 * 14, "{n}");
+        for p in &m.positions {
+            let d = (p[1] - 8.5).abs();
+            assert!(d >= 3.3, "a line on the aisle: {p:?}");
+        }
+        // two aisles only 8 m apart: one row between them, not two crossing ones
+        let lot2 = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]];
+        let two = [
+            ([0.0, 4.0], [40.0, 4.0], 2.0),
+            ([0.0, 16.0], [40.0, 16.0], 2.0),
+        ];
+        let mut m = Mesh::default();
+        aisle_bays(&lot2, &two, 0.03, &flat, &all, &mut m);
+        let between = m
+            .positions
+            .iter()
+            .filter(|p| p[1] > 6.3 && p[1] < 13.7)
+            .count();
+        let rows_from_second = m
+            .positions
+            .iter()
+            .filter(|p| p[1] > 8.0 && p[1] < 13.5)
+            .count();
+        assert!(
+            between > 0 && rows_from_second < between,
+            "{between} {rows_from_second}"
+        );
+        // too small: none
+        let tiny = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!(
+            parking_bays(&tiny, 0.0, &flat, &all, &mut Mesh::default()),
+            0
+        );
+    }
 
     #[test]
     fn gates_cut_openings_in_lines() {
