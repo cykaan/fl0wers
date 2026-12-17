@@ -16,6 +16,7 @@ pub mod features;
 pub mod footprints;
 pub mod gameplay;
 pub mod glb;
+pub mod groundcover;
 pub mod heightgrid;
 pub mod interior;
 pub mod mesh;
@@ -574,6 +575,112 @@ mod tests {
             .filter(|p| p[2] > 0.5 && p[0].abs() < 1.0 && p[1] > 15.0)
             .count();
         assert_eq!(near_gate, 0, "no fence across the gateway");
+    }
+
+    #[test]
+    fn ground_cover_grows_on_open_ground_only() {
+        // a road through a 300 m area, flat (no terrain): only noise places the patches
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3487" lon="38.3083"/><node id="2" lat="38.3513" lon="38.3117"/>
+<way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let gc = st.ground_cover;
+        assert!(gc.grass + gc.dry_grass > 20, "{gc:?}");
+        assert_eq!(gc.rock, 0, "no rock without terrain");
+        // no patch vertex on the road (11 m wide primary): every one at least ~5 m from its
+        // centre line
+        let road = sc.parts.iter().find(|p| p.name == "roads").unwrap();
+        let (lo, hi) = road.mesh.bounds().unwrap();
+        let (a, b) = ([lo[0], lo[1]], [hi[0], hi[1]]);
+        let d = |p: [f32; 3]| {
+            let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
+            ((p[0] - a[0]) * uy - (p[1] - a[1]) * ux).abs() / (ux * ux + uy * uy).sqrt()
+        };
+        for part in sc
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("ground_grass"))
+        {
+            for p in &part.mesh.positions {
+                assert!(d(*p) > 4.0, "grass on the road at {p:?}");
+            }
+        }
+        // no two patches overlap: no patch centre lies inside another patch's fan
+        let fans: Vec<Vec<[f32; 3]>> = sc
+            .parts
+            .iter()
+            .filter(|p| {
+                ["ground_grass", "ground_dry_grass", "ground_rock"].contains(&p.name.as_str())
+            })
+            .flat_map(|p| {
+                p.mesh
+                    .positions
+                    .chunks(13)
+                    .map(|f| f.to_vec())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for (i, a) in fans.iter().enumerate() {
+            let r = a[1..]
+                .iter()
+                .map(|q| (q[0] - a[0][0]).hypot(q[1] - a[0][1]))
+                .fold(f32::MAX, f32::min);
+            for (j, b) in fans.iter().enumerate() {
+                if i != j {
+                    assert!(
+                        (b[0][0] - a[0][0]).hypot(b[0][1] - a[0][1]) > r,
+                        "patches overlap"
+                    );
+                }
+            }
+        }
+        // patches do not hang on the scene's edge: the same spot, far from a building added
+        // at the edge, keeps its patch
+        let more = osm.replace(
+            "</osm>",
+            r#"<node id="11" lat="38.3480" lon="38.3076"/><node id="12" lat="38.3480" lon="38.3078"/>
+<node id="13" lat="38.3482" lon="38.3078"/><node id="14" lat="38.3482" lon="38.3076"/>
+<way id="6"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="building" v="yes"/></way>
+</osm>"#,
+        );
+        // both on the same fixed origin (a level's local frame is otherwise centred on its data)
+        let fixed = BuildOptions {
+            origin: Some(([38.35, 38.31], None)),
+            ..Default::default()
+        };
+        let (sc1, _) = build_from_osm(osm, &fixed).unwrap();
+        let (sc2, _) = build_from_osm(&more, &fixed).unwrap();
+        let centres = |sc: &Scene| -> Vec<[i64; 2]> {
+            let mut v: Vec<[i64; 2]> = sc
+                .parts
+                .iter()
+                .filter(|p| p.name == "ground_grass")
+                .flat_map(|p| {
+                    p.mesh
+                        .positions
+                        .chunks(13)
+                        .map(|f| [f[0][0] as i64, f[0][1] as i64])
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let (a, b) = (centres(&sc1), centres(&sc2));
+        let kept = a.iter().filter(|q| b.contains(q)).count();
+        assert!(
+            kept * 10 >= a.len() * 8,
+            "{kept} of {} patches kept",
+            a.len()
+        );
+        // switched off: none
+        let off = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (_, st) = build_from_osm(osm, &off).unwrap();
+        assert_eq!(st.ground_cover, Default::default());
     }
 
     #[test]

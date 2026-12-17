@@ -18,6 +18,11 @@ pub struct Material {
     pub roughness: f32,
 }
 
+/// A material by name, colour and roughness (for other modules adding parts).
+pub fn material(name: &str, color: [f32; 3], roughness: f32) -> Material {
+    mat(name, color, roughness)
+}
+
 fn mat(name: &str, color: [f32; 3], roughness: f32) -> Material {
     Material {
         name: name.to_string(),
@@ -277,6 +282,9 @@ pub struct BuildOptions {
     /// Satellite height grids measure roofs and tree tops: lower the ground under
     /// buildings and woods to the surrounding terrain (on by default).
     pub clean_ground: bool,
+    /// Patches of grass, dry grass and rock on the open ground, placed by the ground's
+    /// shape (on by default; see groundcover.rs).
+    pub ground_cover: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -334,6 +342,7 @@ impl Default for BuildOptions {
             style_all: None,
             terrain: None,
             clean_ground: true,
+            ground_cover: true,
             canopy: None,
             settled: None,
             props: None,
@@ -407,6 +416,8 @@ pub struct Stats {
     pub parapets: usize,
     /// Grid heights not used: a large footprint at ground level (built after the survey).
     pub grid_heights_doubted: usize,
+    /// Ground cover patches added on the open ground.
+    pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
     /// Towers on a podium: the facade starts on the podium's roof.
@@ -2906,6 +2917,11 @@ fn build_map(
         } else {
             mesh::ground(glo, ghi, 0.0)
         };
+        if opts.ground_cover {
+            let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
+            st.ground_cover = n;
+            scene.parts.extend(cover);
+        }
         let g_bounds = g.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
         scene.parts.insert(
             0,
