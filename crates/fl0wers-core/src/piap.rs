@@ -378,8 +378,13 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
             format!("cati_{m}")
         };
     }
-    match m {
-        "asphalt" | "parking_asphalt" | "road_marking" => "yol".into(),
+    // a ruined level ages every material (`paving_aged`): the same section as the fresh one
+    match m.strip_suffix("_aged").unwrap_or(m) {
+        // road surfaces become sections the game textures (Asfalt for "yol", Beton for
+        // stone-paved footways, Toprak for earth tracks, Cakil for gravel); every one of
+        // them is flat, so ruins never cut a road
+        "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck"
+        | "metal_deck" => "yol".into(),
         "ground" | "dirt" | "sand" => "zemin".into(),
         "grass" | "meadow" | "pitch" => "yesil".into(),
         "water" | "pool_water" => "su".into(),
@@ -387,6 +392,7 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
             "beton".into()
         }
         "stone_wall" | "fountain_stone" => "tas".into(),
+        "gravel" => "cakil".into(),
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" => "celik".into(),
         "sign_paint" | "kiosk_paint" => "pano".into(),
         _ => m.to_string(),
@@ -707,6 +713,7 @@ pub fn export(
                 | "su"
                 | "beton"
                 | "kum"
+                | "cakil"
                 | "tugla"
                 | "yanik"
                 | "moloz"
@@ -1297,6 +1304,30 @@ pub fn export(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_road_surface_is_a_flat_section() {
+        // flat sections are kept through ruin areas; a road must never lose pieces there
+        for m in [
+            "asphalt",
+            "paving",
+            "cobblestone",
+            "dirt",
+            "gravel",
+            "concrete",
+            "wood_deck",
+            "metal_deck",
+        ] {
+            // fresh, and aged by the ruin pass
+            for name in [m.to_string(), format!("{m}_aged")] {
+                let s = section_for(&name, [0.5, 0.5, 0.5]);
+                assert!(
+                    ["yol", "beton", "zemin", "cakil"].contains(&s.as_str()),
+                    "{name} -> {s}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn damage_follows_the_settings() {

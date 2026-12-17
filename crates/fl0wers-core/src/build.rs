@@ -426,6 +426,9 @@ pub struct Stats {
     pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
+    /// Road pieces drawn in something other than asphalt, by material (paving, cobblestone,
+    /// dirt, gravel, concrete, wood_deck, metal_deck).
+    pub road_surfaces: BTreeMap<String, usize>,
     /// Kilometres of lane lines painted (each line counted, dashes by their painted length).
     pub lane_marking_km: f64,
     /// Of those, the kilometres on roads whose lanes or markings the map gives; the rest are on
@@ -643,6 +646,46 @@ fn zebra(p: P2, dir: P2, width: f64, z: &dyn Fn(f64, f64) -> f32, m: &mut Mesh) 
         );
     }
     true
+}
+
+/// What a road is paved with, for its look: the part it goes in, its material and colour.
+/// The map's `surface` first; without one, footways, pedestrian streets and steps are paved
+/// with stone slabs, paths, tracks and bridleways are bare earth, everything else asphalt.
+pub fn road_surface(t: &Tags) -> (&'static str, &'static str, [f32; 3]) {
+    const ASPHALT: (&str, &str, [f32; 3]) = ("roads", "asphalt", C_ROAD);
+    const CONCRETE: (&str, &str, [f32; 3]) = ("roads_concrete", "concrete", [0.55, 0.55, 0.53]);
+    const PAVING: (&str, &str, [f32; 3]) = ("roads_paving", "paving", [0.62, 0.6, 0.56]);
+    const SETT: (&str, &str, [f32; 3]) = ("roads_sett", "cobblestone", [0.43, 0.41, 0.38]);
+    const EARTH: (&str, &str, [f32; 3]) = ("roads_unpaved", "dirt", [0.5, 0.44, 0.34]);
+    const GRAVEL: (&str, &str, [f32; 3]) = ("roads_gravel", "gravel", [0.6, 0.57, 0.52]);
+    const WOOD: (&str, &str, [f32; 3]) = ("roads_wood", "wood_deck", [0.45, 0.33, 0.22]);
+    const METAL: (&str, &str, [f32; 3]) = ("roads_metal", "metal_deck", [0.4, 0.42, 0.44]);
+    match t.get("surface").map(String::as_str) {
+        Some("asphalt" | "chipseal") => return ASPHALT,
+        Some(s) if s.starts_with("concrete") => return CONCRETE,
+        Some("paving_stones" | "paving_stones:lanes" | "bricks" | "tiles" | "stone") => {
+            return PAVING
+        }
+        Some("sett" | "cobblestone" | "unhewn_cobblestone" | "cobblestone:flattened") => {
+            return SETT
+        }
+        Some("gravel" | "fine_gravel" | "pebblestone" | "compacted") => return GRAVEL,
+        Some("unpaved" | "dirt" | "ground" | "earth" | "mud" | "sand" | "grass" | "soil") => {
+            return EARTH
+        }
+        Some("wood" | "woodchips") => return WOOD,
+        Some("grass_paver") => return PAVING,
+        Some("rock") => return GRAVEL,
+        Some("metal" | "metal_grid") => return METAL,
+        _ => {}
+    }
+    // only "some hard surface": paved like its kind, but never bare earth
+    let paved = t.get("surface").map(String::as_str) == Some("paved");
+    match t.get("highway").map(String::as_str) {
+        Some("footway" | "pedestrian" | "steps" | "corridor" | "platform") => PAVING,
+        Some("path" | "track" | "bridleway") if !paved => EARTH,
+        _ => ASPHALT,
+    }
 }
 
 fn road_width(tags: &Tags) -> Option<f64> {
@@ -2677,7 +2720,8 @@ fn build_map(
         }
     }
     let mut lanes = Mesh::default();
-    let mut roads = Mesh::default();
+    // road surfaces, one part each: (material, colour, mesh) by part name
+    let mut roads: BTreeMap<&'static str, (&'static str, [f32; 3], Mesh)> = BTreeMap::new();
     let mut zebras = Mesh::default();
     let mut zebra_done: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
     for w in &osm.ways {
@@ -2690,6 +2734,7 @@ fn build_map(
                 (Some(l), None) => vec![l],
                 (None, _) => vec![],
             };
+            let surface = road_surface(&w.tags);
             for line in pieces {
                 st.roads += 1;
                 st.road_km += line
@@ -2719,6 +2764,7 @@ fn build_map(
                         "width_m": r2(width),
                         "lanes": g("lanes"),
                         "oneway": g("oneway"),
+                        "surface": surface.1,
                         "bridge": w.tags.contains_key("bridge"),
                         "line": line.iter().map(|p| [r2(p[0]), r2(p[1]), r2(gz(p[0], p[1]) + lift)]).collect::<Vec<_>>(),
                     }));
@@ -2729,7 +2775,15 @@ fn build_map(
                     lift,
                 );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
-                roads.append(&r);
+                let (part, m, col) = surface;
+                roads
+                    .entry(part)
+                    .or_insert_with(|| (m, col, Mesh::default()))
+                    .2
+                    .append(&r);
+                if part != "roads" {
+                    *st.road_surfaces.entry(m.to_string()).or_insert(0) += 1;
+                }
                 // sidewalks on the sides the map gives, or lined with buildings
                 if let Some(sw) = crate::sidewalks::plan(&w.tags).filter(|_| opts.sidewalks) {
                     let half = width / 2.0;
@@ -3016,7 +3070,9 @@ fn build_map(
         mat("open_void", [0.07, 0.07, 0.08], 1.0),
         facades.void,
     );
-    push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    for (part, (m, col, mesh)) in roads {
+        push(part, mat(m, col, 0.95), mesh);
+    }
     push(
         "sidewalks",
         mat("paving", [0.70, 0.68, 0.64], 0.9),

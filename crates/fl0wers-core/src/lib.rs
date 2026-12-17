@@ -641,6 +641,40 @@ mod tests {
     }
 
     #[test]
+    fn roads_are_paved_as_the_map_says_or_by_their_type() {
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3000"/><node id="2" lat="38.3500" lon="38.3020"/>
+<node id="3" lat="38.3510" lon="38.3000"/><node id="4" lat="38.3510" lon="38.3020"/>
+<node id="5" lat="38.3520" lon="38.3000"/><node id="6" lat="38.3520" lon="38.3020"/>
+<node id="7" lat="38.3530" lon="38.3000"/><node id="8" lat="38.3530" lon="38.3020"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+<way id="11"><nd ref="3"/><nd ref="4"/><tag k="highway" v="pedestrian"/></way>
+<way id="12"><nd ref="5"/><nd ref="6"/><tag k="highway" v="residential"/><tag k="surface" v="sett"/></way>
+<way id="13"><nd ref="7"/><nd ref="8"/><tag k="highway" v="track"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let mat = |n: &str| {
+            sc.parts
+                .iter()
+                .find(|p| p.name == n)
+                .map(|p| p.material.name.clone())
+        };
+        assert_eq!(mat("roads").as_deref(), Some("asphalt"));
+        assert_eq!(mat("roads_paving").as_deref(), Some("paving"));
+        assert_eq!(mat("roads_sett").as_deref(), Some("cobblestone"));
+        assert_eq!(mat("roads_unpaved").as_deref(), Some("dirt"));
+        assert_eq!(st.road_surfaces.get("paving"), Some(&1));
+        assert!(!st.road_surfaces.contains_key("asphalt"));
+        // a track the map calls paved is not bare earth
+        let paved = osm.replace(
+            r#"<tag k="highway" v="track"/>"#,
+            r#"<tag k="highway" v="track"/><tag k="surface" v="paved"/>"#,
+        );
+        let (sc2, _) = build_from_osm(&paved, &BuildOptions::default()).unwrap();
+        assert!(sc2.parts.iter().all(|p| p.name != "roads_unpaved"));
+    }
+
+    #[test]
     fn lane_lines_on_main_roads_stop_at_junctions() {
         // a primary road crossed by a secondary at node 3; a residential street off node 2
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
