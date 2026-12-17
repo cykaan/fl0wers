@@ -642,6 +642,36 @@ mod tests {
     }
 
     #[test]
+    fn cemeteries_get_headstones_but_not_on_their_paths() {
+        // a 60 x 45 m cemetery with a footway through its middle (east-west)
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3100"/><node id="2" lat="38.3500" lon="38.3107"/>
+<node id="3" lat="38.3504" lon="38.3107"/><node id="4" lat="38.3504" lon="38.3100"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="landuse" v="cemetery"/></way>
+<node id="5" lat="38.3502" lon="38.3098"/><node id="6" lat="38.3502" lon="38.3109"/>
+<way id="11"><nd ref="5"/><nd ref="6"/><tag k="highway" v="footway"/></way>
+</osm>"#;
+        let opts = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(osm, &opts).unwrap();
+        let n = st.features.get("headstones").copied().unwrap_or(0);
+        assert!(n > 300 && n < 1000, "{n}");
+        let stones = sc.parts.iter().find(|p| p.name == "headstones").unwrap();
+        assert_eq!(stones.material.name, "grave_stone");
+        let y = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3502, 38.31)[1];
+        assert!(
+            stones
+                .mesh
+                .positions
+                .iter()
+                .all(|p| (p[1] as f64 - y).abs() > 1.2),
+            "no stone on the footway"
+        );
+    }
+
+    #[test]
     fn farmed_land_gets_rows_and_small_orchards_their_trees() {
         let sq = |id: i64, lat: f64, lon: f64, d: f64, tag: &str| {
             format!(

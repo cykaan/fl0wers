@@ -767,6 +767,7 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
                 || p.name.starts_with("ground_orchard")
                 || p.name.starts_with("ground_vineyard")
                 || p.name.starts_with("ground_farmland")
+                || p.name.starts_with("ground_cemetery")
         }) {
             for t in p.mesh.indices.chunks(3) {
                 let v = [

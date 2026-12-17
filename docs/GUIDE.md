@@ -109,6 +109,7 @@ Early (v0.8). This is the first working slice:
 - [x] Simple 3D Buildings: `building:part`, `min_height` / `building:min_level` (outlines with parts are drawn by their parts)
 - [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone, mansard, sawtooth (gambrel and round map to the nearest shape); right-angled L/T/U outlines get cross roofs, with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
 - [x] Courtyards from multipolygon relations (inner rings)
+- [x] Cemeteries: their own grass and rows of headstones along the plot's long side (rows 2.6 m apart, a stone every 1.6 m, heights varying a little), none on the paths through them or the roads and sidewalks beside them
 - [x] Farmed land: orchards, vineyards and fields get their own ground and rows along the plot's long side (tree rows 5.5 m apart, vine rows 2.5 m, furrows 3 m); a small orchard (up to 600 trees) gets its fruit trees on the rows, every 4.5 m; building sites and brownfield are bare earth
 - [x] The sea, from the map's coastline (`natural=coastline`, land on its left): every point is put on one side by the nearest stretch of coast, and the shore is cut smoothly along it (not in grid steps); grass patches keep off it, and the game export takes it as water
 - [x] A file cut for an area (with `<bounds>`, as Overpass and the OSM website export it) keeps to that area, a little wider, like a downloaded one: ferry routes, tram lines and long streets no longer stretch the level for kilometres; `--whole-file` keeps everything

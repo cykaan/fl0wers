@@ -576,6 +576,25 @@ fn aisle_bays(
     bays
 }
 
+/// A headstone 0.5 m wide and 12 cm thick at `p`, standing across the direction `yaw`: its
+/// two faces and its top (the 12 cm ends are left out, to keep thousands of them light).
+fn headstone(m: &mut Mesh, p: P2, z: f64, h: f64, yaw: f64) {
+    let (u, v) = ([yaw.cos(), yaw.sin()], [-yaw.sin(), yaw.cos()]);
+    let at = |a: f64, b: f64, up: f64| {
+        [
+            (p[0] + u[0] * a + v[0] * b) as f32,
+            (p[1] + u[1] * a + v[1] * b) as f32,
+            (z + up) as f32,
+        ]
+    };
+    let (t, w) = (0.06, 0.25);
+    // the face looking along +u, the one looking along -u, and the top (all counter-clockwise
+    // seen from outside)
+    m.quad(at(t, -w, 0.0), at(t, w, 0.0), at(t, w, h), at(t, -w, h));
+    m.quad(at(-t, w, 0.0), at(-t, -w, 0.0), at(-t, -w, h), at(-t, w, h));
+    m.quad(at(-t, -w, h), at(t, -w, h), at(t, w, h), at(-t, w, h));
+}
+
 /// Rows across a ring `spacing` apart, along its long side (from its smallest rectangle):
 /// the pieces of each row line that lie inside, as (start, end), at least 1 m long.
 fn rows_in(ring: &[P2], spacing: f64) -> Vec<(P2, P2)> {
@@ -1686,6 +1705,16 @@ pub fn build(
             {
                 return Some(("ground_water", "water", C_WATER, 0.05, "water areas"));
             }
+            // a cemetery: its own grass, then rows of headstones (drawn below)
+            if is(t, "landuse", &["cemetery"]) || is(t, "amenity", &["grave_yard"]) {
+                return Some((
+                    "ground_cemetery",
+                    "grass",
+                    [0.42, 0.52, 0.32],
+                    0.02,
+                    "cemeteries",
+                ));
+            }
             // farmed land: its own ground, then rows on it (drawn below)
             if is(t, "landuse", &["orchard"]) {
                 return Some((
@@ -1740,8 +1769,6 @@ pub fn build(
                     ],
                 )
                 || is(t, "natural", &["grassland", "scrub", "heath"])
-                || is(t, "landuse", &["cemetery"])
-                || is(t, "amenity", &["grave_yard"])
             {
                 return Some(("ground_green", "grass", C_GRASS, 0.02, "parks and grass"));
             }
@@ -1973,6 +2000,74 @@ pub fn build(
         }
         let m = cover(ring, *lift, gz);
         bins.get(bin, mat, *col, 0.9).append(&m);
+        if *bin == "ground_cemetery" {
+            // rows of graves 2.6 m apart along the plot's long side, a headstone every 1.6 m
+            // at the head of each, standing across the row; none on the paths through it
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in ring {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            let near = |a: P2, b: P2| {
+                a[0].min(b[0]) < hi[0] + 5.0
+                    && a[0].max(b[0]) > lo[0] - 5.0
+                    && a[1].min(b[1]) < hi[1] + 5.0
+                    && a[1].max(b[1]) > lo[1] - 5.0
+            };
+            let paths: Vec<(P2, P2, f64)> = osm
+                .ways
+                .iter()
+                .filter(|w| w.tags.contains_key("highway"))
+                .filter_map(|w| {
+                    let l = line_of(&w.refs)?;
+                    // half the road's width, and on streets room for a sidewalk too
+                    let half = match w.tags.get("highway").map(String::as_str) {
+                        Some("footway" | "path" | "steps" | "pedestrian" | "track") => 1.0,
+                        Some("service") => 2.0,
+                        Some("motorway" | "trunk") => 7.0,
+                        Some("primary") => 5.5 + 3.0,
+                        Some("secondary") => 4.5 + 3.0,
+                        Some("tertiary") => 3.75 + 2.5,
+                        _ => 3.0 + 2.0,
+                    };
+                    Some(
+                        l.windows(2)
+                            .filter(|s| near(s[0], s[1]))
+                            .map(|s| (s[0], s[1], half))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .flatten()
+                .collect();
+            let on_path = |p: P2| {
+                paths.iter().any(|&(a, b, half)| {
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let l2 = (dx * dx + dy * dy).max(1e-12);
+                    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+                    (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dy * t) < half + 0.6
+                })
+            };
+            let stones = bins.get("headstones", "grave_stone", [0.80, 0.79, 0.75], 0.7);
+            let mut n = 0usize;
+            for (a, b) in rows_in(ring, 2.6) {
+                let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let yaw = (b[1] - a[1]).atan2(b[0] - a[0]);
+                let k = (l / 1.6).floor() as usize;
+                for i in 0..k {
+                    let s = (i as f64 + 0.5) * l / k as f64;
+                    let p = [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
+                    if on_path(p) || !inside(ring, p) {
+                        continue;
+                    }
+                    // stones differ a little in height, by place
+                    let j = crate::seed::unit(crate::seed::key_xy(p[0], p[1]), "grave");
+                    let h = 0.55 + 0.35 * j;
+                    headstone(stones, p, gz(p[0], p[1]) + lift, h, yaw);
+                    n += 1;
+                }
+            }
+            *f.counts.entry("headstones").or_default() += n;
+        }
         // rows across farmed land: tree rows in orchards (with the trees themselves where the
         // orchard is small enough), vine rows, furrows in fields; along the plot's long side
         let rowed = match *bin {
@@ -3034,6 +3129,17 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_headstone_faces_outwards() {
+        let mut m = Mesh::default();
+        headstone(&mut m, [0.0, 0.0], 0.0, 0.8, 0.0);
+        // front looks along +x, back along -x, top up
+        assert_eq!(m.normals.len(), 12);
+        assert!(m.normals[0][0] > 0.99);
+        assert!(m.normals[4][0] < -0.99);
+        assert!(m.normals[8][2] > 0.99);
+    }
 
     #[test]
     fn rows_run_along_the_long_side_inside_the_plot() {
