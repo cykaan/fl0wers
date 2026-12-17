@@ -1646,12 +1646,29 @@ pub fn build(
                 "ditch" | "drain" => 1.0,
                 _ => continue,
             });
+            // a dug channel (canal, ditch, drain) has concrete sides standing a little proud
+            // of the ground; a river or stream has natural banks
+            let lined = matches!(kind.as_str(), "canal" | "ditch" | "drain")
+                && !is(t, "lining", &["no", "earth", "grass"]);
             for piece in cut(line.clone()) {
-                let mut m = mesh::ribbon(&mesh::densify_on(&piece, 3.0, gz), wd, 0.06);
+                let dense = mesh::densify_on(&piece, 3.0, gz);
+                let mut m = mesh::ribbon(&dense, wd, 0.06);
                 m.drape(gz);
                 bins.get("ground_water", "water", C_WATER, 0.1).append(&m);
+                if lined && dense.len() >= 2 {
+                    let wall = (wd * 0.06).clamp(0.15, 0.4);
+                    let kerb = bins.get("canal_sides", "concrete", [0.62, 0.61, 0.58], 0.9);
+                    for side in [-1.0, 1.0] {
+                        let edge = offset(&dense, side * (wd / 2.0 + wall / 2.0));
+                        let g: Vec<f64> = edge.iter().map(|q| gz(q[0], q[1])).collect();
+                        kerb.append(&strip(&edge, wall, &|i| g[i] - 0.05, &|i| g[i] + 0.35));
+                    }
+                }
             }
             *f.counts.entry("waterways").or_default() += 1;
+            if lined {
+                *f.counts.entry("lined channels").or_default() += 1;
+            }
             continue;
         }
         if is(t, "natural", &["tree_row"]) {
@@ -1902,6 +1919,54 @@ pub fn build(
         if any {
             *f.counts.entry(label).or_default() += 1;
         }
+    }
+    // Platforms beside tracks, above ground: a raised concrete slab, 55 cm for trains
+    // (Turkish main-line height), 30 cm for trams, 90 cm for metros at the surface, a kerb's
+    // height for other platforms (ferry or unspecified); height=* wins. Platforms underground
+    // (tunnel, a layer or level below zero, indoor) are left out.
+    for w in &osm.ways {
+        let t = &w.tags;
+        let platform = is(t, "railway", &["platform"])
+            || (is(t, "public_transport", &["platform"]) && !t.contains_key("bus"));
+        let below = is_tunnel(t)
+            || t.get("layer")
+                .and_then(|v| v.parse::<f64>().ok())
+                .is_some_and(|l| l < 0.0)
+            || t.get("level")
+                .and_then(|v| v.parse::<f64>().ok())
+                .is_some_and(|l| l < 0.0)
+            || is(t, "location", &["underground", "indoor"])
+            || is(t, "indoor", &["yes", "room", "area", "corridor"]);
+        if !platform || below || w.refs.len() < 4 || w.refs.first() != w.refs.last() {
+            continue;
+        }
+        let Some(mut ring) = line_of(&w.refs[..w.refs.len() - 1]) else {
+            continue;
+        };
+        if let Some(q) = clip {
+            ring = clip_poly(&ring, q);
+        }
+        if ring.len() < 3 || mesh::signed_area(&ring).abs() < 2.0 {
+            continue;
+        }
+        if mesh::signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        let h = num(t, "height")
+            .unwrap_or(if is(t, "train", &["yes"]) {
+                0.55
+            } else if is(t, "tram", &["yes"]) || is(t, "light_rail", &["yes"]) {
+                0.3
+            } else if is(t, "subway", &["yes"]) {
+                0.9
+            } else {
+                0.15
+            })
+            .clamp(0.1, 1.5);
+        let g = ring.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
+        let m = bins.get("platforms", "concrete", [0.66, 0.65, 0.62], 0.9);
+        solid(m, &ring, g - 0.05, g + h);
+        *f.counts.entry("platforms").or_default() += 1;
     }
     // Canopies (petrol stations, platforms): a roof slab at height=* (else 4.5 m) on
     // columns down the middle of its length, every 8 m or so.
