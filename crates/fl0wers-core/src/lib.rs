@@ -642,6 +642,80 @@ mod tests {
     }
 
     #[test]
+    fn cemeteries_get_headstones_but_not_on_their_paths() {
+        // a 60 x 45 m cemetery with a footway through its middle (east-west)
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3100"/><node id="2" lat="38.3500" lon="38.3107"/>
+<node id="3" lat="38.3504" lon="38.3107"/><node id="4" lat="38.3504" lon="38.3100"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="landuse" v="cemetery"/></way>
+<node id="5" lat="38.3502" lon="38.3098"/><node id="6" lat="38.3502" lon="38.3109"/>
+<way id="11"><nd ref="5"/><nd ref="6"/><tag k="highway" v="footway"/></way>
+</osm>"#;
+        let opts = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(osm, &opts).unwrap();
+        let n = st.features.get("headstones").copied().unwrap_or(0);
+        assert!(n > 300 && n < 1000, "{n}");
+        let stones = sc.parts.iter().find(|p| p.name == "headstones").unwrap();
+        assert_eq!(stones.material.name, "grave_stone");
+        let y = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3502, 38.31)[1];
+        assert!(
+            stones
+                .mesh
+                .positions
+                .iter()
+                .all(|p| (p[1] as f64 - y).abs() > 1.2),
+            "no stone on the footway"
+        );
+        // a primary road 6 m north of the plot (its carriageway and sidewalk reach into it):
+        // no stone within 9 m of its middle
+        let road = osm.replace(
+            "</osm>",
+            r#"<node id="7" lat="38.35045" lon="38.3095"/><node id="8" lat="38.35045" lon="38.3112"/>
+<way id="12"><nd ref="7"/><nd ref="8"/><tag k="highway" v="primary"/></way></osm>"#,
+        );
+        let (sc2, st2) = build_from_osm(&road, &opts).unwrap();
+        let stones = sc2.parts.iter().find(|p| p.name == "headstones").unwrap();
+        let yr = build::Projection::new(st2.centre[0], st2.centre[1]).xy(38.35045, 38.31)[1];
+        assert!(stones
+            .mesh
+            .positions
+            .iter()
+            .all(|p| (yr - p[1] as f64) > 9.0));
+        // a 30 m wide boulevard whose middle runs 13 m off the plot still reaches into it
+        let wide = osm.replace(
+            "</osm>",
+            r#"<node id="7" lat="38.35052" lon="38.3095"/><node id="8" lat="38.35052" lon="38.3112"/>
+<way id="12"><nd ref="7"/><nd ref="8"/><tag k="highway" v="primary"/><tag k="width" v="30"/></way></osm>"#,
+        );
+        let (sc4, st4) = build_from_osm(&wide, &opts).unwrap();
+        let stones = sc4.parts.iter().find(|p| p.name == "headstones").unwrap();
+        let yw = build::Projection::new(st4.centre[0], st4.centre[1]).xy(38.35052, 38.31)[1];
+        assert!(stones
+            .mesh
+            .positions
+            .iter()
+            .all(|p| (yw - p[1] as f64) > 18.0));
+        // a chapel in the cemetery: no stone inside it or against its walls
+        let chapel = osm.replace(
+            "</osm>",
+            r#"<node id="21" lat="38.35026" lon="38.31010"/><node id="22" lat="38.35026" lon="38.31025"/>
+<node id="23" lat="38.35036" lon="38.31025"/><node id="24" lat="38.35036" lon="38.31010"/>
+<way id="20"><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="21"/><tag k="building" v="chapel"/></way></osm>"#,
+        );
+        let (sc3, st3) = build_from_osm(&chapel, &opts).unwrap();
+        let pr = build::Projection::new(st3.centre[0], st3.centre[1]);
+        let (lo, hi) = (pr.xy(38.35026, 38.31010), pr.xy(38.35036, 38.31025));
+        let stones = sc3.parts.iter().find(|p| p.name == "headstones").unwrap();
+        assert!(stones.mesh.positions.iter().all(|p| {
+            let (x, y) = (p[0] as f64, p[1] as f64);
+            !(x > lo[0] - 0.3 && x < hi[0] + 0.3 && y > lo[1] - 0.3 && y < hi[1] + 0.3)
+        }));
+    }
+
+    #[test]
     fn farmed_land_gets_rows_and_small_orchards_their_trees() {
         let sq = |id: i64, lat: f64, lon: f64, d: f64, tag: &str| {
             format!(
