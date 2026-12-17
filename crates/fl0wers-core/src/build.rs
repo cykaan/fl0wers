@@ -592,13 +592,14 @@ fn zebra_marked(t: &Tags) -> bool {
 }
 
 /// A zebra crossing at `p` on a road `width` wide running along `dir`: white bars 0.5 m
-/// wide and 3 m long, along the road, every metre across it, kept 0.3 m in from each edge.
-fn zebra(p: P2, dir: P2, width: f64, z: &dyn Fn(f64, f64) -> f32, m: &mut Mesh) {
+/// wide and 3 m long, along the road, one per metre across it (as many as fit with at least
+/// 0.3 m to spare at each edge), centred. Returns whether any bar was painted.
+fn zebra(p: P2, dir: P2, width: f64, z: &dyn Fn(f64, f64) -> f32, m: &mut Mesh) -> bool {
     let across = [-dir[1], dir[0]];
     let usable = width - 0.6;
     let n = (usable / 1.0).floor() as usize;
     if n == 0 {
-        return;
+        return false;
     }
     let first = -(n as f64 - 1.0) / 2.0;
     for i in 0..n {
@@ -616,6 +617,7 @@ fn zebra(p: P2, dir: P2, width: f64, z: &dyn Fn(f64, f64) -> f32, m: &mut Mesh) 
             corner(-1.5, 0.25),
         );
     }
+    true
 }
 
 fn road_width(tags: &Tags) -> Option<f64> {
@@ -2667,8 +2669,9 @@ fn build_map(
                         continue;
                     }
                     let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.015) as f32;
-                    zebra(p, [dx / l, dy / l], width, &z, &mut zebras);
-                    st.zebra_crossings += 1;
+                    if zebra(p, [dx / l, dy / l], width, &z, &mut zebras) {
+                        st.zebra_crossings += 1;
+                    }
                 }
             }
         }

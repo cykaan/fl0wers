@@ -523,6 +523,13 @@ mod tests {
         assert!((hi[0] - lo[0] - 3.0).abs() < 0.05);
         assert!(hi[1] - lo[1] < 8.5 && hi[1] - lo[1] > 7.0);
         assert!(z.mesh.normals.iter().all(|n| n[2] > 0.99), "facing up");
+        // a road too narrow for a bar: nothing painted, nothing counted
+        let narrow = osm.replace(
+            r#"<tag k="highway" v="secondary"/>"#,
+            r#"<tag k="highway" v="service"/><tag k="width" v="1.5"/>"#,
+        );
+        let (_, st) = build_from_osm(&narrow, &BuildOptions::default()).unwrap();
+        assert_eq!(st.zebra_crossings, 0);
     }
 
     #[test]
