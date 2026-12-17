@@ -1243,9 +1243,15 @@ fn build_map(
         lon_s += nd.lon;
     }
     let n = osm.nodes.len().max(1) as f64;
-    st.centre = match opts.origin {
-        Some((o, _)) => o,
-        None => [lat_s / n, lon_s / n],
+    // a file kept to its bounds is centred on them, not on every node (ways running far past
+    // them would pull the 0,0 point kilometres away from what is kept)
+    let bounds_cut = osm
+        .bounds
+        .filter(|_| opts.clip.is_none() && !opts.whole_file);
+    st.centre = match (opts.origin, bounds_cut) {
+        (Some((o, _)), _) => o,
+        (None, Some(b)) => [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
+        (None, None) => [lat_s / n, lon_s / n],
     };
     let proj = Projection::new(st.centre[0], st.centre[1]);
     let _anchor = proj.anchor();
@@ -1416,7 +1422,7 @@ fn build_map(
             [x - h, y - h, x + h, y + h]
         })
         .or_else(|| {
-            let b = osm.bounds.filter(|_| !opts.whole_file)?;
+            let b = bounds_cut?;
             let ([x0, y0], [x1, y1]) = (proj.xy(b[0], b[1]), proj.xy(b[2], b[3]));
             let m = (0.05 * (x1 - x0).max(y1 - y0)).max(20.0);
             st.clipped_to_bounds = true;

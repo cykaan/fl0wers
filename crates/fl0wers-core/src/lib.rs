@@ -660,6 +660,8 @@ mod tests {
         };
         let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
         assert!(st.clipped_to_bounds);
+        // centred on the bounds, not pulled west by the far node
+        assert!((st.centre[0] - 38.35).abs() < 1e-9 && (st.centre[1] - 38.31).abs() < 1e-9);
         assert!(width(&sc) < 600.0, "{}", width(&sc));
         let whole = BuildOptions {
             whole_file: true,
