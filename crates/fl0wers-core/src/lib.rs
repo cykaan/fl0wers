@@ -665,6 +665,13 @@ mod tests {
         assert_eq!(mat("roads_unpaved").as_deref(), Some("dirt"));
         assert_eq!(st.road_surfaces.get("paving"), Some(&1));
         assert!(!st.road_surfaces.contains_key("asphalt"));
+        // a track the map calls paved is not bare earth
+        let paved = osm.replace(
+            r#"<tag k="highway" v="track"/>"#,
+            r#"<tag k="highway" v="track"/><tag k="surface" v="paved"/>"#,
+        );
+        let (sc2, _) = build_from_osm(&paved, &BuildOptions::default()).unwrap();
+        assert!(sc2.parts.iter().all(|p| p.name != "roads_unpaved"));
     }
 
     #[test]

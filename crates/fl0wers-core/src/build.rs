@@ -673,11 +673,16 @@ pub fn road_surface(t: &Tags) -> (&'static str, &'static str, [f32; 3]) {
             return EARTH
         }
         Some("wood" | "woodchips") => return WOOD,
+        Some("grass_paver") => return PAVING,
+        Some("rock") => return GRAVEL,
+        Some("metal" | "metal_grid") => return CONCRETE,
         _ => {}
     }
+    // only "some hard surface": paved like its kind, but never bare earth
+    let paved = t.get("surface").map(String::as_str) == Some("paved");
     match t.get("highway").map(String::as_str) {
         Some("footway" | "pedestrian" | "steps" | "corridor" | "platform") => PAVING,
-        Some("path" | "track" | "bridleway") => EARTH,
+        Some("path" | "track" | "bridleway") if !paved => EARTH,
         _ => ASPHALT,
     }
 }
