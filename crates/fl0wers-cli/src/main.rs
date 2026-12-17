@@ -48,6 +48,8 @@ OPTIONS:
       --tree-height <m>       default tree height (default: 7.0)
       --no-roof-guess         keep roofs flat when OSM has no roof:shape
       --no-facades            skip windows, doors, shop fronts and balconies
+      --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
+                              their class even when the map gives no lanes)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
                               patches placed by the ground's shape)
       --facade-detail <full|low>  low = panes and balcony slabs only (default: full)
@@ -655,6 +657,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-roof-guess" => opts.guess_roofs = false,
             "--no-facades" => opts.facades = false,
             "--no-ground-cover" => opts.ground_cover = false,
+            "--no-lane-markings" => opts.lane_markings = false,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -1468,6 +1471,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 } else {
                     "no terrain: placed by noise only"
                 }
+            );
+        }
+        if st.lane_marking_km > 0.0 {
+            println!(
+                "lane markings: {:.1} km of lines ({:.1} km where the map gives lanes, {:.1} km on main roads by their class alone); stopped at junctions and crossings",
+                st.lane_marking_km,
+                st.lane_marking_km_mapped,
+                st.lane_marking_km - st.lane_marking_km_mapped
             );
         }
         if opts.evidence.is_some() {

@@ -285,6 +285,8 @@ pub struct BuildOptions {
     /// Patches of grass, dry grass and rock on the open ground, placed by the ground's
     /// shape (on by default; see groundcover.rs).
     pub ground_cover: bool,
+    /// Lane lines on roads (on by default; see lanes.rs). Off keeps every road plain asphalt.
+    pub lane_markings: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -343,6 +345,7 @@ impl Default for BuildOptions {
             terrain: None,
             clean_ground: true,
             ground_cover: true,
+            lane_markings: true,
             canopy: None,
             settled: None,
             props: None,
@@ -420,6 +423,11 @@ pub struct Stats {
     pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
+    /// Kilometres of lane lines painted (each line counted, dashes by their painted length).
+    pub lane_marking_km: f64,
+    /// Of those, the kilometres on roads whose lanes or markings the map gives; the rest are on
+    /// main roads painted by their class alone.
+    pub lane_marking_km_mapped: f64,
     /// Towers on a podium: the facade starts on the podium's roof.
     pub towers_on_podiums: usize,
     /// Grandstands drawn as stepped seating facing their pitch.
@@ -2579,6 +2587,59 @@ fn build_map(
             })
             .fold(0.0, f64::max)
     };
+    // Where lane markings must stop: junctions (three or more road arms at a node), with room
+    // for the widest road there, and painted crossings. Keyed by the node's position in cm.
+    let is_drivable = |t: &Tags| {
+        road_width(t).is_some()
+            && !matches!(
+                t.get("highway").map(String::as_str),
+                Some(
+                    "footway"
+                        | "path"
+                        | "cycleway"
+                        | "steps"
+                        | "pedestrian"
+                        | "track"
+                        | "bridleway"
+                        | "corridor"
+                        | "platform"
+                )
+            )
+    };
+    let mut lane_stops: HashMap<(i64, i64), f64> = HashMap::new();
+    {
+        let mut arms: HashMap<i64, (usize, f64)> = HashMap::new();
+        for w in &osm.ways {
+            if is_bld(&w.tags) || w.tags.contains_key("area") || !is_drivable(&w.tags) {
+                continue;
+            }
+            let half = road_width(&w.tags).unwrap_or(6.0) / 2.0;
+            let last = w.refs.len().saturating_sub(1);
+            for (k, id) in w.refs.iter().enumerate() {
+                let e = arms.entry(*id).or_insert((0, 0.0));
+                e.0 += if k == 0 || k == last { 1 } else { 2 };
+                e.1 = e.1.max(half);
+            }
+        }
+        let key = |p: P2| ((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64);
+        for (id, (n, half)) in &arms {
+            let Some(nd) = osm.nodes.get(id) else {
+                continue;
+            };
+            let p = proj.xy(nd.lat, nd.lon);
+            // two nodes at the same spot: keep the larger stop, whatever order they come in
+            let r = if *n >= 3 {
+                half + 1.5
+            } else if zebra_marked(&nd.tags) {
+                2.0
+            } else {
+                continue;
+            };
+            let e = lane_stops.entry(key(p)).or_insert(r);
+            *e = e.max(r);
+        }
+    }
+    let mut lanes = Mesh::default();
     let mut roads = Mesh::default();
     let mut zebras = Mesh::default();
     let mut zebra_done: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
@@ -2632,6 +2693,32 @@ fn build_map(
                 );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
                 roads.append(&r);
+                // lane markings, stopping short of junctions and crossings
+                if let Some(plan) =
+                    crate::lanes::plan(&w.tags, width).filter(|_| opts.lane_markings)
+                {
+                    let mut cuts = Vec::new();
+                    let mut s = 0.0;
+                    for (i, q) in line.iter().enumerate() {
+                        if i > 0 {
+                            s += ((q[0] - line[i - 1][0]).powi(2)
+                                + (q[1] - line[i - 1][1]).powi(2))
+                            .sqrt();
+                        }
+                        let k = ((q[0] * 100.0).round() as i64, (q[1] * 100.0).round() as i64);
+                        if let Some(r) = lane_stops.get(&k) {
+                            cuts.push((s - r, s + r));
+                        }
+                    }
+                    let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.012) as f32;
+                    let m = crate::lanes::paint(&line, &plan, &cuts, &z, &mut lanes);
+                    if m > 0.0 {
+                        st.lane_marking_km += m / 1000.0;
+                        if crate::lanes::from_map(&w.tags) {
+                            st.lane_marking_km_mapped += m / 1000.0;
+                        }
+                    }
+                }
             }
             // zebra crossings where the map marks a crossing on a road for vehicles
             let drivable = !matches!(
@@ -2845,6 +2932,11 @@ fn build_map(
         facades.void,
     );
     push("roads", mat("asphalt", C_ROAD, 0.95), roads);
+    push(
+        "lane_markings",
+        mat("road_paint", [0.92, 0.92, 0.88], 0.8),
+        lanes,
+    );
     push(
         "zebra_crossings",
         mat("road_paint", [0.92, 0.92, 0.88], 0.8),
