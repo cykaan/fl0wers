@@ -182,7 +182,7 @@ pub fn species_for(t: &Tags, x: f64, y: f64, lat: f64, lon: f64, alt: Option<f64
     }
     if has(&[
         "olea", "olive", "zeytin", "ficus", "incir", "prunus", "malus", "pyrus", "citrus", "erik",
-        "elma", "kayısı", "kiraz",
+        "elma", "kayısı", "kiraz", "fruit", "meyve",
     ]) {
         return Species::Olive;
     }

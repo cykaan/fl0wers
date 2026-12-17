@@ -576,6 +576,80 @@ fn aisle_bays(
     bays
 }
 
+/// Rows across a ring `spacing` apart, along its long side (from its smallest rectangle):
+/// the pieces of each row line that lie inside, as (start, end), at least 1 m long.
+fn rows_in(ring: &[P2], spacing: f64) -> Vec<(P2, P2)> {
+    let Some((c, u, _len, wid)) = min_rect(ring) else {
+        return Vec::new();
+    };
+    let v = [-u[1], u[0]];
+    let n = ring.len();
+    let mut out = Vec::new();
+    // row k at offset (k + 0.5) * spacing across, from one long side to the other
+    let first = -wid / 2.0 + spacing / 2.0;
+    let mut off = first;
+    while off < wid / 2.0 {
+        // where the row line meets the ring's edges, by distance along u
+        let mut hits: Vec<f64> = Vec::new();
+        for i in 0..n {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            let (av, bv) = (
+                (a[0] - c[0]) * v[0] + (a[1] - c[1]) * v[1] - off,
+                (b[0] - c[0]) * v[0] + (b[1] - c[1]) * v[1] - off,
+            );
+            if (av < 0.0) != (bv < 0.0) {
+                let t = av / (av - bv);
+                let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                hits.push((p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1]);
+            }
+        }
+        hits.sort_by(|a, b| a.total_cmp(b));
+        let at = |s: f64| [c[0] + u[0] * s + v[0] * off, c[1] + u[1] * s + v[1] * off];
+        for pair in hits.chunks(2) {
+            if let [s0, s1] = pair {
+                // half a spacing in from the ends, as rows stop short of the hedge
+                let (s0, s1) = (s0 + spacing / 2.0, s1 - spacing / 2.0);
+                if s1 - s0 >= 1.0 {
+                    out.push((at(s0), at(s1)));
+                }
+            }
+        }
+        off += spacing;
+    }
+    out
+}
+
+/// A flat strip `w` wide from `a` to `b` at heights `z`, in one piece where the ground is
+/// even and in pieces of up to 10 m where it is not.
+fn row_strip(a: P2, b: P2, w: f64, z: &dyn Fn(P2) -> f64, m: &mut Mesh) {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+    if l < 1e-6 {
+        return;
+    }
+    let (ux, uy) = ((b[0] - a[0]) / l, (b[1] - a[1]) / l);
+    let (nx, ny) = (-uy * w / 2.0, ux * w / 2.0);
+    let at = |s: f64| [a[0] + ux * s, a[1] + uy * s];
+    let mut steps = (l / 10.0).ceil().max(1.0) as usize;
+    let (z0, z1) = (z(a), z(b));
+    if (1..steps).all(|i| {
+        let f = i as f64 / steps as f64;
+        (z(at(l * f)) - (z0 + (z1 - z0) * f)).abs() < 0.02
+    }) {
+        steps = 1;
+    }
+    for i in 0..steps {
+        let (p, q) = (
+            at(l * i as f64 / steps as f64),
+            at(l * (i + 1) as f64 / steps as f64),
+        );
+        let pt = |x: P2, s: f64| {
+            let r = [x[0] + nx * s, x[1] + ny * s];
+            [r[0] as f32, r[1] as f32, z(r) as f32]
+        };
+        m.quad(pt(p, -1.0), pt(q, -1.0), pt(q, 1.0), pt(p, 1.0));
+    }
+}
+
 /// The smallest rectangle around a ring (rotating calipers over its edges): centre, unit
 /// long axis, length and width.
 fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
@@ -1612,6 +1686,43 @@ pub fn build(
             {
                 return Some(("ground_water", "water", C_WATER, 0.05, "water areas"));
             }
+            // farmed land: its own ground, then rows on it (drawn below)
+            if is(t, "landuse", &["orchard"]) {
+                return Some((
+                    "ground_orchard",
+                    "orchard",
+                    [0.47, 0.55, 0.33],
+                    0.02,
+                    "orchards",
+                ));
+            }
+            if is(t, "landuse", &["vineyard"]) {
+                return Some((
+                    "ground_vineyard",
+                    "vineyard",
+                    [0.58, 0.55, 0.38],
+                    0.02,
+                    "vineyards",
+                ));
+            }
+            if is(t, "landuse", &["farmland"]) {
+                return Some((
+                    "ground_farmland",
+                    "farmland",
+                    [0.63, 0.57, 0.41],
+                    0.02,
+                    "fields",
+                ));
+            }
+            if is(t, "landuse", &["construction", "brownfield"]) {
+                return Some((
+                    "ground_construction",
+                    "dirt",
+                    [0.52, 0.45, 0.36],
+                    0.02,
+                    "building sites",
+                ));
+            }
             if is(t, "landuse", &["forest"]) || is(t, "natural", &["wood"]) {
                 return Some(("ground_woods", "woodland", C_WOOD_GROUND, 0.028, "woods"));
             }
@@ -1626,8 +1737,6 @@ pub fn build(
                         "recreation_ground",
                         "flowerbed",
                         "allotments",
-                        "orchard",
-                        "vineyard",
                     ],
                 )
                 || is(t, "natural", &["grassland", "scrub", "heath"])
@@ -1864,6 +1973,50 @@ pub fn build(
         }
         let m = cover(ring, *lift, gz);
         bins.get(bin, mat, *col, 0.9).append(&m);
+        // rows across farmed land: tree rows in orchards (with the trees themselves where the
+        // orchard is small enough), vine rows, furrows in fields; along the plot's long side
+        let rowed = match *bin {
+            "ground_orchard" => {
+                Some(("orchard_rows", "orchard_rows", [0.33, 0.43, 0.24], 5.5, 2.4))
+            }
+            "ground_vineyard" => Some(("vine_rows", "vine_rows", [0.38, 0.45, 0.26], 2.5, 0.7)),
+            "ground_farmland" => Some(("furrows", "furrows", [0.55, 0.49, 0.35], 3.0, 1.0)),
+            _ => None,
+        };
+        if let Some((rbin, rmat, rcol, spacing, width)) = rowed {
+            let rows = rows_in(ring, spacing);
+            let z = |p: P2| gz(p[0], p[1]) + lift + 0.01;
+            let rm = bins.get(rbin, rmat, rcol, 0.95);
+            for &(a, b) in &rows {
+                row_strip(a, b, width, &z, rm);
+            }
+            *f.counts.entry("rows on farmed land").or_default() += rows.len();
+            if *bin == "ground_orchard" {
+                // a fruit tree every 4.5 m along each row, unless that is more than 600 trees
+                let n: f64 = rows
+                    .iter()
+                    .map(|(a, b)| ((b[0] - a[0]).hypot(b[1] - a[1]) / 4.5).floor())
+                    .sum();
+                if n <= 600.0 {
+                    let mut t = ttags.clone();
+                    t.entry("species:en".into())
+                        .or_insert_with(|| "fruit tree".into());
+                    for &(a, b) in &rows {
+                        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                        let k = (l / 4.5).floor() as usize;
+                        for i in 0..k {
+                            let s = (i as f64 + 0.5) * l / k as f64;
+                            let p = [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
+                            f.trees.push((p, t.clone()));
+                        }
+                    }
+                } else {
+                    *f.counts
+                        .entry("orchards too big for single trees (rows only)")
+                        .or_default() += 1;
+                }
+            }
+        }
         if *bin == "ground_woods" {
             // scatter trees on a jittered grid
             let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -2881,6 +3034,47 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_run_along_the_long_side_inside_the_plot() {
+        // a 100 x 30 m plot, turned 30 degrees
+        let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+        let rot = |x: f64, y: f64| [x * c - y * s, x * s + y * c];
+        let ring = vec![
+            rot(0.0, 0.0),
+            rot(100.0, 0.0),
+            rot(100.0, 30.0),
+            rot(0.0, 30.0),
+        ];
+        let rows = rows_in(&ring, 5.5);
+        assert_eq!(rows.len(), 5);
+        for (a, b) in &rows {
+            // along the 100 m side, half a spacing in from each end
+            assert!(((b[0] - a[0]).hypot(b[1] - a[1]) - 94.5).abs() < 1e-6);
+            let d = [(b[0] - a[0]) / 94.5, (b[1] - a[1]) / 94.5];
+            assert!(
+                (d[0] * c + d[1] * s).abs() > 0.999,
+                "parallel to the long side"
+            );
+            for p in [a, b] {
+                assert!(inside(&ring, *p));
+            }
+        }
+        // an L-shaped plot: a row crossing the notch is split in two
+        let l = vec![
+            [0.0, 0.0],
+            [100.0, 0.0],
+            [100.0, 40.0],
+            [60.0, 40.0],
+            [60.0, 20.0],
+            [40.0, 20.0],
+            [40.0, 40.0],
+            [0.0, 40.0],
+        ];
+        let rows = rows_in(&l, 5.0);
+        let upper = rows.iter().filter(|(a, _)| a[1] > 22.0).count();
+        assert_eq!(upper % 2, 0, "rows above the notch come in pairs: {rows:?}");
+    }
 
     #[test]
     fn car_park_bays_with_and_without_aisles() {
