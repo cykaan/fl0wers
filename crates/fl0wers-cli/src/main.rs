@@ -1476,6 +1476,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
             );
         }
+        if !st.road_surfaces.is_empty() {
+            println!(
+                "road surfaces other than asphalt (from the map's surface tag, else by road type): {}",
+                st.road_surfaces
+                    .iter()
+                    .map(|(k, v)| format!("{} {v}", k.replace('_', " ")))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         if st.sidewalk_km > 0.0 {
             println!(
                 "sidewalks: {:.1} km ({:.1} km where the map gives them, {:.1} km on street sides lined with buildings)",
