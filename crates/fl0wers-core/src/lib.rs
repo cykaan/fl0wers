@@ -641,6 +641,32 @@ mod tests {
     }
 
     #[test]
+    fn roads_get_round_joints_where_they_bend_or_meet() {
+        // an L-shaped road (one bend) and a second road ending on its far end
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3000"/><node id="2" lat="38.3500" lon="38.3020"/>
+<node id="3" lat="38.3515" lon="38.3020"/><node id="4" lat="38.3515" lon="38.3040"/>
+<node id="5" lat="38.3490" lon="38.3000"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="residential"/></way>
+<way id="11"><nd ref="3"/><nd ref="4"/><tag k="highway" v="residential"/></way>
+<way id="12"><nd ref="5"/><nd ref="1"/><tag k="highway" v="residential"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        // the bend at 2, the joint at 3 (once from each way), the joint at 1 (twice); none at
+        // the free ends 4 and 5
+        assert_eq!(st.road_joints, 5);
+        let road = sc.parts.iter().find(|p| p.name == "roads").unwrap();
+        let p2 = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3500, 38.3020);
+        // the outside corner of the bend (south-east of node 2) is covered: a vertex of the
+        // joint lies there, a little beyond the ribbons' square ends
+        let r = 3.0;
+        assert!(road.mesh.positions.iter().any(|q| {
+            let (dx, dy) = (q[0] as f64 - p2[0], q[1] as f64 - p2[1]);
+            dx > 0.5 && dy < -0.5 && (dx.hypot(dy) - r).abs() < 0.05
+        }));
+    }
+
+    #[test]
     fn roads_are_paved_as_the_map_says_or_by_their_type() {
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
 <node id="1" lat="38.3500" lon="38.3000"/><node id="2" lat="38.3500" lon="38.3020"/>
