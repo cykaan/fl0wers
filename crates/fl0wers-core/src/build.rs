@@ -426,6 +426,8 @@ pub struct Stats {
     pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
+    /// Round joints drawn where roads bend or meet.
+    pub road_joints: usize,
     /// Road pieces drawn in something other than asphalt, by material (paving, cobblestone,
     /// dirt, gravel, concrete, wood_deck, metal_deck).
     pub road_surfaces: BTreeMap<String, usize>,
@@ -2681,6 +2683,28 @@ fn build_map(
             }
         }
     }
+    // Nodes where two or more road ways meet (by position in cm): their ends get a round joint
+    // so the ribbons close up there.
+    let mut joined: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
+    {
+        let mut uses: HashMap<i64, usize> = HashMap::new();
+        for w in &osm.ways {
+            if is_bld(&w.tags) || w.tags.contains_key("area") || road_width(&w.tags).is_none() {
+                continue;
+            }
+            for id in &w.refs {
+                *uses.entry(*id).or_insert(0) += 1;
+            }
+        }
+        for (id, n) in &uses {
+            if *n >= 2 {
+                if let Some(nd) = osm.nodes.get(id) {
+                    let p = proj.xy(nd.lat, nd.lon);
+                    joined.insert(((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64));
+                }
+            }
+        }
+    }
     let mut walk_top = Mesh::default();
     let mut walk_kerb = Mesh::default();
     {
@@ -2775,6 +2799,30 @@ fn build_map(
                     lift,
                 );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
+                // round joints where the road bends or meets another, so no notch shows
+                let ends_at = |q: P2| {
+                    joined.contains(&((q[0] * 100.0).round() as i64, (q[1] * 100.0).round() as i64))
+                };
+                for (i, q) in line.iter().enumerate() {
+                    let joint = if i == 0 || i + 1 == line.len() {
+                        ends_at(*q)
+                    } else {
+                        let (a, b) = (line[i - 1], line[i + 1]);
+                        let (u, v) = ([q[0] - a[0], q[1] - a[1]], [b[0] - q[0], b[1] - q[1]]);
+                        let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+                        lu > 1e-6
+                            && lv > 1e-6
+                            && (u[0] * v[0] + u[1] * v[1]) / (lu * lv) < 5f64.to_radians().cos()
+                    };
+                    if joint {
+                        // 8 sides are round enough for a street, 12 for a wide road
+                        let sides = if width > 9.0 { 12 } else { 8 };
+                        let mut d = mesh::disc(*q, width / 2.0, sides, lift);
+                        d.drape(|x, y| gz(x, y) + ramp(x, y));
+                        r.append(&d);
+                        st.road_joints += 1;
+                    }
+                }
                 let (part, m, col) = surface;
                 roads
                     .entry(part)

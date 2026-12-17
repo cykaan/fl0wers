@@ -131,6 +131,25 @@ pub fn extrude(ring: &[[f64; 2]], z0: f64, z1: f64) -> Option<Mesh> {
     Some(m)
 }
 
+/// A flat round piece of radius `r` around `c` at height `z`: a fan of `n` triangles facing
+/// up (to close the joints between ribbons).
+pub fn disc(c: [f64; 2], r: f64, n: usize, z: f64) -> Mesh {
+    let mut m = Mesh::default();
+    let zf = z as f32;
+    m.positions.push([c[0] as f32, c[1] as f32, zf]);
+    for k in 0..n {
+        let a = k as f64 / n as f64 * std::f64::consts::TAU;
+        m.positions
+            .push([(c[0] + r * a.cos()) as f32, (c[1] + r * a.sin()) as f32, zf]);
+    }
+    m.normals = vec![[0.0, 0.0, 1.0]; n + 1];
+    for k in 0..n as u32 {
+        m.indices
+            .extend_from_slice(&[0, 1 + k, 1 + (k + 1) % n as u32]);
+    }
+    m
+}
+
 /// A flat ribbon of width `w` following a polyline, lifted to height `z`.
 pub fn ribbon(line: &[[f64; 2]], w: f64, z: f64) -> Mesh {
     let mut m = Mesh::default();
