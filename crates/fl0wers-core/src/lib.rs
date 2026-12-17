@@ -673,12 +673,14 @@ mod tests {
         // the canal has sides, the stream none
         assert_eq!(st.features.get("lined channels"), Some(&1));
         let sides = sc.parts.iter().find(|p| p.name == "canal_sides").unwrap();
-        let y_stream = build::Projection::new(st.centre[0], st.centre[1]).xy(38.3485, 38.31)[1];
-        assert!(sides
-            .mesh
-            .positions
-            .iter()
-            .all(|q| (q[1] as f64 - y_stream).abs() > 2.0));
+        let pr = build::Projection::new(st.centre[0], st.centre[1]);
+        let (y_canal, y_stream) = (pr.xy(38.3490, 38.31)[1], pr.xy(38.3485, 38.31)[1]);
+        // all along the canal (6 m wide: its sides 3-3.4 m either side), none at the stream
+        assert!(!sides.mesh.positions.is_empty());
+        for q in &sides.mesh.positions {
+            assert!((q[1] as f64 - y_canal).abs() < 4.0, "{q:?}");
+            assert!((q[1] as f64 - y_stream).abs() > 2.0, "{q:?}");
+        }
     }
 
     #[test]

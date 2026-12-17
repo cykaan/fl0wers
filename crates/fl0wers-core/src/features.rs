@@ -1963,9 +1963,14 @@ pub fn build(
                 0.15
             })
             .clamp(0.1, 1.5);
-        let g = ring.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
+        // a platform is level: its top `h` above the highest ground under it, its base down to
+        // the lowest, so on a slope it stands up all round
+        let (lo, hi) = ring
+            .iter()
+            .map(|p| gz(p[0], p[1]))
+            .fold((f64::MAX, f64::MIN), |(a, b), g| (a.min(g), b.max(g)));
         let m = bins.get("platforms", "concrete", [0.66, 0.65, 0.62], 0.9);
-        solid(m, &ring, g - 0.05, g + h);
+        solid(m, &ring, lo - 0.05, hi + h);
         *f.counts.entry("platforms").or_default() += 1;
     }
     // Canopies (petrol stations, platforms): a roof slab at height=* (else 4.5 m) on
