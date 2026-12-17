@@ -1984,6 +1984,36 @@ pub fn build(
             *f.counts.entry("football pitches marked").or_default() += 1;
         }
     }
+    // for headstones: every road and path (their half width, streets with room for a
+    // sidewalk) and every building outline, gathered once
+    let has_cemetery = covers.iter().any(|c| c.1 == "ground_cemetery");
+    let all_paths: Vec<(P2, P2, f64)> = if has_cemetery {
+        osm.ways
+            .iter()
+            .filter(|w| w.tags.contains_key("highway") && !w.tags.contains_key("area"))
+            .filter_map(|w| {
+                let l = line_of(&w.refs)?;
+                let street = matches!(
+                    w.tags.get("highway").map(String::as_str),
+                    Some("primary" | "secondary" | "tertiary" | "residential" | "unclassified")
+                );
+                let half = width_of(&w.tags) / 2.0 + if street { 3.0 } else { 0.0 };
+                Some(l.windows(2).map(|s| (s[0], s[1], half)).collect::<Vec<_>>())
+            })
+            .flatten()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let all_houses: Vec<Vec<P2>> = if has_cemetery {
+        osm.ways
+            .iter()
+            .filter(|w| w.tags.contains_key("building") && w.refs.len() >= 4)
+            .filter_map(|w| line_of(&w.refs[..w.refs.len() - 1]))
+            .collect()
+    } else {
+        Vec::new()
+    };
     for (ring, bin, mat, col, lift, ttags) in &covers {
         if *bin == "ground_pool" {
             let (mut rim, mut water) = (Mesh::default(), Mesh::default());
@@ -2008,41 +2038,23 @@ pub fn build(
                 lo = [lo[0].min(p[0]), lo[1].min(p[1])];
                 hi = [hi[0].max(p[0]), hi[1].max(p[1])];
             }
-            // as far out as the widest road below reaches into the plot (8.5 m + 0.6 m)
-            let reach = 10.0;
+            // as far out as the widest road reaches into the plot (half a motorway, 7 m, plus a
+            // sidewalk's room and the margin)
+            let reach = 11.0;
             let near = |a: P2, b: P2| {
                 a[0].min(b[0]) < hi[0] + reach
                     && a[0].max(b[0]) > lo[0] - reach
                     && a[1].min(b[1]) < hi[1] + reach
                     && a[1].max(b[1]) > lo[1] - reach
             };
-            let paths: Vec<(P2, P2, f64)> = osm
-                .ways
+            let paths: Vec<&(P2, P2, f64)> =
+                all_paths.iter().filter(|(a, b, _)| near(*a, *b)).collect();
+            let houses: Vec<&Vec<P2>> = all_houses
                 .iter()
-                .filter(|w| w.tags.contains_key("highway"))
-                .filter_map(|w| {
-                    let l = line_of(&w.refs)?;
-                    // half the road's width, and on streets room for a sidewalk too
-                    let half = match w.tags.get("highway").map(String::as_str) {
-                        Some("footway" | "path" | "steps" | "pedestrian" | "track") => 1.0,
-                        Some("service") => 2.0,
-                        Some("motorway" | "trunk") => 7.0,
-                        Some("primary") => 5.5 + 3.0,
-                        Some("secondary") => 4.5 + 3.0,
-                        Some("tertiary") => 3.75 + 2.5,
-                        _ => 3.0 + 2.0,
-                    };
-                    Some(
-                        l.windows(2)
-                            .filter(|s| near(s[0], s[1]))
-                            .map(|s| (s[0], s[1], half))
-                            .collect::<Vec<_>>(),
-                    )
-                })
-                .flatten()
+                .filter(|r| r.iter().any(|p| near(*p, *p)))
                 .collect();
             let on_path = |p: P2| {
-                paths.iter().any(|&(a, b, half)| {
+                paths.iter().any(|&&(a, b, half)| {
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                     let l2 = (dx * dx + dy * dy).max(1e-12);
                     let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
@@ -2058,7 +2070,19 @@ pub fn build(
                 for i in 0..k {
                     let s = (i as f64 + 0.5) * l / k as f64;
                     let p = [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
-                    if on_path(p) || !inside(ring, p) {
+                    // nor in or against a chapel or other building in the cemetery
+                    let in_house = houses.iter().any(|r| {
+                        inside(r, p)
+                            || r.iter().enumerate().any(|(i, a)| {
+                                let b = r[(i + 1) % r.len()];
+                                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                                let l2 = (dx * dx + dy * dy).max(1e-12);
+                                let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)
+                                    .clamp(0.0, 1.0);
+                                (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dy * t) < 0.6
+                            })
+                    });
+                    if on_path(p) || in_house || !inside(ring, p) {
                         continue;
                     }
                     // stones differ a little in height, by place

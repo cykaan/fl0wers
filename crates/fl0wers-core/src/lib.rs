@@ -684,6 +684,21 @@ mod tests {
             .positions
             .iter()
             .all(|p| (yr - p[1] as f64) > 9.0));
+        // a chapel in the cemetery: no stone inside it or against its walls
+        let chapel = osm.replace(
+            "</osm>",
+            r#"<node id="21" lat="38.35026" lon="38.31010"/><node id="22" lat="38.35026" lon="38.31025"/>
+<node id="23" lat="38.35036" lon="38.31025"/><node id="24" lat="38.35036" lon="38.31010"/>
+<way id="20"><nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="21"/><tag k="building" v="chapel"/></way></osm>"#,
+        );
+        let (sc3, st3) = build_from_osm(&chapel, &opts).unwrap();
+        let pr = build::Projection::new(st3.centre[0], st3.centre[1]);
+        let (lo, hi) = (pr.xy(38.35026, 38.31010), pr.xy(38.35036, 38.31025));
+        let stones = sc3.parts.iter().find(|p| p.name == "headstones").unwrap();
+        assert!(stones.mesh.positions.iter().all(|p| {
+            let (x, y) = (p[0] as f64, p[1] as f64);
+            !(x > lo[0] - 0.3 && x < hi[0] + 0.3 && y > lo[1] - 0.3 && y < hi[1] + 0.3)
+        }));
     }
 
     #[test]
