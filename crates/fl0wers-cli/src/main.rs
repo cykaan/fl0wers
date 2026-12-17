@@ -52,7 +52,8 @@ OPTIONS:
       --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
                               their class even when the map gives no lanes)
       --whole-file            keep everything in the .osm file, even past its <bounds>
-                              (by default a file with bounds is cut to them)
+                              (by default a file with bounds is cut to them); stray points
+                              far from the rest of the map are still left out, with a warning
       --no-guessed-styles     draw plain what the map says nothing about, rather than
                               guessing from footprint and neighbours
       --no-guessed-crossing-signs

@@ -223,7 +223,8 @@ pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
 /// stretch the level's area over half a continent and stall the build. Far means more than
 /// three times the distance from the map's middle (its median point) that 95 in 100 nodes
 /// stay within, and at least half a degree (about 50 km): a few stray points go, a whole
-/// province's villages stay. Returns how many were left out.
+/// province's villages stay. This holds with `--whole-file` too: keeping such a point is
+/// what stalls the build. Returns how many were left out.
 pub fn drop_far(nodes: &mut BTreeMap<i64, Node>) -> usize {
     if nodes.len() < 3 {
         return 0;

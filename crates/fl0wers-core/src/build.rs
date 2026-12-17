@@ -447,7 +447,8 @@ pub struct Stats {
     /// The level's area came from the file's <bounds> (see BuildOptions::whole_file); set
     /// whether or not anything lay past them.
     pub clipped_to_bounds: bool,
-    /// Nodes left out for lying far from the rest of the map (bad points in the file).
+    /// Nodes left out for lying far from the rest of the map (stray points in the file;
+    /// left out with `whole_file` too, see `osm::drop_far`).
     pub far_nodes_dropped: usize,
     /// Round joints drawn where roads bend or meet.
     pub road_joints: usize,
