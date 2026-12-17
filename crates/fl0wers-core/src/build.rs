@@ -239,7 +239,8 @@ pub struct BuildOptions {
     /// downloaded areas so long streets do not stretch the level.
     pub clip: Option<([f64; 2], f64)>,
     /// Keep everything in the file, even what lies beyond its `<bounds>` (by default a file
-    /// with bounds is cut to them, a little wider, like a downloaded area).
+    /// with bounds is cut to them, a little wider, like a downloaded area). Stray points far
+    /// from the rest of the map are left out when the file is read, whatever this says.
     pub whole_file: bool,
     /// Storeys assumed when OSM has neither `height` nor `building:levels`.
     pub default_levels: u32,
@@ -447,6 +448,9 @@ pub struct Stats {
     /// The level's area came from the file's <bounds> (see BuildOptions::whole_file); set
     /// whether or not anything lay past them.
     pub clipped_to_bounds: bool,
+    /// Nodes left out for lying far from the rest of the map (stray points in the file;
+    /// left out with `whole_file` too, see `osm::drop_far`).
+    pub far_nodes_dropped: usize,
     /// Round joints drawn where roads bend or meet.
     pub road_joints: usize,
     /// Road pieces drawn in something other than asphalt, by material (paving, cobblestone,
@@ -1285,6 +1289,7 @@ fn build_map(
 ) -> (Scene, Stats) {
     let mut st = Stats {
         footprints: footprints.as_ref().map(|f| f.0),
+        far_nodes_dropped: osm.far_dropped,
         ..Default::default()
     };
     let lh = opts.level_height;

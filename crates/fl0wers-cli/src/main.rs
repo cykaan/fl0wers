@@ -52,7 +52,8 @@ OPTIONS:
       --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
                               their class even when the map gives no lanes)
       --whole-file            keep everything in the .osm file, even past its <bounds>
-                              (by default a file with bounds is cut to them)
+                              (by default a file with bounds is cut to them); stray points
+                              far from the rest of the map are still left out, with a warning
       --no-guessed-styles     draw plain what the map says nothing about, rather than
                               guessing from footprint and neighbours
       --no-guessed-crossing-signs
@@ -1505,6 +1506,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
             println!(
                 "sea: {:.2} km² (on the sea side of the map's coastline)",
                 st.sea_m2 / 1e6
+            );
+        }
+        if st.far_nodes_dropped > 0 {
+            eprintln!(
+                "warning: {} point(s) far away from the rest of the map left out (more than three times as far from its middle as nearly all the others; they would stretch the level over a huge area and stall the build)",
+                st.far_nodes_dropped
             );
         }
         if st.clipped_to_bounds {
