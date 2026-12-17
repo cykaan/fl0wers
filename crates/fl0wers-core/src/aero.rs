@@ -10,6 +10,8 @@
 //! yellow centre line; on helipads a white H. These are a guess, counted apart in the
 //! summary; `--no-guessed-airfield-markings` leaves them off. Runway ends are the ends of
 //! the runway's ways that no other runway way continues from.
+//!
+//! The PIAP export leaves the paint out, as it does road markings.
 
 use crate::build::Projection;
 use crate::features::{cover, offset};
