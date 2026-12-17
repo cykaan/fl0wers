@@ -292,6 +292,9 @@ pub struct BuildOptions {
     pub lane_markings: bool,
     /// Raised sidewalks along streets (on by default; see sidewalks.rs).
     pub sidewalks: bool,
+    /// Guess a style where the map says nothing but footprint and neighbours speak (Turkish
+    /// town blocks as apartments; on by default; see style.rs).
+    pub guess_styles: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -353,6 +356,7 @@ impl Default for BuildOptions {
             ground_cover: true,
             lane_markings: true,
             sidewalks: true,
+            guess_styles: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1823,6 +1827,7 @@ fn build_map(
                     area,
                     is_part: c.is_part,
                     grid_levels: ds_height.filter(|_| grid_height).map(|h| h / lh),
+                    guess: opts.guess_styles,
                     settled: opts.settled.as_ref().and_then(|g| {
                         let mut pts: Vec<[f64; 2]> =
                             c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();

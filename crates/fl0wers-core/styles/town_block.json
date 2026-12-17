@@ -1,0 +1,64 @@
+{
+  "kimlik": "town_block",
+  "ad": "Şehir apartmanı (tahmin)",
+  "takma_adlar": [
+    "town block",
+    "apartman tahmini"
+  ],
+  "aciklama": "Haritanın hiçbir şey söylemediği, ama taban alanı ve komşuları 'apartman' diyen binalar için: Türkiye'deki bir şehir apartmanının çoğu zaman göründüğü gibi. Giriş ortada, üst katlarda her üç akstan birinde balkon, arkada daha sık balkon, yanlarda seyrek pencere, yaygın pastel boyalar. Hafif tutulur: denizlik yok.",
+  "akslar": {
+    "en_az": 2.6,
+    "en_cok": 3.5,
+    "kenar": 0.9
+  },
+  "pencereler": {
+    "bicim": "dikdortgen",
+    "genislik": 0.6,
+    "en_dar": 0.8,
+    "en_genis": 1.4,
+    "alt": 0.9,
+    "ust": 2.3,
+    "denizlik": false
+  },
+  "zemin": "giris",
+  "balkonlar": {
+    "olasilik": 0.7,
+    "en_az_kat": 3,
+    "derinlik": 1.2
+  },
+  "katlar": [
+    {
+      "katlar": "0",
+      "cephe": "on",
+      "dizilim": "pencere kapı pencere"
+    },
+    {
+      "katlar": "1+",
+      "cephe": "on",
+      "tekrar": "pencere balkon pencere"
+    },
+    {
+      "katlar": "1+",
+      "cephe": "arka",
+      "tekrar": "balkon pencere pencere"
+    },
+    {
+      "katlar": "hepsi",
+      "cephe": "yan",
+      "tekrar": "pencere duvar"
+    }
+  ],
+  "cati": {
+    "bicim": "etiket(roof:shape) | duz:3 | kirma:2"
+  },
+  "renkler": [
+    "#e8dcc4:3",
+    "#efe6d2:2",
+    "#e3cfa8:2",
+    "#f0d9b5",
+    "#e6c9a8",
+    "#dfe3d6",
+    "#e9d3c0",
+    "#d9dfe3"
+  ]
+}

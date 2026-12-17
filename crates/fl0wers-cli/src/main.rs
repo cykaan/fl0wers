@@ -52,6 +52,8 @@ OPTIONS:
                               their class even when the map gives no lanes)
       --whole-file            keep everything in the .osm file, even past its <bounds>
                               (by default a file with bounds is cut to them)
+      --no-guessed-styles     draw plain what the map says nothing about, rather than
+                              guessing from footprint and neighbours
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -663,6 +665,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-ground-cover" => opts.ground_cover = false,
             "--no-lane-markings" => opts.lane_markings = false,
             "--no-sidewalks" => opts.sidewalks = false,
+            "--no-guessed-styles" => opts.guess_styles = false,
             "--whole-file" => opts.whole_file = true,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
@@ -1388,6 +1391,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .join(" "),
                 st.styles_unsure
             );
+            let guessed = st
+                .style_choices
+                .iter()
+                .filter(|(_, c)| c.reason.starts_with("guessed"))
+                .count();
+            if guessed > 0 {
+                println!(
+                    "  guessed: {guessed} buildings drawn town_block from footprint and neighbours alone (Turkish town blocks of flats); --no-guessed-styles draws them plain"
+                );
+            }
             println!(
                 "facades: {} windows, {} doors, {} shop windows, {} balconies, {} blind party walls",
                 st.windows, st.doors, st.shop_windows, st.balconies, st.blind_walls

@@ -808,7 +808,7 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 28] = [
+pub const BUILTIN: [&str; 29] = [
     include_str!("../styles/arab_block.json"),
     include_str!("../styles/arab_house.json"),
     include_str!("../styles/lebanese_house.json"),
@@ -830,6 +830,7 @@ pub const BUILTIN: [&str; 28] = [
     include_str!("../styles/ottoman_house.json"),
     include_str!("../styles/kulliye.json"),
     include_str!("../styles/apartment.json"),
+    include_str!("../styles/town_block.json"),
     include_str!("../styles/house.json"),
     include_str!("../styles/shop_apartment.json"),
     include_str!("../styles/parking_garage.json"),
@@ -913,6 +914,9 @@ pub struct Facts<'a> {
     pub settled: Option<u16>,
     /// Storeys measured from above (GEM-15 height grid) where the map gives no height.
     pub grid_levels: Option<f64>,
+    /// Guess a style from footprint and neighbours where the map says nothing (see the
+    /// "guessed" rule; on by default, `--no-guessed-styles` turns it off).
+    pub guess: bool,
 }
 
 /// Landmarks within 200 m that make a place a historic quarter.
@@ -1532,6 +1536,31 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
                 ),
             )
         }
+        // Guessed (the project owner's choice, an exception to CONTRIBUTING rule 2): in a
+        // Turkish town, a sizeable footprint among many others is nearly always a block of
+        // flats. On Malatya's unmapped buildings, GEM-15 puts 76% of those 250-1200 m² with 8
+        // or more buildings within 60 m at 3 storeys or more (50% at 100 m², 13% under
+        // 100 m²). Only where no grid height speaks; the height stays the default.
+        "yes"
+            if f.guess
+                && f.turkey
+                && !f.is_part
+                && !f.levels_known
+                && f.grid_levels.is_none()
+                && f.landmarks < HISTORIC_QUARTER
+                && matches!(f.zone, None | Some("residential"))
+                && (250.0..=1200.0).contains(&f.area)
+                && f.neighbours >= 8 =>
+        {
+            choice(
+                "town_block",
+                0.5,
+                format!(
+                    "guessed: type and height not mapped; a {:.0} m² footprint among {} buildings in a Turkish town is usually a block of flats",
+                    f.area, f.neighbours
+                ),
+            )
+        }
         "yes" => choice(
             "plain",
             0.3,
@@ -1574,6 +1603,7 @@ mod tests {
                     is_part: false,
                     settled: None,
                     grid_levels: grid,
+                    guess: false,
                 },
             )
             .style
@@ -1585,6 +1615,44 @@ mod tests {
         assert_eq!(f(true, 0, None), "plain");
     }
     use super::*;
+
+    #[test]
+    fn town_blocks_are_guessed_only_where_footprint_and_neighbours_say_so() {
+        let set = StyleSet::default();
+        let tags: Tags = [("building".to_string(), "yes".to_string())]
+            .into_iter()
+            .collect();
+        let f = |area: f64, neighbours: usize, guess: bool, grid: Option<f64>| {
+            detect(
+                &set,
+                &Facts {
+                    tags: &tags,
+                    worship: false,
+                    levels: 3.0,
+                    levels_known: false,
+                    zone: None,
+                    neighbours,
+                    neighbour_area: 300.0,
+                    turkey: true,
+                    country: Some("TR"),
+                    landmarks: 0,
+                    area,
+                    is_part: false,
+                    settled: None,
+                    grid_levels: grid,
+                    guess,
+                },
+            )
+        };
+        let c = f(400.0, 12, true, None);
+        assert_eq!(c.style, "town_block");
+        assert!(c.reason.starts_with("guessed"), "{}", c.reason);
+        // small, alone, switched off, or a grid height that speaks: not guessed
+        assert_ne!(f(150.0, 12, true, None).style, "town_block");
+        assert_ne!(f(400.0, 3, true, None).style, "town_block");
+        assert_ne!(f(400.0, 12, false, None).style, "town_block");
+        assert_ne!(f(400.0, 12, true, Some(2.0)).style, "town_block");
+    }
 
     fn tags(kv: &[(&str, &str)]) -> Tags {
         kv.iter()
@@ -1613,6 +1681,7 @@ mod tests {
                     area,
                     is_part: false,
                     grid_levels: None,
+                    guess: false,
                     settled: None,
                 },
             )
@@ -1649,6 +1718,7 @@ mod tests {
             is_part: false,
             settled: Some(2010),
             grid_levels: None,
+            guess: false,
         };
         assert_eq!(detect(&s, &f).style, "toki_block");
         f.settled = Some(1985); // an old town says nothing
@@ -1670,7 +1740,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 28);
+        assert_eq!(s.styles.len(), 29);
         assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
         assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
@@ -1731,6 +1801,7 @@ mod tests {
                     area,
                     is_part: false,
                     grid_levels: None,
+                    guess: false,
                     settled: None,
                 },
             )
@@ -1772,6 +1843,7 @@ mod tests {
                     area: 150.0,
                     is_part: false,
                     grid_levels: None,
+                    guess: false,
                     settled: None,
                 },
             )
@@ -1922,6 +1994,7 @@ mod language_tests {
                     area,
                     is_part: false,
                     grid_levels: None,
+                    guess: false,
                     settled: None,
                     country: Some("TR"),
                 },
@@ -2002,6 +2075,7 @@ mod language_tests {
                     area: 150.0,
                     is_part: false,
                     grid_levels: None,
+                    guess: false,
                     settled,
                     country: Some("TR"),
                 },
