@@ -88,6 +88,9 @@ fn cut(line: &[P2], a: f64, b: f64) -> Vec<P2> {
     let mut s = 0.0;
     for seg in line.windows(2) {
         let l = (seg[1][0] - seg[0][0]).hypot(seg[1][1] - seg[0][1]);
+        if l < 1e-9 {
+            continue;
+        }
         let at = |d: f64| {
             let t = ((d - s) / l).clamp(0.0, 1.0);
             [
@@ -191,7 +194,11 @@ pub fn build(
         let Some(line) = line_of(&w.refs) else {
             continue;
         };
-        if line.len() < 2 || !line.iter().any(|p| in_clip(*p)) {
+        // repeated nodes dropped; kept when any stretch of it (every 10 m) is in the area,
+        // not only one of its few nodes
+        let mut line = line;
+        line.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+        if line.len() < 2 || !dense(&line, 10.0).iter().any(|p| in_clip(*p)) {
             continue;
         }
         let surf = if asphalt(t) {
@@ -200,6 +207,14 @@ pub fn build(
             &mut d.concrete
         };
         let closed = w.refs.len() > 3 && w.refs.first() == w.refs.last();
+        // the ring without its closing point
+        let ring_of = |l: &[P2]| -> Vec<P2> {
+            let mut r = l.to_vec();
+            if r.len() > 1 && r.first() == r.last() {
+                r.pop();
+            }
+            r
+        };
         match kind {
             "runway" | "taxiway" if !closed || on(t, "area", &["no"]) => {
                 let runway = kind == "runway";
@@ -247,11 +262,11 @@ pub fn build(
                 marked += 1;
             }
             "apron" | "runway" | "taxiway" if closed => {
-                surf.append(&cover(&line[..line.len() - 1], APRON, gz));
+                surf.append(&cover(&ring_of(&line), APRON, gz));
                 *d.counts.entry("aprons").or_default() += 1;
             }
             "helipad" if closed => {
-                let ring = &line[..line.len() - 1];
+                let ring = &ring_of(&line)[..];
                 surf.append(&cover(ring, PAD, gz));
                 *d.counts.entry("helipads").or_default() += 1;
                 if guess {
@@ -364,6 +379,32 @@ mod tests {
         // no guess: the surface alone
         let d = run(RUNWAY, false);
         assert!(d.white.positions.is_empty() && !d.counts.contains_key(MARKINGS));
+    }
+
+    #[test]
+    fn a_runway_through_the_area_with_its_ends_outside_is_kept() {
+        let osm = crate::osm::parse(&format!("<osm>{RUNWAY}</osm>")).unwrap();
+        // a 100 m box round the join's far side: no node of way 11 inside it
+        let clip = |p: P2| p[0] > 150.0 && p[0] < 250.0 && p[1].abs() < 50.0;
+        let d = build(
+            &osm,
+            &Projection::new(39.92, 32.85),
+            &|_, _| 0.0,
+            &clip,
+            true,
+        );
+        assert_eq!(d.counts.get("runways"), Some(&1));
+    }
+
+    #[test]
+    fn a_repeated_node_makes_no_broken_paint() {
+        let twice = r#"<node id="1" lat="39.92" lon="32.844"/><node id="2" lat="39.92" lon="32.8445"/><node id="3" lat="39.92" lon="32.8445"/><node id="4" lat="39.92" lon="32.8557"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><tag k="aeroway" v="runway"/></way>"#;
+        let d = run(twice, true);
+        for m in [&d.concrete, &d.white] {
+            assert!(m.positions.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        }
+        assert!(!d.white.positions.is_empty());
     }
 
     #[test]
