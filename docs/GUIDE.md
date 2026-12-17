@@ -109,6 +109,7 @@ Early (v0.8). This is the first working slice:
 - [x] Simple 3D Buildings: `building:part`, `min_height` / `building:min_level` (outlines with parts are drawn by their parts)
 - [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone, mansard, sawtooth (gambrel and round map to the nearest shape); right-angled L/T/U outlines get cross roofs, with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
 - [x] Courtyards from multipolygon relations (inner rings)
+- [x] Painted bays on surface car parks (`amenity=parking`, `parking=surface` or untagged): along the aisles the map draws through the car park, else in rows along its long side; never on its roads or buildings
 - [x] Barriers on lines: boom barriers (`barrier=lift_gate`) with a red arm across the road, gates (`gate`, `swing_gate`) as two posts with the leaf standing open and an opening cut in the fence or wall, turnstiles and concrete blocks; street garbage containers (`amenity=waste_disposal`)
 - [x] Zebra crossings painted on roads for vehicles at `highway=crossing` nodes the map marks (`crossing=zebra|marked|uncontrolled|traffic_signals` or `crossing:markings`); unmarked ones and footways are left bare
 - [x] Outdoor swimming pools (`leisure=swimming_pool`, not `indoor` or `covered`) with a raised concrete rim round the water
