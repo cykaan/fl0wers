@@ -669,6 +669,21 @@ mod tests {
                 .all(|p| (p[1] as f64 - y).abs() > 1.2),
             "no stone on the footway"
         );
+        // a primary road 6 m north of the plot (its carriageway and sidewalk reach into it):
+        // no stone within 9 m of its middle
+        let road = osm.replace(
+            "</osm>",
+            r#"<node id="7" lat="38.35045" lon="38.3095"/><node id="8" lat="38.35045" lon="38.3112"/>
+<way id="12"><nd ref="7"/><nd ref="8"/><tag k="highway" v="primary"/></way></osm>"#,
+        );
+        let (sc2, st2) = build_from_osm(&road, &opts).unwrap();
+        let stones = sc2.parts.iter().find(|p| p.name == "headstones").unwrap();
+        let yr = build::Projection::new(st2.centre[0], st2.centre[1]).xy(38.35045, 38.31)[1];
+        assert!(stones
+            .mesh
+            .positions
+            .iter()
+            .all(|p| (yr - p[1] as f64) > 9.0));
     }
 
     #[test]

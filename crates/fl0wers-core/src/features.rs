@@ -2008,11 +2008,13 @@ pub fn build(
                 lo = [lo[0].min(p[0]), lo[1].min(p[1])];
                 hi = [hi[0].max(p[0]), hi[1].max(p[1])];
             }
+            // as far out as the widest road below reaches into the plot (8.5 m + 0.6 m)
+            let reach = 10.0;
             let near = |a: P2, b: P2| {
-                a[0].min(b[0]) < hi[0] + 5.0
-                    && a[0].max(b[0]) > lo[0] - 5.0
-                    && a[1].min(b[1]) < hi[1] + 5.0
-                    && a[1].max(b[1]) > lo[1] - 5.0
+                a[0].min(b[0]) < hi[0] + reach
+                    && a[0].max(b[0]) > lo[0] - reach
+                    && a[1].min(b[1]) < hi[1] + reach
+                    && a[1].max(b[1]) > lo[1] - reach
             };
             let paths: Vec<(P2, P2, f64)> = osm
                 .ways
