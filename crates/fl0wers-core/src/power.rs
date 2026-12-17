@@ -303,6 +303,11 @@ pub fn draw(
             for (qa, qb) in aa.iter().zip(&ab) {
                 let qb = *qb;
                 let (s, e) = (fa(*qa), fb(qb));
+                // never closer than 6 m to the ground at mid-span (real lines keep their
+                // clearance; a long span on short towers sags less here than 3%)
+                let m = [(s[0] + e[0]) / 2.0, (s[1] + e[1]) / 2.0];
+                let room = (s[2] + e[2]) / 2.0 - (gz(m[0], m[1]) + 6.0);
+                let sag = sag.min(room.max(0.0));
                 let n = 10;
                 let pts: Vec<P3> = (0..=n)
                     .map(|i| {
@@ -327,6 +332,42 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_spans_keep_their_clearance() {
+        // two short (22 m, under 100 kV) towers 800 m apart: 3% would sag 15 m, below the
+        // lowest wire's height
+        let mut osm = OsmData::default();
+        for (id, lon) in [(1, 38.30), (2, 38.30915)] {
+            osm.nodes.insert(
+                id,
+                crate::osm::Node {
+                    lat: 38.35,
+                    lon,
+                    tags: [("power".to_string(), "tower".to_string())]
+                        .into_iter()
+                        .collect(),
+                },
+            );
+        }
+        osm.ways.push(crate::osm::Way {
+            id: 10,
+            refs: vec![1, 2],
+            tags: [("power", "line"), ("voltage", "34500")]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        });
+        let proj = crate::build::Projection::new(38.35, 38.3045);
+        let xy = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
+        let (_, wires, _, _) = draw(&osm, &xy, &|_| true, &|_, _| 0.0);
+        let low = wires
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::MAX, f32::min);
+        assert!(low > 5.5, "lowest wire {low} m");
+    }
 
     #[test]
     fn a_span_pairs_its_wires_side_for_side_whatever_the_towers_carry() {
