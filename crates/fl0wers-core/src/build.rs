@@ -2669,7 +2669,7 @@ fn build_map(
                         continue;
                     }
                     let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.015) as f32;
-                    // done only once painted: another road through the node may still can
+                    // done only once painted: another road through the node may still paint it
                     if zebra(p, [dx / l, dy / l], width, &z, &mut zebras) {
                         zebra_done.insert(w.refs[k]);
                         st.zebra_crossings += 1;
