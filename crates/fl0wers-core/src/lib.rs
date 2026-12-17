@@ -662,8 +662,8 @@ mod tests {
         };
         assert_eq!(style(10).as_deref(), Some("shop_apartment"));
         assert_ne!(style(20).as_deref(), Some("shop_apartment"));
-        // a terraced neighbour sharing building 10's east wall, the cafe 0.5 m from that wall
-        // inside 10: the neighbour gets no shop front
+        // a terraced neighbour sharing building 10's east wall, the cafe just inside that wall
+        // inside 10 (about 0.9 m): the neighbour gets no shop front
         let terrace = osm
             .replace(r#"lat="38.3501" lon="38.3101""#, r#"lat="38.3501" lon="38.31029""#)
             .replace(
