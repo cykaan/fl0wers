@@ -1775,6 +1775,59 @@ mod tests {
     }
 
     #[test]
+    fn ground_cover_keeps_off_props() {
+        // statues spread over open ground, a footway across so the area is drawn
+        let mut xml = String::from(
+            r#"<osm><node id="1" lat="39.9180" lon="32.8480"/><node id="2" lat="39.9220" lon="32.8530"/>
+<way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="footway"/></way>"#,
+        );
+        for i in 0..6 {
+            for j in 0..6 {
+                xml += &format!(
+                    r#"<node id="{}" lat="{}" lon="{}"><tag k="historic" v="memorial"/><tag k="memorial" v="statue"/></node>"#,
+                    100 + i * 6 + j,
+                    39.9183 + 0.0006 * i as f64,
+                    32.8508 + 0.0007 * j as f64 - 0.0021,
+                );
+            }
+        }
+        xml += "</osm>";
+        let opts = crate::BuildOptions {
+            props: Some(Arc::new(offline())),
+            ..Default::default()
+        };
+        let (scene, _) = crate::build_from_osm(&xml, &opts).unwrap();
+        let fans: Vec<&crate::build::Part> = scene
+            .parts
+            .iter()
+            .filter(|p| {
+                ["ground_grass", "ground_dry_grass", "ground_rock"].contains(&p.name.as_str())
+            })
+            .collect();
+        assert!(!fans.is_empty());
+        let mut checked = 0;
+        for set in &scene.props {
+            for inst in &set.instances {
+                let q = [inst.pos[0] as f32, inst.pos[1] as f32];
+                for part in &fans {
+                    let m = &part.mesh;
+                    for t in m.indices.chunks(3) {
+                        let p: Vec<[f32; 3]> = t.iter().map(|&i| m.positions[i as usize]).collect();
+                        let side = |a: [f32; 3], b: [f32; 3]| {
+                            (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+                        };
+                        let s = [side(p[0], p[1]), side(p[1], p[2]), side(p[2], p[0])];
+                        let inside = s.iter().all(|&v| v > 0.0) || s.iter().all(|&v| v < 0.0);
+                        assert!(!inside, "cover under the {} at {q:?}", set.rule);
+                    }
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked >= 20, "{checked} props");
+    }
+
+    #[test]
     fn a_square_gets_its_props_instead_of_the_simple_shapes() {
         let opts = crate::BuildOptions {
             props: Some(Arc::new(offline())),

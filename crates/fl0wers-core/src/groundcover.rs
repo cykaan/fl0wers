@@ -10,8 +10,8 @@
 //! - on top of that, a slow deterministic noise breaks the patches up naturally.
 //!
 //! On a level without terrain only the noise decides, and only grass and dry grass grow.
-//! Patches keep off roads, buildings and every other mapped surface (a 4 m raster of the
-//! scene's parts), and are a few cm above the ground, draped on it.
+//! Patches keep off roads, buildings, props and every other mapped surface (a 4 m raster of
+//! the scene's parts and prop footprints), and are a few cm above the ground, draped on it.
 
 use crate::build::{Part, Scene};
 use crate::mesh::Mesh;
@@ -108,6 +108,31 @@ impl Taken {
                     })
                     .collect();
                 t.mark(&p);
+            }
+        }
+        // props (fountains, statues, kiosks) live in their own sets, placed by instance: mark
+        // each one's footprint, turned and moved to where it stands
+        for set in &scene.props {
+            let Some((plo, phi)) = set.bounds() else {
+                continue;
+            };
+            let corners = [
+                [plo[0], plo[1]],
+                [phi[0], plo[1]],
+                [phi[0], phi[1]],
+                [plo[0], phi[1]],
+            ];
+            for inst in &set.instances {
+                let (sn, cs) = inst.yaw.sin_cos();
+                let q: Vec<P2> = corners
+                    .iter()
+                    .map(|c| {
+                        let (x, y) = (c[0] as f64, c[1] as f64);
+                        [inst.pos[0] + x * cs - y * sn, inst.pos[1] + x * sn + y * cs]
+                    })
+                    .collect();
+                t.mark(&[q[0], q[1], q[2]]);
+                t.mark(&[q[0], q[2], q[3]]);
             }
         }
         t
