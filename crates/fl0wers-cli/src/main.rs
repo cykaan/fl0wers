@@ -1479,6 +1479,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 }
             );
         }
+        if st.sea_m2 > 0.0 {
+            println!(
+                "sea: {:.2} km² (on the sea side of the map's coastline)",
+                st.sea_m2 / 1e6
+            );
+        }
         if st.clipped_to_bounds {
             println!("area: the file's <bounds>, a little wider (anything past it left out); --whole-file keeps everything");
         }

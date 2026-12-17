@@ -109,6 +109,7 @@ Early (v0.8). This is the first working slice:
 - [x] Simple 3D Buildings: `building:part`, `min_height` / `building:min_level` (outlines with parts are drawn by their parts)
 - [x] Roof shapes: flat, gabled, hipped, pyramidal, skillion, dome, onion, cone, mansard, sawtooth (gambrel and round map to the nearest shape); right-angled L/T/U outlines get cross roofs, with `roof:height`, `roof:levels`, `roof:orientation`, `roof:direction`
 - [x] Courtyards from multipolygon relations (inner rings)
+- [x] The sea, from the map's coastline (`natural=coastline`, land on its left): every point is put on one side by the nearest stretch of coast, and the shore is cut smoothly along it (not in grid steps); grass patches keep off it, and the game export takes it as water
 - [x] A file cut for an area (with `<bounds>`, as Overpass and the OSM website export it) keeps to that area, a little wider, like a downloaded one: ferry routes, tram lines and long streets no longer stretch the level for kilometres; `--whole-file` keeps everything
 - [x] Round joints where a road bends (more than 5 degrees) or meets another, so ribbons close up with no notches (8 sides, 12 on roads wider than 9 m; about 2% on a whole city)
 - [x] Road surfaces: the map's `surface` first (asphalt, concrete, paving stones, sett and cobblestone, gravel, dirt, wood, steel deck), else by road type: footways, pedestrian streets and steps paved with stone slabs, paths, tracks and bridleways bare earth, the rest asphalt; each surface is its own part
