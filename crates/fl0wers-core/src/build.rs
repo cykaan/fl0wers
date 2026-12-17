@@ -427,7 +427,7 @@ pub struct Stats {
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
     /// Road pieces drawn in something other than asphalt, by material (paving, cobblestone,
-    /// dirt, gravel, concrete, wood_deck).
+    /// dirt, gravel, concrete, wood_deck, metal_deck).
     pub road_surfaces: BTreeMap<String, usize>,
     /// Kilometres of lane lines painted (each line counted, dashes by their painted length).
     pub lane_marking_km: f64,
