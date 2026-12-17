@@ -2433,6 +2433,7 @@ fn build_map(
                 let mut top = crate::rooftop::Rooftop::default();
                 let n = crate::rooftop::dress(
                     &c.outer,
+                    &c.holes,
                     wall_top,
                     head.map(|p| (p, 2.4)),
                     bseed(c, "rooftop"),

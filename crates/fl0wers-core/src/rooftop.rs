@@ -168,11 +168,13 @@ fn heater(out: &mut Rooftop, p: P2, z: f64) {
     );
 }
 
-/// Dress a flat roof `ring` (counter-clockwise or not) at height `z`, keeping `edge` metres
-/// off its edge and off `avoid` (centre, radius: the stairwell head). `seed` picks what goes
+/// Dress a flat roof `ring` (counter-clockwise or not) with courtyard `holes` at height `z`,
+/// keeping 1.25 m off every edge (outer and courtyard) and off `avoid` (centre, radius: the
+/// stairwell head). `seed` picks what goes
 /// where. Returns what was put up.
 pub fn dress(
     ring: &[P2],
+    holes: &[Vec<P2>],
     z: f64,
     avoid: Option<(P2, f64)>,
     seed: u64,
@@ -193,9 +195,13 @@ pub fn dress(
     // about one heater per 70 m² of roof (a flat's worth), at most eight
     let want = ((area / 70.0).round() as usize).clamp(1, 8);
     // spots on a 3 x 2.5 m grid, 1.2 m off the edge and clear of the stairwell head
+    let clear_of = |r: &[P2], p: P2, d: f64| {
+        (0..r.len()).all(|i| seg_dist(r[i], r[(i + 1) % r.len()], p) >= d)
+    };
     let free = |p: P2, r: f64| {
         inside(ring, p)
-            && (0..n).all(|i| seg_dist(ring[i], ring[(i + 1) % n], p) >= r)
+            && clear_of(ring, p, r)
+            && holes.iter().all(|h| !inside(h, p) && clear_of(h, p, r))
             && avoid.is_none_or(|(c, rad)| (p[0] - c[0]).hypot(p[1] - c[1]) >= rad + r)
     };
     let mut spots: Vec<P2> = Vec::new();
@@ -245,7 +251,7 @@ pub fn dress(
             .map(|(c, _)| c)
             .unwrap_or([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]);
         let base = z + avoid.map_or(0.0, |_| 2.7);
-        if inside(ring, p) {
+        if inside(ring, p) && holes.iter().all(|h| !inside(h, p)) {
             tilted_box(
                 &mut out.metal,
                 [p[0], p[1], base],
@@ -273,10 +279,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nothing_stands_over_a_courtyard() {
+        // a 60 x 40 m block round a 20 x 20 m courtyard
+        let ring = vec![[0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [0.0, 40.0]];
+        let hole = vec![[20.0, 10.0], [40.0, 10.0], [40.0, 30.0], [20.0, 30.0]];
+        let mut out = Rooftop::default();
+        let c = dress(&ring, &[hole], 15.0, None, 7, &mut out);
+        assert!(c.heaters > 0);
+        for p in out
+            .glass
+            .positions
+            .iter()
+            .chain(&out.metal.positions)
+            .chain(&out.tanks.positions)
+        {
+            let (x, y) = (p[0] as f64, p[1] as f64);
+            assert!(
+                !(x > 19.0 && x < 41.0 && y > 9.0 && y < 31.0),
+                "{p:?} over the courtyard"
+            );
+        }
+    }
+
+    #[test]
     fn a_roof_gets_heaters_inside_and_clear_of_the_stair_head() {
         let ring = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 14.0], [0.0, 14.0]];
         let mut out = Rooftop::default();
-        let c = dress(&ring, 12.0, Some(([10.0, 7.0], 2.5)), 42, &mut out);
+        let c = dress(&ring, &[], 12.0, Some(([10.0, 7.0], 2.5)), 42, &mut out);
         assert_eq!(c.heaters, 4, "280 m² of roof: four");
         // everything on the roof, inside its edge, nothing in the stair head
         for p in out.glass.positions.iter().chain(&out.tanks.positions) {
@@ -290,7 +319,7 @@ mod tests {
         }
         // same seed, same roof
         let mut again = Rooftop::default();
-        dress(&ring, 12.0, Some(([10.0, 7.0], 2.5)), 42, &mut again);
+        dress(&ring, &[], 12.0, Some(([10.0, 7.0], 2.5)), 42, &mut again);
         assert_eq!(out.glass.positions, again.glass.positions);
     }
 
