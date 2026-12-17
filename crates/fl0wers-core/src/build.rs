@@ -239,7 +239,8 @@ pub struct BuildOptions {
     /// downloaded areas so long streets do not stretch the level.
     pub clip: Option<([f64; 2], f64)>,
     /// Keep everything in the file, even what lies beyond its `<bounds>` (by default a file
-    /// with bounds is cut to them, a little wider, like a downloaded area).
+    /// with bounds is cut to them, a little wider, like a downloaded area). Stray points far
+    /// from the rest of the map are left out when the file is read, whatever this says.
     pub whole_file: bool,
     /// Storeys assumed when OSM has neither `height` nor `building:levels`.
     pub default_levels: u32,
