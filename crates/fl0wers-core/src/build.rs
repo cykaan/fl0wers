@@ -430,7 +430,8 @@ pub struct Stats {
     pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
-    /// The file's <bounds> cut the level (see BuildOptions::whole_file).
+    /// The level's area came from the file's <bounds> (see BuildOptions::whole_file); set
+    /// whether or not anything lay past them.
     pub clipped_to_bounds: bool,
     /// Round joints drawn where roads bend or meet.
     pub road_joints: usize,

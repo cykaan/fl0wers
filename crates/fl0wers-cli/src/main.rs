@@ -1480,7 +1480,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             );
         }
         if st.clipped_to_bounds {
-            println!("kept to the file's <bounds> (a little wider); --whole-file keeps everything");
+            println!("area: the file's <bounds>, a little wider (anything past it left out); --whole-file keeps everything");
         }
         if !st.road_surfaces.is_empty() {
             println!(
