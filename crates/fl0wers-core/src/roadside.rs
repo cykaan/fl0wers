@@ -185,6 +185,17 @@ pub fn build(
     }
     let mut ids: Vec<&i64> = want.keys().collect();
     ids.sort();
+    let level_of = |t: &Tags| -> f64 {
+        t.get("level")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    // entrance nodes at the surface, for their lower ends to defer to
+    let surface_entrances: Vec<P2> = ids
+        .iter()
+        .filter(|id| is_garage(&osm.nodes[**id].tags) && level_of(&osm.nodes[**id].tags) >= 0.0)
+        .filter_map(|id| xy(id))
+        .collect();
     for id in ids {
         let node = &osm.nodes[id];
         let t = &node.tags;
@@ -275,11 +286,13 @@ pub fn build(
                     .and_then(|v| v.parse::<f64>().ok())
                     .is_some_and(|l| l < 0.0)
                 || down.is_some();
-            // a level -1 node is the same entrance's lower end: one portal, at the top
+            // a level -1 node next to a surface entrance node (within 15 m) is the same
+            // entrance's lower end: one portal, at the top
             if !underground
-                || t.get("level")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .is_some_and(|l| l < 0.0)
+                || (level_of(t) < 0.0
+                    && surface_entrances
+                        .iter()
+                        .any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 15.0))
             {
                 continue;
             }
@@ -428,6 +441,19 @@ mod tests {
             .map(|p| p[2])
             .fold(f32::MAX, f32::min);
         assert!(low > -0.01, "{low}");
+        // a level -1 entrance mapped alone: its portal is drawn
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="level" v="-1"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="service"/></way>"#
+        ));
+        assert_eq!(d.counts.get("underground car park entrances"), Some(&1));
+        // beside its surface node: one portal for the two
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="level" v="-1"/></node>
+<node id="4" lat="39.92003" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="parking" v="underground"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="4"/><nd ref="3"/><tag k="highway" v="service"/></way>"#
+        ));
+        assert_eq!(d.counts.get("underground car park entrances"), Some(&1));
         // maxheight with its unit: the opening is that high (roof underside at 2.1 m)
         let d = build_xml(&format!(
             r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="parking" v="underground"/><tag k="maxheight" v="2.1 m"/></node>

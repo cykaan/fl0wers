@@ -1729,11 +1729,12 @@ fn build_map(
         None => (Vec::new(), None),
     };
     st.props = prop_report;
+    // inside the features' area (crossings and roadside things)
+    let clip_ok = |p: P2| {
+        feat_clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3])
+    };
     // Railway level crossings and buffer stops (crossings.rs)
     {
-        let clip_ok = |p: P2| {
-            feat_clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3])
-        };
         let d = crate::crossings::build(
             osm,
             &proj,
@@ -1770,9 +1771,6 @@ fn build_map(
     }
     // Cameras, tram stop signs and underground car park entrances (roadside.rs)
     {
-        let clip_ok = |p: P2| {
-            feat_clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3])
-        };
         let d = crate::roadside::build(osm, &proj, &gz, &clip_ok, &|t: &Tags| {
             road_width(t).unwrap_or(6.0)
         });
