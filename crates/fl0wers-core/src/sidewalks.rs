@@ -202,7 +202,29 @@ pub fn draw(
 ) -> f64 {
     let mut done = 0.0;
     let mut s0 = 0.0;
-    for seg in line.windows(2) {
+    // on the inside of a bend the two straight pieces overlap: cut both back along the
+    // bisector (a mitre), by tan(turn / 2) per metre out from the road's centre line
+    let mitre: Vec<f64> = (0..line.len())
+        .map(|i| {
+            if i == 0 || i + 1 == line.len() {
+                return 0.0;
+            }
+            let (u, v) = (
+                [line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]],
+                [line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]],
+            );
+            let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+            let cross = u[0] * v[1] - u[1] * v[0];
+            if lu < 1e-6 || lv < 1e-6 || cross * sign <= 0.0 {
+                return 0.0;
+            }
+            let turn = ((u[0] * v[0] + u[1] * v[1]) / (lu * lv))
+                .clamp(-1.0, 1.0)
+                .acos();
+            (turn / 2.0).tan().min(4.0)
+        })
+        .collect();
+    for (j, seg) in line.windows(2).enumerate() {
         let (a, b) = (seg[0], seg[1]);
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l = (dx * dx + dy * dy).sqrt();
@@ -247,8 +269,23 @@ pub fn draw(
                 let t1 = p0 + (p1 - p0) * (i + 1) as f64 / steps as f64 - s0;
                 let xy = |t: f64, o: f64| [a[0] + ux * t + nx * o, a[1] + uy * t + ny * o];
                 let p = |q: P2, up: f64| [q[0] as f32, q[1] as f32, (z(q[0], q[1]) + up) as f32];
-                let (i0, i1) = (xy(t0, half), xy(t1, half));
-                let (o0, o1) = (xy(t0, half + width), xy(t1, half + width));
+                // the mitre at a segment's own ends, never past its middle
+                let cut = |at_end: bool, o: f64| {
+                    let m = if at_end { mitre[j + 1] } else { mitre[j] };
+                    (m * o).min(l / 2.0)
+                };
+                let (si, so) = if t0 < 1e-9 {
+                    (cut(false, half), cut(false, half + width))
+                } else {
+                    (0.0, 0.0)
+                };
+                let (ei, eo) = if t1 > l - 1e-9 {
+                    (cut(true, half), cut(true, half + width))
+                } else {
+                    (0.0, 0.0)
+                };
+                let (i0, i1) = (xy(t0 + si, half), xy(t1 - ei, half));
+                let (o0, o1) = (xy(t0 + so, half + width), xy(t1 - eo, half + width));
                 // top, wound counter-clockwise seen from above on either side
                 if sign > 0.0 {
                     top.quad(p(i0, KERB), p(i1, KERB), p(o1, KERB), p(o0, KERB));
@@ -263,7 +300,102 @@ pub fn draw(
         }
         s0 += l;
     }
+    done += corners(line, half, width, sign, cuts, z, top, kerb);
     done
+}
+
+/// Fill the outside of each bend on this side, where the straight pieces leave a wedge open:
+/// a ring sector from the road's edge to the sidewalk's, with its kerb faces. Returns metres
+/// added (along the sidewalk's middle).
+#[allow(clippy::too_many_arguments)]
+fn corners(
+    line: &[P2],
+    half: f64,
+    width: f64,
+    sign: f64,
+    cuts: &[(f64, f64)],
+    z: &dyn Fn(f64, f64) -> f64,
+    top: &mut Mesh,
+    kerb: &mut Mesh,
+) -> f64 {
+    let mut added = 0.0;
+    let mut s = 0.0;
+    for i in 1..line.len().saturating_sub(1) {
+        let (a, q, b) = (line[i - 1], line[i], line[i + 1]);
+        let (u, v) = ([q[0] - a[0], q[1] - a[1]], [b[0] - q[0], b[1] - q[1]]);
+        let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+        s += lu;
+        if lu < 1e-6 || lv < 1e-6 || cuts.iter().any(|&(c0, c1)| (c0..=c1).contains(&s)) {
+            continue;
+        }
+        // the open wedge is on the side the road turns away from
+        let cross = u[0] * v[1] - u[1] * v[0];
+        if cross * sign >= 0.0 {
+            continue;
+        }
+        // angles of this side's normal before and after the bend, with the normal at angle a
+        // being (sin a, cos a)
+        let a1 = (-u[1] / lu * sign).atan2(u[0] / lu * sign);
+        let a2 = (-v[1] / lv * sign).atan2(v[0] / lv * sign);
+        let mut sweep = a2 - a1;
+        while sweep > std::f64::consts::PI {
+            sweep -= std::f64::consts::TAU;
+        }
+        while sweep < -std::f64::consts::PI {
+            sweep += std::f64::consts::TAU;
+        }
+        let steps = (sweep.abs() / 15f64.to_radians()).ceil().max(1.0) as usize;
+        let at = |t: f64, r: f64| {
+            let ang = a1 + sweep * t;
+            // the normal at angle ang is (sin ang, cos ang) in this parametrisation
+            [q[0] + r * ang.sin(), q[1] + r * ang.cos()]
+        };
+        let p = |x: P2, up: f64| [x[0] as f32, x[1] as f32, (z(x[0], x[1]) + up) as f32];
+        let (ri, ro) = (half, half + width);
+        // a quad wound so its normal points along `want` (up, or away from / towards the bend)
+        let face = |m: &mut Mesh, c: [[f32; 3]; 4], want: [f64; 3]| {
+            let (e1, e2) = (
+                [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]],
+                [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]],
+            );
+            let n = [
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0],
+            ];
+            let dot = n[0] as f64 * want[0] + n[1] as f64 * want[1] + n[2] as f64 * want[2];
+            if dot >= 0.0 {
+                m.quad(c[0], c[1], c[2], c[3]);
+            } else {
+                m.quad(c[3], c[2], c[1], c[0]);
+            }
+        };
+        for k in 0..steps {
+            let (t0, t1) = (k as f64 / steps as f64, (k + 1) as f64 / steps as f64);
+            let (i0, i1, o0, o1) = (at(t0, ri), at(t1, ri), at(t0, ro), at(t1, ro));
+            let mid = at((t0 + t1) / 2.0, 1.0);
+            let out = [mid[0] - q[0], mid[1] - q[1], 0.0];
+            let inw = [-out[0], -out[1], 0.0];
+            face(
+                top,
+                [p(i0, KERB), p(i1, KERB), p(o1, KERB), p(o0, KERB)],
+                [0.0, 0.0, 1.0],
+            );
+            // the kerb faces the road; the outer edge faces away from it
+            face(
+                kerb,
+                [p(i0, 0.0), p(i1, 0.0), p(i1, KERB), p(i0, KERB)],
+                inw,
+            );
+            face(
+                kerb,
+                [p(o0, -0.05), p(o1, -0.05), p(o1, KERB), p(o0, KERB)],
+                out,
+            );
+        }
+        added += sweep.abs() * (half + width / 2.0);
+    }
+    added
 }
 
 #[cfg(test)]
@@ -307,6 +439,38 @@ mod tests {
         let mut f = Cells::default();
         f.add_line(&[[0.0, 7.0], [100.0, 7.0]]);
         assert!(!guess_side(&line, 4.5, 2.0, 1.0, &b, &f));
+    }
+
+    #[test]
+    fn the_outside_of_a_bend_is_closed() {
+        // east, then north: the open wedge is on the right (south-east) side
+        let line = [[0.0, 0.0], [30.0, 0.0], [30.0, 30.0]];
+        let (mut top, mut kerb) = (Mesh::default(), Mesh::default());
+        draw(&line, 4.0, 2.0, -1.0, &[], &|_, _| 0.0, &mut top, &mut kerb);
+        // a top vertex on the diagonal, 6 m out from the bend
+        let d = 6.0 / 2f64.sqrt();
+        assert!(
+            top.positions
+                .iter()
+                .any(|p| ((p[0] as f64) - (30.0 + d)).abs() < 0.05
+                    && ((p[1] as f64) + d).abs() < 0.05)
+        );
+        assert!(top.normals.iter().all(|n| n[2] > 0.99));
+        // the inside of the bend (left) gets no extra piece
+        let (mut t2, mut k2) = (Mesh::default(), Mesh::default());
+        draw(&line, 4.0, 2.0, 1.0, &[], &|_, _| 0.0, &mut t2, &mut k2);
+        assert_eq!(t2.indices.len(), 2 * 6, "two straight pieces only");
+        // and they meet on the bisector, not overlapping: both end at (26, 4) and (24, 6)
+        for c in [[26.0f32, 4.0], [24.0, 6.0]] {
+            let n = t2
+                .positions
+                .iter()
+                .filter(|p| (p[0] - c[0]).abs() < 1e-3 && (p[1] - c[1]).abs() < 1e-3)
+                .count();
+            assert_eq!(n, 2, "{c:?}");
+        }
+        // every kerb face on the corner faces away from or towards the bend, never up or down
+        assert!(kerb.normals.iter().all(|n| n[2].abs() < 1e-3));
     }
 
     #[test]
