@@ -2543,10 +2543,22 @@ pub fn build(
             line_dir.insert(id, (dir, width));
         }
     }
+    // power lines: lattice pylons on every tower, wires between them (power.rs)
+    let (pylons, wires, _, pc) = crate::power::draw(osm, &xy, &in_clip, gz);
+    if pc.pylons > 0 {
+        bins.get("pylons", "pylon_steel", [0.56, 0.58, 0.59], 0.6)
+            .append(&pylons);
+        *f.counts.entry("power pylons").or_default() += pc.pylons;
+    }
+    if pc.spans > 0 {
+        bins.get("power_wires", "wire", [0.12, 0.12, 0.13], 0.5)
+            .append(&wires);
+        *f.counts.entry("power line spans").or_default() += pc.spans;
+    }
     // (spot, away from the road, tags, size, the opening a barrier spans)
     let mut simple: Vec<Simple> = Vec::new();
     for (p0, t, size, osm_id) in points {
-        if !in_clip(p0) {
+        if !in_clip(p0) || is(t, "power", &["tower"]) {
             continue;
         }
         // a landmark the map already models in 3D (building parts) is not drawn again
@@ -3037,15 +3049,8 @@ pub fn build(
             hit = Some("flagpoles");
         } else if is(t, "man_made", &["mast", "tower", "communications_tower"])
             && !t.contains_key("building")
-            || is(t, "power", &["tower"])
         {
-            let h = num(t, "height")
-                .unwrap_or(if is(t, "power", &["tower"]) {
-                    30.0
-                } else {
-                    25.0
-                })
-                .min(150.0);
+            let h = num(t, "height").unwrap_or(25.0).min(150.0);
             let m = put!("masts", "mast_steel", C_METAL);
             solid(m, &ngon(p[0], p[1], 1.2, 4), g, g + h * 0.5);
             solid(m, &ngon(p[0], p[1], 0.6, 4), g + h * 0.5, g + h);
