@@ -294,13 +294,17 @@ pub fn build(
             if raised(&road.tags) {
                 continue;
             }
-            // into the ground: along the way that goes down, away from the node
+            // into the ground: along the way that goes down, away from the node. Only when
+            // the entrance is an end of that way: in its middle, which side goes down is not
+            // said, and the portal is centred on the node.
             let (u, len, centred) = match down.and_then(|w| {
                 let i = w.refs.iter().position(|r| r == id)?;
                 let next = if i == 0 {
                     w.refs.get(1)?
-                } else {
+                } else if i + 1 == w.refs.len() {
                     &w.refs[i - 1]
+                } else {
+                    return None;
                 };
                 unit(p, xy(next)?)
             }) {
@@ -315,7 +319,7 @@ pub fn build(
             let w = road_width(&road.tags).clamp(3.0, 7.0);
             let h = t
                 .get("maxheight")
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(|v| v.trim().trim_end_matches('m').trim().parse::<f64>().ok())
                 .filter(|h| (1.8..=4.5).contains(h))
                 .unwrap_or(2.3);
             portal(&mut d, start, gz(p[0], p[1]), u, w, h, len);
@@ -424,6 +428,32 @@ mod tests {
             .map(|p| p[2])
             .fold(f32::MAX, f32::min);
         assert!(low > -0.01, "{low}");
+        // maxheight with its unit: the opening is that high (roof underside at 2.1 m)
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/><tag k="parking" v="underground"/><tag k="maxheight" v="2.1 m"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="service"/></way>"#
+        ));
+        let top = d
+            .dark
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::MIN, f32::max);
+        assert!((top - 2.1).abs() < 0.01, "{top}");
+        // in the middle of the way below ground: centred on the node
+        let d = build_xml(&format!(
+            r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/></node>
+<way id="11"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="highway" v="service"/><tag k="layer" v="-1"/></way>"#
+        ));
+        let (lo, hi) = d
+            .concrete
+            .positions
+            .iter()
+            .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[1]), a.1.max(p[1])));
+        assert!(
+            (lo + 2.5).abs() < 0.1 && (hi - 2.5).abs() < 0.1,
+            "{lo} {hi}"
+        );
         // a surface car park's entrance: nothing
         let d = build_xml(&format!(
             r#"{ROAD}<node id="2" lat="39.9200" lon="32.8500"><tag k="amenity" v="parking_entrance"/></node>
