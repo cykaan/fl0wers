@@ -298,6 +298,9 @@ pub struct BuildOptions {
     /// The St Andrew's cross sign on road crossings of a main line with no barriers mapped
     /// (on by default; see crossings.rs).
     pub guess_crossing_signs: bool,
+    /// The standard painted markings on runways, taxiways and helipads (on by default; see
+    /// aero.rs).
+    pub guess_airfield_markings: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -361,6 +364,7 @@ impl Default for BuildOptions {
             sidewalks: true,
             guess_styles: true,
             guess_crossing_signs: true,
+            guess_airfield_markings: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1761,6 +1765,44 @@ fn build_map(
                     material,
                     color,
                     roughness: 0.6,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
+    // Airfields: runways, taxiways, aprons, helipads (aero.rs)
+    {
+        let d = crate::aero::build(osm, &proj, &gz, &clip_ok, opts.guess_airfield_markings);
+        for (name, material, color, mesh) in [
+            (
+                "airfield_concrete",
+                "concrete",
+                [0.70, 0.69, 0.66],
+                d.concrete,
+            ),
+            ("airfield_asphalt", "asphalt", [0.24, 0.24, 0.25], d.asphalt),
+            (
+                "airfield_paint_white",
+                "road_marking",
+                [0.95, 0.95, 0.93],
+                d.white,
+            ),
+            (
+                "airfield_paint_yellow",
+                "road_marking",
+                [0.95, 0.78, 0.15],
+                d.yellow,
+            ),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.8,
                     mesh,
                 });
             }

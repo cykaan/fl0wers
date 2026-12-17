@@ -134,7 +134,7 @@ fn cube(m: &mut Mesh, cx: f64, cy: f64, z0: f64, sx: f64, sy: f64, h: f64, yaw: 
 }
 
 /// Shift a polyline sideways by `d` (left positive), mitred at the corners.
-fn offset(line: &[P2], d: f64) -> Vec<P2> {
+pub(crate) fn offset(line: &[P2], d: f64) -> Vec<P2> {
     let n = line.len();
     (0..n)
         .map(|i| {
@@ -1030,7 +1030,7 @@ fn pool(ring: &[P2], gz: &dyn Fn(f64, f64) -> f64, rim: &mut Mesh, water: &mut M
 }
 
 /// A flat cover (park, water, square) lying on the ground, triangulated and draped.
-fn cover(ring: &[P2], lift: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
+pub(crate) fn cover(ring: &[P2], lift: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
     let mut m = Mesh::default();
     let mut r = ring.to_vec();
     if mesh::signed_area(&r) < 0.0 {
