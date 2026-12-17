@@ -24,6 +24,7 @@ pub mod mesh;
 pub mod openings;
 pub mod osm;
 pub mod piap;
+pub mod power;
 pub mod props;
 pub mod render;
 pub mod roof;
@@ -639,6 +640,55 @@ mod tests {
         let (sc3, st3) = build_from_osm(&both, &off).unwrap();
         assert_eq!(st3.sidewalk_km, 0.0);
         assert!(sc3.parts.iter().all(|p| p.name != "sidewalks"));
+    }
+
+    #[test]
+    fn power_lines_get_pylons_and_sagging_wires() {
+        // three towers 200 m apart on a 154 kV line, and a road so the area is drawn
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3500" lon="38.3000"><tag k="power" v="tower"/></node>
+<node id="2" lat="38.3500" lon="38.3023"><tag k="power" v="tower"/></node>
+<node id="3" lat="38.3500" lon="38.3046"><tag k="power" v="tower"/></node>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="power" v="line"/><tag k="voltage" v="154000"/></way>
+<node id="4" lat="38.3490" lon="38.2995"/><node id="5" lat="38.3510" lon="38.3050"/>
+<way id="11"><nd ref="4"/><nd ref="5"/><tag k="highway" v="residential"/></way>
+</osm>"#;
+        let opts = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (sc, st) = build_from_osm(osm, &opts).unwrap();
+        assert_eq!(st.features.get("power pylons"), Some(&3));
+        assert_eq!(st.features.get("power line spans"), Some(&2));
+        let pylons = sc.parts.iter().find(|p| p.name == "pylons").unwrap();
+        let top = pylons
+            .mesh
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::MIN, f32::max);
+        assert!((top - 30.0).abs() < 0.5, "154 kV: about 30 m, got {top}");
+        // the wires are lowest mid-span: well below their ends
+        let wires = sc.parts.iter().find(|p| p.name == "power_wires").unwrap();
+        let pr = build::Projection::new(st.centre[0], st.centre[1]);
+        let (x1, x2) = (pr.xy(38.35, 38.3)[0], pr.xy(38.35, 38.3023)[0]);
+        let mid = (x1 + x2) / 2.0;
+        let z_at = |x: f64| {
+            wires
+                .mesh
+                .positions
+                .iter()
+                .filter(|p| (p[0] as f64 - x).abs() < 3.0)
+                .map(|p| p[2])
+                .fold(f32::MAX, f32::min)
+        };
+        assert!(
+            z_at(x1 + 1.0) - z_at(mid) > 4.0,
+            "{} {}",
+            z_at(x1 + 1.0),
+            z_at(mid)
+        );
+        assert!(z_at(mid) > 10.0, "and still well above the ground");
     }
 
     #[test]
