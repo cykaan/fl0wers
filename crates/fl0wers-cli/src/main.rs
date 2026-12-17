@@ -48,6 +48,8 @@ OPTIONS:
       --tree-height <m>       default tree height (default: 7.0)
       --no-roof-guess         keep roofs flat when OSM has no roof:shape
       --no-facades            skip windows, doors, shop fronts and balconies
+      --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
+                              patches placed by the ground's shape)
       --facade-detail <full|low>  low = panes and balcony slabs only (default: full)
       --facade-evidence <file.json>  windows observed in street photos (replaces the rules on those walls)
       --style-pack <file.json>  add or replace building styles (repeatable; see styles/*.json)
@@ -652,6 +654,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             "--no-roof-guess" => opts.guess_roofs = false,
             "--no-facades" => opts.facades = false,
+            "--no-ground-cover" => opts.ground_cover = false,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -1452,6 +1455,20 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
         } else if opts.terrain.is_some() {
             println!("terrain: the height grid does not cover this area; ground left flat");
+        }
+        let gc = st.ground_cover;
+        if gc.grass + gc.dry_grass + gc.rock > 0 {
+            println!(
+                "ground cover: {} grass, {} dry grass, {} rock patches on the open ground ({})",
+                gc.grass,
+                gc.dry_grass,
+                gc.rock,
+                if st.terrain_base.is_some() {
+                    "placed by the ground's slope and hollows"
+                } else {
+                    "no terrain: placed by noise only"
+                }
+            );
         }
         if opts.evidence.is_some() {
             println!(

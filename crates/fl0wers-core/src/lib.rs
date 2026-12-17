@@ -16,6 +16,7 @@ pub mod features;
 pub mod footprints;
 pub mod gameplay;
 pub mod glb;
+pub mod groundcover;
 pub mod heightgrid;
 pub mod interior;
 pub mod mesh;
@@ -574,6 +575,44 @@ mod tests {
             .filter(|p| p[2] > 0.5 && p[0].abs() < 1.0 && p[1] > 15.0)
             .count();
         assert_eq!(near_gate, 0, "no fence across the gateway");
+    }
+
+    #[test]
+    fn ground_cover_grows_on_open_ground_only() {
+        // a road through a 300 m area, flat (no terrain): only noise places the patches
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="38.3487" lon="38.3083"/><node id="2" lat="38.3513" lon="38.3117"/>
+<way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let gc = st.ground_cover;
+        assert!(gc.grass + gc.dry_grass > 20, "{gc:?}");
+        assert_eq!(gc.rock, 0, "no rock without terrain");
+        // no patch vertex on the road (11 m wide primary): every one at least ~5 m from its
+        // centre line
+        let road = sc.parts.iter().find(|p| p.name == "roads").unwrap();
+        let (lo, hi) = road.mesh.bounds().unwrap();
+        let (a, b) = ([lo[0], lo[1]], [hi[0], hi[1]]);
+        let d = |p: [f32; 3]| {
+            let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
+            ((p[0] - a[0]) * uy - (p[1] - a[1]) * ux).abs() / (ux * ux + uy * uy).sqrt()
+        };
+        for part in sc
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("ground_grass"))
+        {
+            for p in &part.mesh.positions {
+                assert!(d(*p) > 4.0, "grass on the road at {p:?}");
+            }
+        }
+        // switched off: none
+        let off = BuildOptions {
+            ground_cover: false,
+            ..Default::default()
+        };
+        let (_, st) = build_from_osm(osm, &off).unwrap();
+        assert_eq!(st.ground_cover, Default::default());
     }
 
     #[test]
