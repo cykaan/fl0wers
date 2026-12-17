@@ -430,6 +430,8 @@ pub struct Stats {
     pub ground_cover: crate::groundcover::Counts,
     /// Zebra crossings painted on roads where the map marks a crossing.
     pub zebra_crossings: usize,
+    /// Square metres of sea drawn from the map's coastline.
+    pub sea_m2: f64,
     /// The level's area came from the file's <bounds> (see BuildOptions::whole_file); set
     /// whether or not anything lay past them.
     pub clipped_to_bounds: bool,
@@ -3232,6 +3234,28 @@ fn build_map(
         } else {
             mesh::ground(glo, ghi, 0.0)
         };
+        // the sea, on the right of the map's coastline
+        let coast: Vec<Vec<P2>> = osm
+            .ways
+            .iter()
+            .filter(|w| w.tags.get("natural").map(String::as_str) == Some("coastline"))
+            .filter_map(|w| pts_of(&w.refs))
+            .collect();
+        if !coast.is_empty() {
+            let mut c = crate::sea::Coast::new(coast);
+            c.restrict(glo, ghi);
+            let step = ((ghi[0] - glo[0]).max(ghi[1] - glo[1]) / 300.0).max(4.0);
+            if let Some((m, area)) =
+                crate::sea::surface(&c, glo, ghi, step, &|x, y| gz(x, y) + 0.01)
+            {
+                st.sea_m2 = area;
+                scene.parts.push(Part {
+                    name: "ground_sea".into(),
+                    material: mat("water", crate::features::C_WATER, 0.1),
+                    mesh: m,
+                });
+            }
+        }
         if opts.ground_cover {
             let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
             st.ground_cover = n;

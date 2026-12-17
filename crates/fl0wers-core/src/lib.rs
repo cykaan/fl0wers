@@ -28,6 +28,7 @@ pub mod props;
 pub mod render;
 pub mod roof;
 pub mod ruin;
+pub mod sea;
 pub mod seed;
 pub mod settled;
 pub mod sidewalks;
@@ -638,6 +639,41 @@ mod tests {
         let (sc3, st3) = build_from_osm(&both, &off).unwrap();
         assert_eq!(st3.sidewalk_km, 0.0);
         assert!(sc3.parts.iter().all(|p| p.name != "sidewalks"));
+    }
+
+    #[test]
+    fn the_sea_lies_on_the_right_of_the_coastline() {
+        // coastline running east along lat 38.3500 (land north, sea south), and a footway
+        // running out from the land onto a pier (the level's ground follows what is drawn)
+        let osm = r#"<?xml version="1.0"?><osm version="0.6">
+<bounds minlat="38.3480" minlon="38.3080" maxlat="38.3520" maxlon="38.3120"/>
+<node id="1" lat="38.3500" lon="38.2000"/><node id="2" lat="38.3500" lon="38.4000"/>
+<way id="1"><nd ref="1"/><nd ref="2"/><tag k="natural" v="coastline"/></way>
+<node id="3" lat="38.3515" lon="38.3100"/><node id="4" lat="38.3485" lon="38.3100"/>
+<way id="2"><nd ref="3"/><nd ref="4"/><tag k="highway" v="footway"/></way>
+</osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        let sea = sc.parts.iter().find(|p| p.name == "ground_sea").unwrap();
+        assert_eq!(sea.material.name, "water");
+        let y = build::Projection::new(st.centre[0], st.centre[1]).xy(38.35, 38.31)[1];
+        assert!(sea.mesh.positions.iter().all(|p| (p[1] as f64) <= y + 0.01));
+        // about half the level is sea
+        let g = sc.parts.iter().find(|p| p.name == "ground").unwrap();
+        let (lo, hi) = g.mesh.bounds().unwrap();
+        let total = ((hi[0] - lo[0]) * (hi[1] - lo[1])) as f64;
+        assert!(
+            (st.sea_m2 / total - 0.5).abs() < 0.05,
+            "{}",
+            st.sea_m2 / total
+        );
+        // no grass patches out at sea
+        for p in sc
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("ground_grass"))
+        {
+            assert!(p.mesh.positions.iter().all(|q| (q[1] as f64) > y - 0.5));
+        }
     }
 
     #[test]
