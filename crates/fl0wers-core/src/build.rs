@@ -1729,11 +1729,12 @@ fn build_map(
         None => (Vec::new(), None),
     };
     st.props = prop_report;
+    // inside the features' area (crossings and roadside things)
+    let clip_ok = |p: P2| {
+        feat_clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3])
+    };
     // Railway level crossings and buffer stops (crossings.rs)
     {
-        let clip_ok = |p: P2| {
-            feat_clip.is_none_or(|q| p[0] >= q[0] && p[0] <= q[2] && p[1] >= q[1] && p[1] <= q[3])
-        };
         let d = crate::crossings::build(
             osm,
             &proj,
@@ -1753,6 +1754,48 @@ fn build_map(
             ("crossing_white", "sign_paint", [0.93, 0.93, 0.92], d.white),
             ("crossing_lamps", "sign_paint", [0.95, 0.15, 0.10], d.lamps),
             ("buffer_stops", "concrete", [0.66, 0.65, 0.62], d.concrete),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.6,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
+    // Cameras, tram stop signs and underground car park entrances (roadside.rs)
+    {
+        let d = crate::roadside::build(osm, &proj, &gz, &clip_ok, &|t: &Tags| {
+            road_width(t).unwrap_or(6.0)
+        });
+        for (name, material, color, mesh) in [
+            (
+                "roadside_poles",
+                "street_metal",
+                [0.45, 0.46, 0.48],
+                d.metal,
+            ),
+            (
+                "speed_cameras",
+                "street_metal",
+                [0.85, 0.85, 0.82],
+                d.cameras,
+            ),
+            ("tram_stop_signs", "sign_paint", [0.10, 0.30, 0.65], d.signs),
+            (
+                "tram_stop_plates",
+                "sign_paint",
+                [0.93, 0.93, 0.92],
+                d.plates,
+            ),
+            ("garage_portals", "concrete", [0.62, 0.61, 0.58], d.concrete),
+            ("garage_dark", "concrete", [0.06, 0.06, 0.07], d.dark),
         ] {
             if !mesh.indices.is_empty() {
                 feats.layers.push(crate::features::Layer {
