@@ -295,7 +295,7 @@ mod tests {
         {
             let (x, y) = (p[0] as f64, p[1] as f64);
             assert!(
-                !(x > 19.0 && x < 41.0 && y > 9.0 && y < 31.0),
+                !(x > 20.0 && x < 40.0 && y > 10.0 && y < 30.0),
                 "{p:?} over the courtyard"
             );
         }

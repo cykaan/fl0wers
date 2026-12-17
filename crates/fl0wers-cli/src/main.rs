@@ -47,7 +47,8 @@ OPTIONS:
       --level-height <m>      metres per storey (default: 3.0)
       --tree-height <m>       default tree height (default: 7.0)
       --no-roof-guess         keep roofs flat when OSM has no roof:shape
-      --no-facades            skip windows, doors, shop fronts and balconies
+      --no-facades            skip windows, doors, shop fronts, balconies and roof things
+                              (solar heaters, tanks, antennas)
       --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
                               their class even when the map gives no lanes)
       --whole-file            keep everything in the .osm file, even past its <bounds>
