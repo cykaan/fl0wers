@@ -423,13 +423,7 @@ fn parking_bays(
     let v = [-u[1], u[0]];
     let at = |a: f64, b: f64| [c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b];
     // well inside, and clear of roads and buildings: the point and every point 0.4 m round
-    let ok = |p: P2| {
-        clear(p)
-            && inside(ring, p)
-            && [[0.4, 0.0], [-0.4, 0.0], [0.0, 0.4], [0.0, -0.4]]
-                .iter()
-                .all(|d| inside(ring, [p[0] + d[0], p[1] + d[1]]))
-    };
+    let ok = |p: P2| clear(p) && well_inside(ring, p, 0.4);
     // the rows across the width: (bay row's aisle-side edge, direction the bays go)
     let mut rows: Vec<(f64, f64)> = Vec::new();
     let mut y = -wid / 2.0 + 0.5;
@@ -475,9 +469,44 @@ fn parking_bays(
     bays
 }
 
+/// Road pieces joined end to end into one where they continue in a straight line (within
+/// about 6 degrees) at the same width: a mapped aisle with many nodes is one aisle.
+fn merge_straight(pieces: Vec<(P2, P2, f64)>) -> Vec<(P2, P2, f64)> {
+    let mut out: Vec<(P2, P2, f64)> = Vec::new();
+    for (a, b, h) in pieces {
+        if let Some(last) = out.last_mut() {
+            let (la, lb, lh) = *last;
+            let d1 = [lb[0] - la[0], lb[1] - la[1]];
+            let d2 = [b[0] - a[0], b[1] - a[1]];
+            let (n1, n2) = (d1[0].hypot(d1[1]), d2[0].hypot(d2[1]));
+            let joined = (a[0] - lb[0]).abs() < 1e-6 && (a[1] - lb[1]).abs() < 1e-6;
+            if joined
+                && (h - lh).abs() < 1e-6
+                && n1 > 0.0
+                && n2 > 0.0
+                && (d1[0] * d2[0] + d1[1] * d2[1]) / (n1 * n2) > 0.995
+            {
+                last.1 = b;
+                continue;
+            }
+        }
+        out.push((a, b, h));
+    }
+    out
+}
+
+/// Whether a point lies inside a ring with `m` metres to spare on all four sides.
+fn well_inside(ring: &[P2], p: P2, m: f64) -> bool {
+    inside(ring, p)
+        && [[m, 0.0], [-m, 0.0], [0.0, m], [0.0, -m]]
+            .iter()
+            .all(|d| inside(ring, [p[0] + d[0], p[1] + d[1]]))
+}
+
 /// Painted bays along the aisles mapped through a car park: on both sides of each aisle, a
 /// line every 2.5 m running 5 m out from the aisle's edge, square to it, joined at the back.
-/// A line is painted only where both ends lie inside the outline and are `clear`, and not
+/// A line is painted only where both ends lie 0.4 m or more inside the outline and are
+/// `clear`, and not
 /// where an earlier aisle's row already is (two aisles too close for a row each). Returns the
 /// number of bays.
 fn aisle_bays(
@@ -488,7 +517,7 @@ fn aisle_bays(
     clear: &dyn Fn(P2) -> bool,
     lines: &mut Mesh,
 ) -> usize {
-    let ok = |p: P2| inside(ring, p) && clear(p);
+    let ok = |p: P2| clear(p) && well_inside(ring, p, 0.4);
     let mut segs: Vec<(P2, P2)> = Vec::new();
     let mut bays = 0;
     for (ai, &(a, b, half)) in aisles.iter().enumerate() {
@@ -2161,11 +2190,13 @@ pub fn build(
         let mut lines = Mesh::default();
         let clear = |p: P2| !on_road(p) && near_solid(p, 0.3).is_none();
         // the aisles the map draws through the car park: bays line them
-        let aisles: Vec<(P2, P2, f64)> = carriage
-            .iter()
-            .filter(|(a, b, _)| inside(ring, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]))
-            .copied()
-            .collect();
+        let aisles = merge_straight(
+            carriage
+                .iter()
+                .filter(|(a, b, _)| inside(ring, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]))
+                .copied()
+                .collect(),
+        );
         let bays = if aisles.is_empty() {
             parking_bays(ring, 0.03, gz, &clear, &mut lines)
         } else {
@@ -2850,16 +2881,20 @@ mod tests {
                 "{p:?}"
             );
         }
-        // a mapped 6 m aisle along the middle: bays on both sides of it, off the aisle
-        let aisle = [([0.0, 8.5], [40.0, 8.5], 3.0)];
+        // a mapped 6 m aisle along the middle of a 19 m wide lot: bays on both sides of it,
+        // off the aisle
+        let lot19 = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 19.0], [0.0, 19.0]];
+        let aisle = [([0.0, 9.5], [40.0, 9.5], 3.0)];
         let mut m = Mesh::default();
-        let n = aisle_bays(&lot, &aisle, 0.03, &flat, &all, &mut m);
+        let n = aisle_bays(&lot19, &aisle, 0.03, &flat, &all, &mut m);
         assert!(n >= 2 * 14, "{n}");
         for p in &m.positions {
-            let d = (p[1] - 8.5).abs();
+            let d = (p[1] - 9.5).abs();
             assert!(d >= 3.3, "a line on the aisle: {p:?}");
         }
-        // two aisles only 8 m apart: one row between them, not two crossing ones
+        // two aisles 12 m apart (edges 8 m apart): room for one 5 m row between them, not
+        // two crossing ones. The first aisle's row there ends at y = 4 + 2.4 + 5 = 11.4; the
+        // second's would end at 16 - 2.4 - 5 = 8.6, and must not be drawn
         let lot2 = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]];
         let two = [
             ([0.0, 4.0], [40.0, 4.0], 2.0),
@@ -2867,20 +2902,22 @@ mod tests {
         ];
         let mut m = Mesh::default();
         aisle_bays(&lot2, &two, 0.03, &flat, &all, &mut m);
-        let between = m
-            .positions
-            .iter()
-            .filter(|p| p[1] > 6.3 && p[1] < 13.7)
-            .count();
-        let rows_from_second = m
-            .positions
-            .iter()
-            .filter(|p| p[1] > 8.0 && p[1] < 13.5)
-            .count();
-        assert!(
-            between > 0 && rows_from_second < between,
-            "{between} {rows_from_second}"
-        );
+        let near = |y: f32| {
+            m.positions
+                .iter()
+                .filter(|p| (p[1] - y).abs() < 0.15)
+                .count()
+        };
+        assert!(near(11.4) > 0, "the first aisle's row is there");
+        assert_eq!(near(8.6), 0, "the second aisle's facing row is not");
+        // an aisle mapped with a node every 4 m is still one aisle
+        let pieces: Vec<(P2, P2, f64)> = (0..10)
+            .map(|i| ([i as f64 * 4.0, 9.5], [(i + 1) as f64 * 4.0, 9.5], 3.0))
+            .collect();
+        let merged = merge_straight(pieces);
+        assert_eq!(merged.len(), 1);
+        let mut m = Mesh::default();
+        assert!(aisle_bays(&lot19, &merged, 0.03, &flat, &all, &mut m) >= 2 * 14);
         // too small: none
         let tiny = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
         assert_eq!(
