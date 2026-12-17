@@ -36,6 +36,9 @@ struct Level {
 
 struct Server {
     levels: BTreeMap<String, Level>,
+    /// The only folder tool calls may write into (./fl0wers-out, or FL0WERS_OUT when the
+    /// server is started with it set). Tool arguments name folders inside it, never outside.
+    out_base: PathBuf,
     /// Built-in styles plus those defined in this session with define_style.
     styles: Arc<style::StyleSet>,
 }
@@ -47,13 +50,16 @@ fn main() {
     }
     if std::env::args().any(|a| a == "-h" || a == "--help") {
         println!(
-            "fl0wers-mcp {} - MCP server (stdio) for Fl0wers\n\nAdd it to an MCP client, e.g. Claude Desktop's config:\n  \"fl0wers\": {{ \"command\": \"/path/to/fl0wers-mcp\" }}\n\nTools: build_level, render_level, list_levels.\nLevels are written to ./fl0wers-out unless a tool call names another folder.",
+            "fl0wers-mcp {} - MCP server (stdio) for Fl0wers\n\nAdd it to an MCP client, e.g. Claude Desktop's config:\n  \"fl0wers\": {{ \"command\": \"/path/to/fl0wers-mcp\" }}\n\nTools: build_level, render_level, list_levels.\nLevels are written to ./fl0wers-out (or the folder in FL0WERS_OUT); a tool call may name a\nsubfolder of it, never a folder outside.",
             env!("CARGO_PKG_VERSION")
         );
         return;
     }
     let mut srv = Server {
         levels: BTreeMap::new(),
+        out_base: std::env::var_os("FL0WERS_OUT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("fl0wers-out")),
         styles: Default::default(),
     };
     let stdin = std::io::stdin();
@@ -74,11 +80,39 @@ fn main() {
     }
 }
 
-/// Where define_style may write a style: only a .json file, only inside `base` (the
-/// fl0wers-out folder). A relative path is taken inside `base` (a leading `fl0wers-out/` is
-/// allowed); absolute paths, `..` and links leading out of `base` are refused.
-fn style_save_path(base: &std::path::Path, p: &str) -> Result<PathBuf, String> {
+/// A folder inside `base` named by a tool argument (`what` names the argument in errors): a
+/// relative path taken inside `base` (a leading copy of `base` itself is allowed, so
+/// `fl0wers-out/a` and `a` are the same); empty means `base`. Absolute paths, `..` and links
+/// leading out of `base` are refused. The folder is created.
+fn dir_inside(base: &std::path::Path, p: &str, what: &str) -> Result<PathBuf, String> {
     use std::path::Component;
+    let given = std::path::Path::new(p);
+    if !given
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(format!(
+            "{what} must be a relative path inside {} (no '..', no absolute path), got '{p}'",
+            base.display()
+        ));
+    }
+    let inner = given.strip_prefix(base).unwrap_or(given);
+    let dir = base.join(inner);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // a link inside the folder must not lead out of it
+    let (real_base, real_dir) = (
+        base.canonicalize().map_err(|e| e.to_string())?,
+        dir.canonicalize().map_err(|e| e.to_string())?,
+    );
+    if !real_dir.starts_with(&real_base) {
+        return Err(format!("{what} leads out of {}", base.display()));
+    }
+    Ok(dir)
+}
+
+/// Where define_style may write a style: only a .json file, only inside `base` (see
+/// dir_inside), and never through a link.
+fn style_save_path(base: &std::path::Path, p: &str) -> Result<PathBuf, String> {
     let given = std::path::Path::new(p);
     let json = given
         .extension()
@@ -87,27 +121,12 @@ fn style_save_path(base: &std::path::Path, p: &str) -> Result<PathBuf, String> {
     if !json {
         return Err(format!("save_path must be a .json file, got '{p}'"));
     }
-    if !given
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
-    {
-        return Err(format!(
-            "save_path must be a relative path inside {} (no '..', no absolute path), got '{p}'",
-            base.display()
-        ));
-    }
-    let inner = given.strip_prefix(base).unwrap_or(given);
-    let path = base.join(inner);
-    let dir = path.parent().unwrap_or(base);
-    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    // a link inside fl0wers-out must not lead out of it
-    let (real_base, real_dir) = (
-        base.canonicalize().map_err(|e| e.to_string())?,
-        dir.canonicalize().map_err(|e| e.to_string())?,
-    );
-    if !real_dir.starts_with(&real_base) {
-        return Err(format!("save_path leads out of {}", base.display()));
-    }
+    let (parent, file) = match (given.parent(), given.file_name()) {
+        (Some(d), Some(f)) => (d, f),
+        _ => return Err(format!("save_path '{p}' names no file")),
+    };
+    let dir = dir_inside(base, &parent.to_string_lossy(), "save_path")?;
+    let path = dir.join(file);
     if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(format!("save_path '{p}' is a link; give a plain file"));
     }
@@ -183,9 +202,11 @@ impl Server {
         {
             return Err("name may only use letters, digits, '-' and '_'".into());
         }
-        let out_dir = PathBuf::from(a["out_dir"].as_str().unwrap_or("fl0wers-out"));
-        std::fs::create_dir_all(&out_dir)
-            .map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
+        let out_dir = dir_inside(
+            &self.out_base,
+            a["out_dir"].as_str().unwrap_or(""),
+            "out_dir",
+        )?;
 
         let mut clip_req: Option<([f64; 2], f64)> = None;
         let mut street_req: Vec<([f64; 2], fl0wers_core::osm::Tags)> = Vec::new();
@@ -713,7 +734,7 @@ impl Server {
         let ids = set.add_json(&text)?;
         let saved = match a["save_path"].as_str() {
             Some(p) => {
-                let path = style_save_path(std::path::Path::new("fl0wers-out"), p)?;
+                let path = style_save_path(&self.out_base, p)?;
                 let pretty = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
                 std::fs::write(&path, pretty)
                     .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -1023,7 +1044,7 @@ fn tools() -> Value {
                     "canopy": {"type": "boolean", "description": "Add the trees the map lacks and give every tree its real height, from Meta/WRI's 1 m canopy height map (a few MB per km², cached in out_dir/chm). Default false."},
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},
-                    "out_dir": {"type": "string", "description": "Folder for the output files (default ./fl0wers-out)."},
+                    "out_dir": {"type": "string", "description": "Subfolder of ./fl0wers-out for the output files (a relative path; default ./fl0wers-out itself). Folders outside it are refused."},
                     "default_levels": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Storeys for buildings without height data (default 3)."},
                     "level_height": {"type": "number", "description": "Metres per storey (default 3.0)."},
                     "facades": {"type": "boolean", "description": "Windows, doors, shop fronts, balconies (default true)."},
@@ -1132,6 +1153,7 @@ mod tests {
     fn handshake_and_tool_list() {
         let mut s = Server {
             levels: BTreeMap::new(),
+            out_base: PathBuf::from("fl0wers-out"),
             styles: Default::default(),
         };
         let r = s.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})).unwrap();
@@ -1165,6 +1187,7 @@ mod tests {
     fn an_agent_defines_previews_and_applies_a_style() {
         let mut s = Server {
             levels: BTreeMap::new(),
+            out_base: PathBuf::from("fl0wers-out"),
             styles: Default::default(),
         };
         let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": name, "arguments": args}});
@@ -1203,10 +1226,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let osm = dir.join("in.osm");
         std::fs::write(&osm, sample_street(None)).unwrap();
+        s.out_base = dir.clone();
         let r = s
             .handle(&call(
                 "build_level",
-                json!({"name": "st", "osm_path": osm, "out_dir": dir, "size": 128, "style_for": {"2": "test_house"}}),
+                json!({"name": "st", "osm_path": osm, "size": 128, "style_for": {"2": "test_house"}}),
             ))
             .unwrap();
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
@@ -1214,7 +1238,7 @@ mod tests {
         let r = s
             .handle(&call(
                 "build_level",
-                json!({"name": "gp", "osm_path": osm, "out_dir": dir, "size": 128, "gameplay": true}),
+                json!({"name": "gp", "osm_path": osm, "size": 128, "gameplay": true}),
             ))
             .unwrap();
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
@@ -1230,7 +1254,7 @@ mod tests {
         let r = s
             .handle(&call(
                 "build_level",
-                json!({"name": "eng", "osm_path": osm, "out_dir": dir, "size": 128, "engine": ["unreal", "godot"]}),
+                json!({"name": "eng", "osm_path": osm, "size": 128, "engine": ["unreal", "godot"]}),
             ))
             .unwrap();
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
@@ -1250,7 +1274,7 @@ mod tests {
         let r = s
             .handle(&call(
                 "build_level",
-                json!({"name": "st", "osm_path": osm, "out_dir": dir, "style": "nope"}),
+                json!({"name": "st", "osm_path": osm, "style": "nope"}),
             ))
             .unwrap();
         assert_eq!(r["result"]["isError"], true);
@@ -1274,13 +1298,14 @@ mod tests {
         .unwrap();
         let mut s = Server {
             levels: BTreeMap::new(),
+            out_base: dir.clone(),
             styles: Default::default(),
         };
         let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": args}});
         let r = s
             .handle(&call(
                 "build_level",
-                json!({"name": "t1", "osm_path": osm, "out_dir": dir, "size": 128}),
+                json!({"name": "t1", "osm_path": osm, "size": 128}),
             ))
             .unwrap();
         assert_eq!(r["result"]["isError"], false, "{r}");
@@ -1332,6 +1357,34 @@ mod save_path_tests {
             std::os::unix::fs::symlink(&tmp, base.join("out")).unwrap();
             assert!(style_save_path(&base, "out/x.json").is_err());
         }
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn levels_are_written_only_inside_the_out_folder() {
+        let tmp = std::env::temp_dir().join(format!("fl0wers-outdir-{}", std::process::id()));
+        let base = tmp.join("fl0wers-out");
+        std::fs::create_dir_all(&base).unwrap();
+        assert_eq!(dir_inside(&base, "", "out_dir").unwrap(), base);
+        assert_eq!(
+            dir_inside(&base, "a/b", "out_dir").unwrap(),
+            base.join("a/b")
+        );
+        for bad in ["/tmp", "..", "a/../../x", "/etc"] {
+            assert!(dir_inside(&base, bad, "out_dir").is_err(), "{bad}");
+        }
+        // a build_level call naming a folder outside is refused before anything is written
+        let mut s = Server {
+            levels: BTreeMap::new(),
+            out_base: base.clone(),
+            styles: Default::default(),
+        };
+        let r = s
+            .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "build_level", "arguments": {"name": "x", "out_dir": tmp.join("elsewhere"), "osm_path": "none.osm"}}}))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(!tmp.join("elsewhere").exists());
         std::fs::remove_dir_all(&tmp).ok();
     }
 }

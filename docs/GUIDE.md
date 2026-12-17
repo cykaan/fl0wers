@@ -97,7 +97,7 @@ Claude Desktop (`claude_desktop_config.json`), with the binary from the
 ```
 
 Then ask, for example: *"Build a 250 m level around Sultanahmet Mosque and show me the courtyard."*
-Levels are written to `./fl0wers-out` (or `out_dir`). The binary is about 2.8 MB.
+Levels are written to `./fl0wers-out`, or to a subfolder of it named by `out_dir`; a folder outside it is refused, and so is a `define_style` `save_path` that is not a `.json` file inside it. To use another folder, start the server with the `FL0WERS_OUT` environment variable set (in the MCP client's config), not through a tool call. The binary is about 2.8 MB.
 
 ## Status
 
