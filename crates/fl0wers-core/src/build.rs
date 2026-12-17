@@ -2734,6 +2734,7 @@ fn build_map(
                 (Some(l), None) => vec![l],
                 (None, _) => vec![],
             };
+            let surface = road_surface(&w.tags);
             for line in pieces {
                 st.roads += 1;
                 st.road_km += line
@@ -2763,7 +2764,7 @@ fn build_map(
                         "width_m": r2(width),
                         "lanes": g("lanes"),
                         "oneway": g("oneway"),
-                        "surface": road_surface(&w.tags).1,
+                        "surface": surface.1,
                         "bridge": w.tags.contains_key("bridge"),
                         "line": line.iter().map(|p| [r2(p[0]), r2(p[1]), r2(gz(p[0], p[1]) + lift)]).collect::<Vec<_>>(),
                     }));
@@ -2774,7 +2775,7 @@ fn build_map(
                     lift,
                 );
                 r.drape(|x, y| gz(x, y) + ramp(x, y));
-                let (part, m, col) = road_surface(&w.tags);
+                let (part, m, col) = surface;
                 roads
                     .entry(part)
                     .or_insert_with(|| (m, col, Mesh::default()))

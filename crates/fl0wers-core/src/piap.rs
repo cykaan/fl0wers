@@ -380,7 +380,9 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
     }
     // a ruined level ages every material (`paving_aged`): the same section as the fresh one
     match m.strip_suffix("_aged").unwrap_or(m) {
-        // every road surface is road to the game (flat, kept through ruins)
+        // road surfaces become sections the game textures (Asfalt for "yol", Beton for
+        // stone-paved footways, Toprak for earth tracks, Cakil for gravel); every one of
+        // them is flat, so ruins never cut a road
         "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck"
         | "metal_deck" => "yol".into(),
         "ground" | "dirt" | "sand" => "zemin".into(),
@@ -390,7 +392,7 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
             "beton".into()
         }
         "stone_wall" | "fountain_stone" => "tas".into(),
-        "gravel" => "zemin".into(),
+        "gravel" => "cakil".into(),
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" => "celik".into(),
         "sign_paint" | "kiosk_paint" => "pano".into(),
         _ => m.to_string(),
@@ -711,6 +713,7 @@ pub fn export(
                 | "su"
                 | "beton"
                 | "kum"
+                | "cakil"
                 | "tugla"
                 | "yanik"
                 | "moloz"
@@ -1319,7 +1322,7 @@ mod tests {
             for name in [m.to_string(), format!("{m}_aged")] {
                 let s = section_for(&name, [0.5, 0.5, 0.5]);
                 assert!(
-                    ["yol", "beton", "zemin"].contains(&s.as_str()),
+                    ["yol", "beton", "zemin", "cakil"].contains(&s.as_str()),
                     "{name} -> {s}"
                 );
             }
