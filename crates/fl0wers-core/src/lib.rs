@@ -54,10 +54,10 @@ pub fn build_from_osm(xml: &str, opts: &BuildOptions) -> Result<(Scene, Stats), 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"<?xml version="1.0"?>
+    pub(crate) const SAMPLE: &str = r#"<?xml version="1.0"?>
 <osm version="0.6">
   <node id="1" lat="38.3500" lon="38.3100"/>
   <node id="2" lat="38.3500" lon="38.3102"/>
