@@ -4,10 +4,9 @@
 //! usual spacing: every 50 m on railways, every 30 m on tram and light-rail lines, 3 m to the
 //! side of the track, on whichever side is clear of other track (the outside of a double
 //! line); where neither side is clear (yards, between tracks, on a road at a level crossing)
-//! the mast is left out. Each mast
-//! carries an arm out over the track. The contact wire runs 5.5 m above the rails; on
-//! railways a messenger wire hangs above it, 1.2 m higher at the masts and sagging between
-//! them. Nothing on bridges, in tunnels or under roofs.
+//! the mast is left out. Each mast carries an arm out over the track. The contact wire runs
+//! 5.5 m above the rails; on railways a messenger wire hangs above it, 1.2 m higher at the
+//! masts and sagging between them. Nothing on bridges, in tunnels or under roofs.
 
 use crate::build::Projection;
 use crate::mesh::Mesh;
