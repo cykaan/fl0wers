@@ -105,7 +105,7 @@ fn rect(c: P2, u: P2, len: f64, depth: f64) -> [P2; 4] {
 }
 
 /// Whether two rings overlap: a corner of one inside the other, or two sides crossing.
-fn overlap(a: &[P2], b: &[P2]) -> bool {
+pub(crate) fn overlap(a: &[P2], b: &[P2]) -> bool {
     let cross = |o: P2, p: P2, q: P2| (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
     let meets = |p1: P2, p2: P2, q1: P2, q2: P2| {
         (cross(p1, p2, q1) > 0.0) != (cross(p1, p2, q2) > 0.0)

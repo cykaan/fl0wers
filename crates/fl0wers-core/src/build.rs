@@ -307,6 +307,8 @@ pub struct BuildOptions {
     /// Pump islands (and, where none is mapped, a canopy) at fuel stations (on by default;
     /// see fuel.rs).
     pub guess_fuel_stations: bool,
+    /// A fence and transformers in substation yards (on by default; see substation.rs).
+    pub guess_substations: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -373,6 +375,7 @@ impl Default for BuildOptions {
             guess_airfield_markings: true,
             guess_speed_signs: true,
             guess_fuel_stations: true,
+            guess_substations: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1940,6 +1943,50 @@ fn build_map(
                 "street_metal",
                 [0.80, 0.80, 0.80],
                 d.columns,
+            ),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.6,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
+    // Substation yards: a fence and transformers (substation.rs; guessed)
+    if opts.guess_substations {
+        let d = crate::substation::build(osm, &proj, &gz, &clip_ok);
+        for (name, material, color, mesh) in [
+            (
+                "substation_fences",
+                "fence_metal",
+                [0.62, 0.64, 0.64],
+                d.fence,
+            ),
+            (
+                "substation_fence_posts",
+                "street_metal",
+                [0.50, 0.52, 0.52],
+                d.posts,
+            ),
+            ("transformers", "street_metal", [0.42, 0.47, 0.44], d.tanks),
+            (
+                "transformer_fins",
+                "street_metal",
+                [0.36, 0.40, 0.38],
+                d.fins,
+            ),
+            (
+                "transformer_bushings",
+                "concrete",
+                [0.55, 0.36, 0.24],
+                d.bushings,
             ),
         ] {
             if !mesh.indices.is_empty() {
