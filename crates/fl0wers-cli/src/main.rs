@@ -1372,12 +1372,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
         }
         println!(
-            "heights: {} from height tag, {} from building:levels, {} from another dataset, {} from the height grid ({} dropped as too tall for the style), {} default{}",
+            "heights: {} from height tag, {} from building:levels, {} from another dataset, {} from the height grid ({} dropped as too tall for the style), {} guessed by footprint (town blocks, 4-7 storeys; --no-guessed-styles leaves them at the default), {} default{}",
             st.heights_from_tag,
             st.heights_from_levels,
             st.heights_from_dataset,
             st.heights_from_grid,
             st.heights_dataset_rejected,
+            st.heights_town_guessed,
             st.heights_default,
             if st.skipped_buildings > 0 {
                 format!(" | skipped {} unusable footprints", st.skipped_buildings)

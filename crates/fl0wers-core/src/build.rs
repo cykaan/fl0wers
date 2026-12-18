@@ -404,6 +404,8 @@ pub struct Stats {
     pub heights_from_tag: usize,
     pub heights_from_levels: usize,
     pub heights_default: usize,
+    /// Guessed town blocks given storeys by their footprint (a guess; see `town_storeys`).
+    pub heights_town_guessed: usize,
     pub roofs: BTreeMap<String, usize>,
     pub roofs_from_tag: usize,
     pub roofs_guessed: usize,
@@ -880,6 +882,23 @@ fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
 }
 
 /// Stable seed of one building for one stage (see `seed`).
+/// Storeys for a guessed town block that has no height in the map or any dataset: 4 on a
+/// 250 m² footprint up to 7 on 1200 m² (bigger blocks are taller), give or take half a storey
+/// shared by everything in the same 60 m square (so a street's blocks stay alike) and a
+/// little of the building's own. A guess, made only with the town_block guess itself.
+fn town_storeys(area: f64, ctr: [f64; 2], own: u64) -> f64 {
+    let f = ((area - 250.0) / (1200.0 - 250.0)).clamp(0.0, 1.0);
+    let cell = crate::seed::key_xy(
+        (ctr[0] / 60.0).floor() * 60.0,
+        (ctr[1] / 60.0).floor() * 60.0,
+    );
+    let street = crate::seed::unit(cell, "town_storeys") - 0.5;
+    let mine = (crate::seed::of(own, "jitter", 0) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+    (4.0 + 3.0 * f + street + 0.5 * mine)
+        .round()
+        .clamp(4.0, 7.0)
+}
+
 fn bseed(c: &Candidate, stage: &str) -> u64 {
     crate::seed::of(crate::seed::key_osm(c.way, c.outer[0]), stage, 0)
 }
@@ -2108,6 +2127,18 @@ fn build_map(
         let def_lv = sty
             .and_then(|s| s.default_storeys)
             .unwrap_or(opts.default_levels as f64);
+        // A guessed town block with no height from anywhere: its storeys guessed too, from its
+        // footprint (see town_storeys), not the one default for the whole town.
+        let town_guess = choice.as_ref().is_some_and(|ch| ch.style == "town_block")
+            && levels.is_none()
+            && parse_num(t, "height").is_none()
+            && ds_height.is_none()
+            && !c.is_part;
+        let def_lv = if town_guess {
+            town_storeys(area, ctr, bseed(c, "town_storeys"))
+        } else {
+            def_lv
+        };
         let lv_est = levels
             .or_else(|| {
                 parse_num(t, "height")
@@ -2223,7 +2254,11 @@ fn build_map(
             }
             (l.max(0.0) * lh).max(min_z + 0.5)
         } else {
-            st.heights_default += 1;
+            if town_guess {
+                st.heights_town_guessed += 1;
+            } else {
+                st.heights_default += 1;
+            }
             if c.is_part && min_z > 0.0 {
                 min_z + 0.5
             } else {
@@ -3740,6 +3775,88 @@ fn build_map(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn town_storeys_grow_with_the_footprint_and_stay_in_range() {
+        let at = [123.0, 456.0];
+        let mut small = Vec::new();
+        let mut big = Vec::new();
+        for k in 0..50u64 {
+            small.push(super::town_storeys(250.0, at, k));
+            big.push(super::town_storeys(1200.0, at, k));
+        }
+        assert!(small.iter().chain(&big).all(|s| (4.0..=7.0).contains(s)));
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        assert!(
+            mean(&big) - mean(&small) > 2.0,
+            "{} {}",
+            mean(&small),
+            mean(&big)
+        );
+        // the same block in the same square of town: neighbours alike (one storey apart at most)
+        let a: Vec<f64> = (0..50u64)
+            .map(|k| super::town_storeys(600.0, at, k))
+            .collect();
+        let (lo, hi) = a
+            .iter()
+            .fold((9.0f64, 0.0f64), |m, s| (m.0.min(*s), m.1.max(*s)));
+        assert!(hi - lo <= 1.0, "{a:?}");
+        // and the same answer every time
+        assert_eq!(
+            super::town_storeys(600.0, at, 7),
+            super::town_storeys(600.0, at, 7)
+        );
+    }
+
+    #[test]
+    fn a_guessed_town_block_gets_its_storeys_from_the_footprint() {
+        // a 4 x 4 grid of 20 x 22 m blocks of flats (440 m²), 6 m apart, in Malatya
+        let (dlat, dlon) = (
+            1.0 / 111_195.0,
+            1.0 / (111_195.0 * 38.35f64.to_radians().cos()),
+        );
+        let mut xml = String::from("<osm>");
+        let mut id = 1;
+        for i in 0..4 {
+            for j in 0..4 {
+                let (y0, x0) = (i as f64 * 28.0, j as f64 * 26.0);
+                let first = id;
+                for (y, x) in [(0.0, 0.0), (0.0, 20.0), (22.0, 20.0), (22.0, 0.0)] {
+                    xml += &format!(
+                        r#"<node id="{id}" lat="{}" lon="{}"/>"#,
+                        38.35 + (y0 + y) * dlat,
+                        38.31 + (x0 + x) * dlon
+                    );
+                    id += 1;
+                }
+                let r: String = (0..5)
+                    .map(|k| format!(r#"<nd ref="{}"/>"#, first + k % 4))
+                    .collect();
+                xml += &format!(
+                    r#"<way id="{}">{r}<tag k="building" v="yes"/></way>"#,
+                    1000 + id
+                );
+            }
+        }
+        xml += "</osm>";
+        let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+        let towns = st.styles.get("town_block").copied().unwrap_or(0);
+        assert!(towns > 0, "{:?}", st.styles);
+        assert_eq!(st.heights_town_guessed, towns);
+        // 440 m²: about 5 storeys, so taller than the 3-storey default
+        assert!(
+            st.size_m[2] > 12.0 && st.size_m[2] < 25.0,
+            "{:?}",
+            st.size_m
+        );
+        // with the style guesses off: all at the default
+        let o = crate::BuildOptions {
+            guess_styles: false,
+            ..Default::default()
+        };
+        let (_, st) = crate::build_from_osm(&xml, &o).unwrap();
+        assert_eq!(st.heights_town_guessed, 0);
+    }
+
     use super::*;
 
     #[test]
