@@ -387,6 +387,22 @@ pub(crate) mod tests {
         // no pitch in the map: the usual box
         let (_, st) = build_from_osm(&stand, &BuildOptions::default()).unwrap();
         assert_eq!(st.grandstands, 0);
+        // a stand mapped building=stadium beside the pitch: seating too
+        let stadium_stand = with_pitch.replace(r#"v="grandstand""#, r#"v="stadium""#);
+        let (_, st) = build_from_osm(&stadium_stand, &BuildOptions::default()).unwrap();
+        assert_eq!(st.grandstands, 1);
+        assert_eq!(st.windows, 0);
+        // a building=stadium round the pitch (the pitch's middle inside it): not a stand, a box
+        let bowl = stand
+            .replace(r#"v="grandstand""#, r#"v="stadium""#)
+            .replace(
+                "</osm>",
+                &pitch
+                    .replace(r#"lat="38.34985""#, r#"lat="38.35005""#)
+                    .replace(r#"lat="38.3496""#, r#"lat="38.35003""#),
+            );
+        let (_, st) = build_from_osm(&bowl, &BuildOptions::default()).unwrap();
+        assert_eq!(st.grandstands, 0);
         // a full-size football pitch inside a running track (a road spans the area, so
         // nothing is cut): the track is red tartan under the pitch, the pitch gets lines
         // and goals
