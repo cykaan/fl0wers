@@ -53,16 +53,19 @@ jobs:
           timeout 600 $G --headless --path /tmp/gp --import
           timeout 600 $G --headless --path /tmp/gp -s res://run_check.gd 2>&1 | tee /tmp/check.txt
           grep -q "\[check\] ok" /tmp/check.txt
+          ! grep -q "merge a navigation mesh polygon edge" /tmp/check.txt
       - name: Package and check, a real town (Odunpazarı, its baked navigation needs welding)
         run: |
           mkdir -p /tmp/go && printf 'config_version=5\n' > /tmp/go/project.godot
           gunzip -c tools/style-eval/data/odunpazari.osm.gz > /tmp/odunpazari.osm
-          cargo run --release -q -p fl0wers-cli -- build /tmp/odunpazari.osm --godot /tmp/go/level
+          cargo run --release -q -p fl0wers-cli -- build /tmp/odunpazari.osm --interiors --godot /tmp/go/level
           cp tools/godot-check/run_check.gd /tmp/go/
           G=/tmp/godot/Godot_v4.3-stable_linux.x86_64
           timeout 600 $G --headless --path /tmp/go --import
           timeout 900 $G --headless --path /tmp/go -s res://run_check.gd 2>&1 | tee /tmp/check2.txt
           grep -q "\[check\] ok" /tmp/check2.txt
+          # and Godot itself reports no edge it failed to merge
+          ! grep -q "merge a navigation mesh polygon edge" /tmp/check2.txt
   with-sculta:
     # Props made with Sculta-TR at the sizes the map gives (the other jobs use the ready-made ones).
     runs-on: ubuntu-latest
