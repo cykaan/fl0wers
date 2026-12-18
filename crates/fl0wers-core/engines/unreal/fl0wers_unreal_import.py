@@ -131,6 +131,13 @@ def _walkable(mesh):
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
 
 
+def _no_collision(actor, part):
+    try:
+        actor.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    except Exception as e:  # an older editor or a stand-in without the call: keep its default
+        _warn("could not switch collision off on %s: %s" % (part, e))
+
+
 def _try_set(obj, prop, value):
     try:
         if obj is not None:
@@ -340,15 +347,22 @@ def main():
                 models[name] = m
             else:
                 baked.setdefault(name, []).append((k, m))
+        # paint, patches, wires and tree crowns get no collision (the manifest's no_collision):
+        # as walkable faces they would only overlap the road or ground under them
+        no_col = set(man.get("no_collision", []))
         for m in level_meshes:
             if _no_nanite(m):
                 nanite_off += 1
-            if WALKABLE_COLLISION:
+            part = m.get_name()
+            # (the asset is SM_<part>, and <part>__<cell> when the level is split into cells)
+            quiet = re.sub(r"^(SM_)+", "", part).split("__")[0] in no_col
+            if WALKABLE_COLLISION and not quiet:
                 _walkable(m)
             elif nanite_off:
                 unreal.EditorAssetLibrary.save_loaded_asset(m)
             a = actors.spawn_actor_from_object(m, unreal.Vector(0, 0, 0), _rot(0))
-            part = m.get_name()
+            if quiet:
+                _no_collision(a, part)
             folder = "Interiors" if "interior_" in part else "Level"
             _tag(a, folder, part, ["part_" + part])
             by_name[part] = a

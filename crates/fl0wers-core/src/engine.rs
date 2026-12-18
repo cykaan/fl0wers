@@ -110,6 +110,39 @@ impl Engine {
     }
 }
 
+/// Parts given no collision by the engine scripts (see the manifest's `no_collision`).
+pub fn no_collision(part: &str) -> bool {
+    const LYING_ON: [&str; 10] = [
+        "lane_markings",
+        "zebra_crossings",
+        "parking_lines",
+        "pitch_lines",
+        "airfield_paint",
+        "furrows",
+        "orchard_rows",
+        "vine_rows",
+        "ground_grass",
+        "ground_dry_grass",
+    ];
+    LYING_ON.iter().any(|p| part.starts_with(p))
+        || part == "overhead_wires"
+        || part == "power_wires"
+        || part.starts_with("trees_")
+}
+
+/// The scene's parts that get no collision, by part name (without the `__<cell>` a level split
+/// into cells adds), each once.
+fn no_collision_parts(scene: &Scene) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for p in &scene.parts {
+        let base = p.name.split("__").next().unwrap_or(&p.name);
+        if no_collision(base) && !v.iter().any(|x| x == base) {
+            v.push(base.to_string());
+        }
+    }
+    v
+}
+
 fn bounds(e: Engine, lo: [f64; 3], hi: [f64; 3]) -> Value {
     let (a, b) = (e.point(lo), e.point(hi));
     let mn = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
@@ -144,6 +177,11 @@ pub fn manifest(
         "attribution": scene.attribution,
         "scene_bounds": bounds(e, slo, shi),
         "nodes": scene.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        // Parts nobody stands on or walks into: paint and patches lying on a walkable surface
+        // (as walkable faces they would overlap it), wires overhead, tree crowns (the trunks
+        // keep theirs). The import scripts give these no collision.
+        // Named by the part, without the `__<cell>` a level split into cells adds.
+        "no_collision": no_collision_parts(scene),
         // Props: one mesh each (the glTF mesh named `mesh`, vertices relative to its base),
         // placed at every instance: `position`, then the mesh turned by `turn` degrees about
         // the vertical. `yaw` is the way the model's front faces, as for markers.
@@ -245,6 +283,30 @@ pub fn write_package(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_wires_and_crowns_get_no_collision() {
+        for n in [
+            "lane_markings",
+            "zebra_crossings",
+            "ground_grass",
+            "overhead_wires",
+            "trees_olive",
+        ] {
+            assert!(no_collision(n), "{n}");
+        }
+        for n in [
+            "ground",
+            "roads",
+            "walls",
+            "tree_trunks",
+            "facade_glass",
+            "stairs",
+            "ground_green",
+        ] {
+            assert!(!no_collision(n), "{n}");
+        }
+    }
 
     #[test]
     fn axes_and_yaw() {

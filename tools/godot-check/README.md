@@ -14,13 +14,13 @@ godot --headless --path /tmp/gp -s res://run_check.gd
 ```
 
 It ends with `[check] ok`, or with `[check] FAILED: ...` lines and exit code 1 when the level
-has no or empty meshes, a mesh lacks collision, no navigation mesh was baked, or a spawn is
+has no or empty meshes, a mesh lacks collision (other than the manifest's `no_collision` parts: paint, patches, wires, tree crowns), no navigation mesh was baked, or a spawn is
 not over ground. CI runs it on `examples/ornek_mahalle.osm` in the official Godot 4.3 build,
 whose checksum it pins (the `godot` job in `.github/workflows/ci.yml`).
 
 Result in Godot 4.3 (official Linux build), Odunpazarı, Eskişehir, with `--interiors`: the
-script compiles and runs; 239 meshes, each with trimesh collision; navigation mesh baked
-(8 759 polygons); 8 spawns, 1 163 cover, 932 loot and 891 room markers in their groups; the
+script compiles and runs; 239 meshes, 235 with trimesh collision (the 4 `no_collision` parts without); navigation mesh baked
+(8 732 polygons); 8 spawns, 1 163 cover, 932 loot and 891 room markers in their groups; the
 ground lands where the manifest says; all 8 spawns stand over ground; the scene packs and
 saves. Two messages remain, neither from the package: Godot reports one navigation edge
 merge (overlapping walkable faces; the mesh still bakes, `navigation/3d/merge_rasterizer_cell_scale`
