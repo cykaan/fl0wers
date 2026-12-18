@@ -103,13 +103,16 @@ pub fn build(
     // crossing a mast would stand in the traffic)
     let mut roads: Vec<(P2, P2, f64)> = Vec::new();
     for w in &osm.ways {
-        if !w.tags.contains_key("highway") || off_ground(&w.tags) {
+        if !w.tags.contains_key("highway") || w.tags.contains_key("area") || off_ground(&w.tags) {
             continue;
         }
         let Some(rw) = road_width(&w.tags) else {
             continue;
         };
-        let pts: Vec<P2> = w.refs.iter().filter_map(xy).collect();
+        // all its nodes or none (a gap would join points that are not neighbours)
+        let Some(pts) = w.refs.iter().map(xy).collect::<Option<Vec<P2>>>() else {
+            continue;
+        };
         roads.extend(pts.windows(2).map(|s| (s[0], s[1], rw / 2.0 + 0.5)));
     }
     let kinds = ["rail", "light_rail", "tram", "narrow_gauge"];
