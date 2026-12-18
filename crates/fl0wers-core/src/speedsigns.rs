@@ -150,16 +150,17 @@ fn upright_disc(m: &mut Mesh, c: P3, face: P3, r: f64, t: f64, front_only: bool)
     };
     for k in 0..n {
         // front (facing `face`) and back, and the rim
-        m.tri(centre(t / 2.0), pt(k, t / 2.0), pt(k + 1, t / 2.0));
+        // each face wound counter-clockwise as seen from where it looks
+        m.tri(centre(t / 2.0), pt(k + 1, t / 2.0), pt(k, t / 2.0));
         if front_only {
             continue;
         }
-        m.tri(centre(-t / 2.0), pt(k + 1, -t / 2.0), pt(k, -t / 2.0));
+        m.tri(centre(-t / 2.0), pt(k, -t / 2.0), pt(k + 1, -t / 2.0));
         m.quad(
-            pt(k, -t / 2.0),
-            pt(k + 1, -t / 2.0),
-            pt(k + 1, t / 2.0),
             pt(k, t / 2.0),
+            pt(k + 1, t / 2.0),
+            pt(k + 1, -t / 2.0),
+            pt(k, -t / 2.0),
         );
     }
 }
@@ -401,12 +402,35 @@ mod tests {
         );
         // the figures 8 and 2: 7 + 5 bars for one sign, 5 + 6 ("50") for the other
         assert_eq!(d.black.positions.len(), (7 + 5 + 5 + 6) * 4);
-        // the figures face the traffic: their normals point back down the road it comes up
-        assert!(d
-            .black
-            .normals
-            .iter()
-            .all(|n| n[0].abs() < 1e-3 && n[1].abs() > 0.999));
+        // everything on a sign looks outwards: figures and white face at the traffic (north
+        // of the node the sign is for northbound cars, so it looks south), the red disc's
+        // faces and rim away from its middle. Engines hide faces seen from behind.
+        let ctr_of = |p: [f32; 3]| {
+            [
+                if p[1] > 0.0 { 4.6f32 } else { -4.6 },
+                // 5 cm in front of its pole, towards the traffic
+                p[1].signum() * (15.0 - 0.05),
+                2.25,
+            ]
+        };
+        for m in [&d.black, &d.white] {
+            for (p, n) in m.positions.iter().zip(&m.normals) {
+                assert!(n[0].abs() < 1e-3 && n[1].abs() > 0.999);
+                assert_eq!(p[1] > 0.0, n[1] < 0.0, "{p:?} {n:?}");
+            }
+        }
+        for t in d.red.indices.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| d.red.positions[i as usize]);
+            let n = d.red.normals[t[0] as usize];
+            let ctr = ctr_of(a);
+            let out: Vec<f32> = (0..3)
+                .map(|k| (a[k] + b[k] + c[k]) / 3.0 - ctr[k])
+                .collect();
+            assert!(
+                out[0] * n[0] + out[1] * n[1] + out[2] * n[2] > 0.0,
+                "{out:?} {n:?}"
+            );
+        }
         // the same limit both sides: no sign
         assert!(run(&two("50", "")).counts.is_empty());
     }
