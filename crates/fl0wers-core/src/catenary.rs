@@ -3,7 +3,8 @@
 //! The map says the wire is there; where its masts stand it does not say, so they go at the
 //! usual spacing: every 50 m on railways, every 30 m on tram and light-rail lines, 3 m to the
 //! side of the track, on whichever side is clear of other track (the outside of a double
-//! line); where neither side is clear (yards, between tracks) the mast is left out. Each mast
+//! line); where neither side is clear (yards, between tracks, on a road at a level crossing)
+//! the mast is left out. Each mast
 //! carries an arm out over the track. The contact wire runs 5.5 m above the rails; on
 //! railways a messenger wire hangs above it, 1.2 m higher at the masts and sagging between
 //! them. Nothing on bridges, in tunnels or under roofs.
@@ -95,9 +96,23 @@ pub fn build(
     gz: &dyn Fn(f64, f64) -> f64,
     in_clip: &dyn Fn(P2) -> bool,
     skip: &HashSet<i64>,
+    road_width: &dyn Fn(&Tags) -> Option<f64>,
 ) -> Drawn {
     let mut d = Drawn::default();
     let xy = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
+    // roads on the ground, with the half width a mast keeps clear of (on a road at a level
+    // crossing a mast would stand in the traffic)
+    let mut roads: Vec<(P2, P2, f64)> = Vec::new();
+    for w in &osm.ways {
+        if !w.tags.contains_key("highway") || off_ground(&w.tags) {
+            continue;
+        }
+        let Some(rw) = road_width(&w.tags) else {
+            continue;
+        };
+        let pts: Vec<P2> = w.refs.iter().filter_map(xy).collect();
+        roads.extend(pts.windows(2).map(|s| (s[0], s[1], rw / 2.0 + 0.5)));
+    }
     let kinds = ["rail", "light_rail", "tram", "narrow_gauge"];
     // every track on the ground, wired or not, for the masts to keep clear of (a line in a
     // tunnel or up on a viaduct takes no room where a mast stands)
@@ -167,7 +182,10 @@ pub fn build(
                 continue;
             }
             let left = [-u[1], u[0]];
-            let clear = |q: P2| tracks.iter().all(|&(a, b)| seg_d(q, a, b) >= 2.4);
+            let clear = |q: P2| {
+                tracks.iter().all(|&(a, b)| seg_d(q, a, b) >= 2.4)
+                    && roads.iter().all(|&(a, b, r)| seg_d(q, a, b) >= r)
+            };
             let Some(q) = [1.0, -1.0].iter().find_map(|&sd| {
                 let q = [p[0] + left[0] * 3.0 * sd, p[1] + left[1] * 3.0 * sd];
                 clear(q).then_some(q)
@@ -235,6 +253,7 @@ mod tests {
             &|_, _| 0.0,
             &|_| true,
             &HashSet::new(),
+            &|_| Some(8.0),
         )
     }
 
@@ -301,6 +320,26 @@ mod tests {
         // on the ground: pushed to the south side
         let d = run(&body(""));
         assert!(mast_ys(&d).iter().all(|y| *y < -2.0), "{:?}", mast_ys(&d));
+    }
+
+    #[test]
+    fn no_mast_stands_on_a_road() {
+        // a single railway east, a road crossing it going north at 25 m (where the first mast
+        // would stand): that mast is left out, none stands within the road
+        let body = r#"<node id="1" lat="39.92" lon="32.847"/><node id="2" lat="39.92" lon="32.85285"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="railway" v="rail"/><tag k="electrified" v="contact_line"/></way>
+<node id="3" lat="39.9195" lon="32.84729"/><node id="4" lat="39.9205" lon="32.84729"/>
+<way id="11"><nd ref="3"/><nd ref="4"/><tag k="highway" v="primary"/></way>"#;
+        let with_road = run(body);
+        let without = run(&body.replace(r#"<tag k="highway" v="primary"/>"#, ""));
+        assert_eq!(without.counts.get(MASTS), Some(&10));
+        assert_eq!(with_road.counts.get(MASTS), Some(&9));
+        let x_road = (32.84729 - 32.847) * 111_195.0 * 39.92f64.to_radians().cos();
+        for p in &with_road.masts.positions {
+            if p[2] < 0.5 {
+                assert!((p[0] as f64 - x_road).abs() >= 4.5, "{p:?}");
+            }
+        }
     }
 
     #[test]
