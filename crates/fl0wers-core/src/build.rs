@@ -2420,7 +2420,17 @@ fn build_map(
         }
         // A grandstand facing a pitch: stepped seating rows instead of a box with windows.
         // Only where the map shows the pitch it faces (within 40 m of a wall); else the box.
-        if t.get("building").map(String::as_str) == Some("grandstand")
+        // A stand is often mapped `building=stadium` too (İTÜ's east and west stands): the
+        // same, when it stands beside the pitch rather than round it (no pitch's middle inside).
+        let stand_tag = match t.get("building").map(String::as_str) {
+            Some("grandstand") => true,
+            Some("stadium") => !feats
+                .pitches
+                .iter()
+                .any(|r| roof::contains(&c.outer, roof::centroid(r))),
+            _ => false,
+        };
+        if stand_tag
             && !c.is_part
             && c.holes.is_empty()
             && c.outer.len() <= 24
