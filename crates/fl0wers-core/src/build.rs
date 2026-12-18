@@ -1778,6 +1778,32 @@ fn build_map(
             *feats.counts.entry(k).or_default() += n;
         }
     }
+    // Overhead lines over electrified track (catenary.rs)
+    {
+        let d = crate::catenary::build(osm, &proj, &gz, &clip_ok, &feats.skip_ways);
+        for (name, material, color, mesh) in [
+            (
+                "overhead_masts",
+                "street_metal",
+                [0.42, 0.45, 0.42],
+                d.masts,
+            ),
+            ("overhead_wires", "wire", [0.30, 0.22, 0.15], d.wires),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.5,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
     // Airfields: runways, taxiways, aprons, helipads (aero.rs)
     {
         let d = crate::aero::build(osm, &proj, &gz, &clip_ok, opts.guess_airfield_markings);
