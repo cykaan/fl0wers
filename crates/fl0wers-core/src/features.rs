@@ -659,6 +659,73 @@ fn rows_in(ring: &[P2], spacing: f64) -> Vec<(P2, P2)> {
     out
 }
 
+/// The pieces of the row `a`-`b` that keep `margin` clear of every path (segment, half
+/// width), at least 1 m long, found every 0.5 m along the row.
+fn off_paths(a: P2, b: P2, paths: &[&(P2, P2, f64)], margin: f64) -> Vec<(P2, P2)> {
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+    // only the paths that come within reach of this row
+    let near: Vec<&(P2, P2, f64)> = paths
+        .iter()
+        .copied()
+        .filter(|&&(c, d, half)| {
+            let r = half + margin;
+            c[0].min(d[0]) - r < a[0].max(b[0])
+                && c[0].max(d[0]) + r > a[0].min(b[0])
+                && c[1].min(d[1]) - r < a[1].max(b[1])
+                && c[1].max(d[1]) + r > a[1].min(b[1])
+                && seg_seg_d(a, b, c, d) < r
+        })
+        .collect();
+    if near.is_empty() || l < 1e-6 {
+        return vec![(a, b)];
+    }
+    let at = |s: f64| [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
+    let clear = |p: P2| {
+        near.iter()
+            .all(|&&(c, d, half)| seg_d(p, c, d) >= half + margin)
+    };
+    let n = (l / 0.5).ceil() as usize;
+    let mut out = Vec::new();
+    let mut start: Option<f64> = None;
+    let mut last = 0.0;
+    for i in 0..=n {
+        let s = l * i as f64 / n as f64;
+        if clear(at(s)) {
+            start.get_or_insert(s);
+            last = s;
+        } else if let Some(s0) = start.take() {
+            // up to the last clear point before the road
+            if last - s0 >= 1.0 {
+                out.push((at(s0), at(last)));
+            }
+        }
+    }
+    if let Some(s0) = start {
+        if l - s0 >= 1.0 {
+            out.push((at(s0), b));
+        }
+    }
+    out
+}
+
+/// The shortest distance between the segments `a`-`b` and `c`-`d`.
+fn seg_seg_d(a: P2, b: P2, c: P2, d: P2) -> f64 {
+    let cross = |o: P2, p: P2, q: P2| (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    let (d1, d2, d3, d4) = (
+        cross(a, b, c),
+        cross(a, b, d),
+        cross(c, d, a),
+        cross(c, d, b),
+    );
+    if (d1 > 0.0) != (d2 > 0.0) && (d3 > 0.0) != (d4 > 0.0) {
+        return 0.0;
+    }
+    seg_d(a, c, d)
+        .min(seg_d(b, c, d))
+        .min(seg_d(c, a, b))
+        .min(seg_d(d, a, b))
+}
+
 /// A flat strip `w` wide from `a` to `b` at heights `z`, in one piece where the ground is
 /// even and in pieces of up to 10 m where it is not.
 fn row_strip(a: P2, b: P2, w: f64, z: &dyn Fn(P2) -> f64, m: &mut Mesh) {
@@ -2167,7 +2234,14 @@ pub fn build(
     // for headstones: every road and path (their half width, streets with room for a
     // sidewalk) and every building outline, gathered once
     let has_cemetery = covers.iter().any(|c| c.1 == "ground_cemetery");
-    let all_paths: Vec<(P2, P2, f64)> = if has_cemetery {
+    // (and for rows on farmed land, which stop where a road or track crosses the field)
+    let has_rows = covers.iter().any(|c| {
+        matches!(
+            c.1,
+            "ground_orchard" | "ground_vineyard" | "ground_farmland"
+        )
+    });
+    let all_paths: Vec<(P2, P2, f64)> = if has_cemetery || has_rows {
         osm.ways
             .iter()
             .filter(|w| w.tags.contains_key("highway") && !w.tags.contains_key("area"))
@@ -2286,7 +2360,27 @@ pub fn build(
             _ => None,
         };
         if let Some((rbin, rmat, rcol, spacing, width)) = rowed {
-            let rows = rows_in(ring, spacing);
+            // the rows, cut where a road or path crosses the field (its half width, plus half
+            // a row): a row drawn over the road would lie on its surface
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in ring.iter() {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            let reach = widest + width;
+            let crossing: Vec<&(P2, P2, f64)> = all_paths
+                .iter()
+                .filter(|(a, b, _)| {
+                    a[0].min(b[0]) < hi[0] + reach
+                        && a[0].max(b[0]) > lo[0] - reach
+                        && a[1].min(b[1]) < hi[1] + reach
+                        && a[1].max(b[1]) > lo[1] - reach
+                })
+                .collect();
+            let rows: Vec<(P2, P2)> = rows_in(ring, spacing)
+                .into_iter()
+                .flat_map(|(a, b)| off_paths(a, b, &crossing, width / 2.0))
+                .collect();
             let z = |p: P2| gz(p[0], p[1]) + lift + 0.01;
             let rm = bins.get(rbin, rmat, rcol, 0.95);
             for &(a, b) in &rows {
@@ -3806,6 +3900,28 @@ mod tests {
                 >= 3,
             "{:?}",
             st.features
+        );
+    }
+
+    #[test]
+    fn a_row_stops_where_a_road_crosses_it() {
+        // a 100 m row east, a road 8 m wide crossing it north at 40 m
+        let road = ([40.0, -50.0], [40.0, 50.0], 4.0);
+        let pieces = off_paths([0.0, 0.0], [100.0, 0.0], &[&road], 0.5);
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        assert!(
+            pieces[0].1[0] <= 35.5 + 1e-9 && pieces[0].1[0] > 34.0,
+            "{pieces:?}"
+        );
+        assert!(
+            pieces[1].0[0] >= 44.5 - 1e-9 && pieces[1].0[0] < 46.0,
+            "{pieces:?}"
+        );
+        assert_eq!(pieces[1].1, [100.0, 0.0]);
+        // no road: the row whole
+        assert_eq!(
+            off_paths([0.0, 0.0], [100.0, 0.0], &[], 0.5),
+            vec![([0.0, 0.0], [100.0, 0.0])]
         );
     }
 
