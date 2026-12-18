@@ -87,9 +87,18 @@ pub fn signed_limit(t: &Tags) -> Option<u32> {
 fn limit(t: &Tags) -> Option<String> {
     let v = t.get("maxspeed")?.trim();
     let n = v.trim_end_matches("km/h").trim();
-    Some(match n.parse::<u32>() {
-        Ok(k) => k.to_string(),
-        Err(_) => v.to_ascii_lowercase(),
+    // Turkey's limits by law, so a road tagged `TR:urban` meets a road tagged 50 as the same
+    let by_law = |z: &str| match z {
+        "tr:urban" => Some(50),
+        "tr:rural" => Some(90),
+        "tr:trunk" => Some(110),
+        "tr:motorway" => Some(120),
+        _ => None,
+    };
+    let low = v.to_ascii_lowercase();
+    Some(match n.parse::<u32>().ok().or_else(|| by_law(&low)) {
+        Some(k) => k.to_string(),
+        None => low,
     })
 }
 
@@ -406,6 +415,8 @@ mod tests {
     fn limits_by_law_and_one_way_roads() {
         // the same limit written two ways is no change: no sign
         assert!(run(&two("50 km/h", "")).counts.is_empty());
+        // nor is Turkey's urban limit by law written by its name next to a 50
+        assert!(run(&two("TR:urban", "")).counts.is_empty());
         // a limit by law (the urban 50) has no sign of its own, though traffic comes onto it
         // from the 70: only the sign for the 70 going north
         let d = run(&two("70", "").replace(
