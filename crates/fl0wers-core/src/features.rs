@@ -13,6 +13,27 @@ use crate::osm::{OsmData, Tags};
 use crate::roof::P2;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// A shelter open on its sides: a roof on posts, drawn as such even when the map calls it a
+/// building (`amenity=shelter` with `shelter_type` picnic_shelter, gazebo, sun_shelter,
+/// public_transport or pavilion, or `building=gazebo|pavilion`). A lean-to or hut keeps its walls.
+/// Only shelters mapped as ways: one mapped as a multipolygon relation stays a building.
+pub fn open_shelter(t: &Tags) -> bool {
+    is(t, "building", &["gazebo", "pavilion"])
+        || is(t, "amenity", &["shelter"])
+            && is(
+                t,
+                "shelter_type",
+                &[
+                    "picnic_shelter",
+                    "gazebo",
+                    "sun_shelter",
+                    "public_transport",
+                    "pavilion",
+                ],
+            )
+            && !is(t, "building", &["house", "hut", "cabin", "shed", "garage"])
+}
+
 /// One output node: name, material name, colour (sRGB), roughness, mesh.
 pub struct Layer {
     pub name: &'static str,
@@ -1974,11 +1995,21 @@ pub fn build(
         *f.counts.entry("platforms").or_default() += 1;
     }
     // Canopies (petrol stations, platforms): a roof slab at height=* (else 4.5 m) on
-    // columns down the middle of its length, every 8 m or so.
+    // columns down the middle of its length, every 8 m or so. Open shelters (picnic
+    // shelters, gazebos; see `open_shelter`) the same way, lower (2.8 m) and lighter, on a
+    // post at each corner, even when the map calls them a building.
+    // ways that outline a building relation: that relation draws them (as a building)
+    let in_building_relation: HashSet<i64> = osm
+        .relations
+        .iter()
+        // (the relations build.rs draws: multipolygon or building type, building tags)
+        .filter(|r| is(&r.tags, "type", &["multipolygon", "building"]) && is_building(&r.tags))
+        .flat_map(|r| r.members.iter().filter(|m| m.kind == "way").map(|m| m.id))
+        .collect();
     for w in &osm.ways {
         let t = &w.tags;
-        if !is(t, "man_made", &["canopy"])
-            || t.contains_key("building")
+        let shelter = open_shelter(t) && !in_building_relation.contains(&w.id);
+        if !(shelter || is(t, "man_made", &["canopy"]) && !t.contains_key("building"))
             || w.refs.len() < 4
             || w.refs.first() != w.refs.last()
         {
@@ -1990,7 +2021,9 @@ pub fn build(
         if let Some(q) = clip {
             ring = clip_poly(&ring, q);
         }
-        if ring.len() < 3 || mesh::signed_area(&ring).abs() < 4.0 {
+        // (a shelter however small: it is skipped as a point below, so it must be drawn here)
+        let min_area = if shelter { 0.5 } else { 4.0 };
+        if ring.len() < 3 || mesh::signed_area(&ring).abs() < min_area {
             continue;
         }
         if mesh::signed_area(&ring) < 0.0 {
@@ -1999,8 +2032,85 @@ pub fn build(
         let Some((c, u, len, wid)) = min_rect(&ring) else {
             continue;
         };
-        let h = num(t, "height").unwrap_or(4.5).clamp(2.5, 15.0);
         let g = ring.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
+        if shelter {
+            // a light roof on a post at each corner (and between, every 4 m on long sides)
+            let h = num(t, "height").unwrap_or(2.8).clamp(2.2, 8.0);
+            let m = bins.get("shelters", "shelter_wood", [0.52, 0.38, 0.24], 0.8);
+            let v = [-u[1], u[0]];
+            // a gabled roof over a near-rectangular shelter (ridge along its length, 0.3 m
+            // eaves), else a flat one on the outline
+            if mesh::signed_area(&ring).abs() > 0.85 * len * wid {
+                let rise = (wid * 0.25).clamp(0.5, 1.5);
+                let at = |a: f64, b: f64, z: f64| -> [f32; 3] {
+                    [
+                        (c[0] + u[0] * a + v[0] * b) as f32,
+                        (c[1] + u[1] * a + v[1] * b) as f32,
+                        z as f32,
+                    ]
+                };
+                let (l, w2) = (len / 2.0 + 0.3, wid / 2.0 + 0.3);
+                let (eave, ridge) = (g + h, g + h + rise);
+                // the underside 8 cm below the top (a board's thickness): two faces in one
+                // place flicker in a renderer
+                let under = |p: [f32; 3]| [p[0], p[1], p[2] - 0.08];
+                for s in [1.0, -1.0] {
+                    // the slope on side s, seen from above and from below
+                    let (a, b, cc, d) = (
+                        at(-l, s * w2, eave),
+                        at(l, s * w2, eave),
+                        at(l, 0.0, ridge),
+                        at(-l, 0.0, ridge),
+                    );
+                    if s > 0.0 {
+                        m.quad(a, b, cc, d);
+                        m.quad(under(d), under(cc), under(b), under(a));
+                    } else {
+                        m.quad(b, a, d, cc);
+                        m.quad(under(cc), under(d), under(a), under(b));
+                    }
+                    // the gable end at s * l
+                    let (e0, e1, top) = (
+                        at(s * l, w2, eave),
+                        at(s * l, -w2, eave),
+                        at(s * l, 0.0, ridge),
+                    );
+                    m.tri(e0, e1, top);
+                    // its back 3 cm in (it stands upright: lowering it would not part them)
+                    let inward = |p: [f32; 3]| {
+                        [
+                            p[0] - (u[0] * s * 0.03) as f32,
+                            p[1] - (u[1] * s * 0.03) as f32,
+                            p[2],
+                        ]
+                    };
+                    m.tri(inward(e1), inward(e0), inward(top));
+                }
+            } else {
+                solid(m, &ring, g + h, g + h + 0.2);
+            }
+            let (hl, hw) = ((len / 2.0 - 0.3).max(0.0), (wid / 2.0 - 0.3).max(0.0));
+            let per = |l: f64| ((2.0 * l / 4.0).ceil() as usize).max(1);
+            let (nl, nw) = (per(hl), per(hw));
+            let mut posts: Vec<P2> = Vec::new();
+            for i in 0..=nl {
+                for j in 0..=nw {
+                    // the outline of the rectangle only
+                    if i != 0 && i != nl && j != 0 && j != nw {
+                        continue;
+                    }
+                    let a = -hl + 2.0 * hl * i as f64 / nl as f64;
+                    let b = -hw + 2.0 * hw * j as f64 / nw as f64;
+                    posts.push([c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b]);
+                }
+            }
+            for q in posts.into_iter().filter(|q| inside(&ring, *q)) {
+                solid(m, &ngon(q[0], q[1], 0.08, 6), gz(q[0], q[1]), g + h);
+            }
+            *f.counts.entry("open shelters (roof on posts)").or_default() += 1;
+            continue;
+        }
+        let h = num(t, "height").unwrap_or(4.5).clamp(2.5, 15.0);
         let m = bins.get("canopies", "canopy_metal", [0.82, 0.83, 0.84], 0.6);
         solid(m, &ring, g + h, g + h + 0.4);
         let v = [-u[1], u[0]];
@@ -2314,7 +2424,12 @@ pub fn build(
         points.push((*p, &lamp_tags, None, "lit street".to_string()));
     }
     for w in &osm.ways {
-        if w.refs.len() < 4 || w.refs.first() != w.refs.last() || is_building(&w.tags) {
+        // (open shelters drawn as a roof on posts below, not again as a point here)
+        if w.refs.len() < 4
+            || w.refs.first() != w.refs.last()
+            || is_building(&w.tags)
+            || open_shelter(&w.tags)
+        {
             continue;
         }
         let t = &w.tags;
@@ -3692,6 +3807,72 @@ mod tests {
             "{:?}",
             st.features
         );
+    }
+
+    #[test]
+    fn a_picnic_shelter_is_a_roof_on_posts_not_a_house() {
+        // a 6 x 4 m picnic shelter mapped as a building
+        let xml = r#"<osm><node id="1" lat="39.92" lon="32.85"/><node id="2" lat="39.92" lon="32.85007"/>
+<node id="3" lat="39.920036" lon="32.85007"/><node id="4" lat="39.920036" lon="32.85"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="building" v="yes"/><tag k="amenity" v="shelter"/><tag k="shelter_type" v="picnic_shelter"/></way></osm>"#;
+        let (scene, st) = crate::build_from_osm(xml, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 0, "not a building");
+        assert_eq!(st.features.get("open shelters (roof on posts)"), Some(&1));
+        assert!(
+            !st.features.contains_key("bus shelters"),
+            "{:?}",
+            st.features
+        );
+        let part = scene
+            .parts
+            .iter()
+            .find(|p| p.name == "shelters")
+            .expect("shelter part");
+        // a gabled roof: eaves 2.8 m up, the ridge 1 m higher (a quarter of its 4 m width),
+        // posts down to the ground
+        let zs: Vec<f32> = part.mesh.positions.iter().map(|p| p[2]).collect();
+        let top = zs.iter().cloned().fold(f32::MIN, f32::max);
+        assert!((top - 3.8).abs() < 0.05, "{top}");
+        assert!(zs.iter().any(|z| (z - 2.8).abs() < 0.01));
+        assert!(zs.iter().any(|z| *z < 0.05));
+        // the same without a building tag: drawn once, the same way
+        let bare = xml.replace(r#"<tag k="building" v="yes"/>"#, "");
+        let (_, st) = crate::build_from_osm(&bare, &Default::default()).unwrap();
+        assert_eq!(st.features.get("open shelters (roof on posts)"), Some(&1));
+        assert!(
+            !st.features.contains_key("bus shelters"),
+            "{:?}",
+            st.features
+        );
+        // a gazebo mapped as a multipolygon (tags on the relation) stays a building, drawn once
+        // (a known limit: the roof on posts is drawn from ways only)
+        let mp = r#"<osm><node id="1" lat="39.92" lon="32.85"/><node id="2" lat="39.92" lon="32.85007"/>
+<node id="3" lat="39.920036" lon="32.85007"/><node id="4" lat="39.920036" lon="32.85"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
+<relation id="20"><member type="way" ref="10" role="outer"/><tag k="type" v="multipolygon"/><tag k="building" v="gazebo"/></relation></osm>"#;
+        let (_, st) = crate::build_from_osm(mp, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+        assert!(!st.features.contains_key("open shelters (roof on posts)"));
+        // a shelter way that is also the outline of a building relation: the relation draws it,
+        // once
+        let both = mp.replace(r#"<nd ref="1"/></way>"#, r#"<nd ref="1"/><tag k="amenity" v="shelter"/><tag k="shelter_type" v="picnic_shelter"/></way>"#);
+        let (_, st) = crate::build_from_osm(&both, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+        assert!(
+            !st.features.contains_key("open shelters (roof on posts)"),
+            "{:?}",
+            st.features
+        );
+        // a tiny one (1.5 x 1.5 m) is still drawn
+        let tiny = xml
+            .replace(r#"lon="32.85007""#, r#"lon="32.850018""#)
+            .replace(r#"lat="39.920036""#, r#"lat="39.9200135""#);
+        let (_, st) = crate::build_from_osm(&tiny, &Default::default()).unwrap();
+        assert_eq!(st.features.get("open shelters (roof on posts)"), Some(&1));
+        // a lean-to keeps its walls: still a building
+        let lean = xml.replace("picnic_shelter", "lean_to");
+        let (_, st) = crate::build_from_osm(&lean, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
     }
 
     #[test]
