@@ -3833,6 +3833,14 @@ mod tests {
             "{:?}",
             st.features
         );
+        // a gazebo mapped as a multipolygon (tags on the relation) stays a building: drawn once
+        let mp = r#"<osm><node id="1" lat="39.92" lon="32.85"/><node id="2" lat="39.92" lon="32.85007"/>
+<node id="3" lat="39.920036" lon="32.85007"/><node id="4" lat="39.920036" lon="32.85"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
+<relation id="20"><member type="way" ref="10" role="outer"/><tag k="type" v="multipolygon"/><tag k="building" v="gazebo"/></relation></osm>"#;
+        let (_, st) = crate::build_from_osm(mp, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+        assert!(!st.features.contains_key("open shelters (roof on posts)"));
         // a lean-to keeps its walls: still a building
         let lean = xml.replace("picnic_shelter", "lean_to");
         let (_, st) = crate::build_from_osm(&lean, &Default::default()).unwrap();
