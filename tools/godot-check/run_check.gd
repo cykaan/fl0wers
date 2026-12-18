@@ -45,7 +45,6 @@ func _initialize() -> void:
 			empty += 1
 			print("  empty mesh: ", mi.name)
 	print("empty meshes: ", empty)
-	print("-- before pack")
 	print("collision shapes: ", top.find_children("*", "CollisionShape3D", true, false).size())
 	var nav := top.get_node_or_null("Navigation") as NavigationRegion3D
 	if nav:
@@ -70,5 +69,22 @@ func _initialize() -> void:
 	var packed := PackedScene.new()
 	print("pack: ", packed.pack(root))
 	print("save: ", ResourceSaver.save(packed, "res://test_level.tscn"))
-	print("-- before quit")
-	quit(0)
+	# what must hold, for CI: fail with a message for each that does not
+	var bad := []
+	var meshes := level.find_children("*", "MeshInstance3D", true, false).size()
+	if meshes == 0:
+		bad.append("no meshes in the level")
+	if empty > 0:
+		bad.append("%d empty meshes" % empty)
+	if top.find_children("*", "CollisionShape3D", true, false).size() != meshes:
+		bad.append("not every mesh has collision")
+	if nav == null or nav.navigation_mesh.get_polygon_count() == 0:
+		bad.append("no navigation mesh")
+	if spawns.is_empty():
+		bad.append("no spawns")
+	if hit != spawns.size():
+		bad.append("%d of %d spawns over ground" % [hit, spawns.size()])
+	for b in bad:
+		printerr("[check] FAILED: ", b)
+	print("[check] ", "ok" if bad.is_empty() else "failed")
+	quit(0 if bad.is_empty() else 1)
