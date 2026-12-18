@@ -99,11 +99,15 @@ pub fn build(
     let mut d = Drawn::default();
     let xy = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
     let kinds = ["rail", "light_rail", "tram", "narrow_gauge"];
-    // every track, wired or not, for the masts to keep clear of
+    // every track on the ground, wired or not, for the masts to keep clear of (a line in a
+    // tunnel or up on a viaduct takes no room where a mast stands)
     let mut tracks: Vec<(P2, P2)> = Vec::new();
     let mut wired: Vec<(&Tags, Vec<P2>)> = Vec::new();
     for w in &osm.ways {
         if !on(&w.tags, "railway", &kinds) && !on(&w.tags, "railway", &["subway", "monorail"]) {
+            continue;
+        }
+        if off_ground(&w.tags) {
             continue;
         }
         let Some(mut line) = w.refs.iter().map(xy).collect::<Option<Vec<P2>>>() else {
@@ -113,7 +117,6 @@ pub fn build(
         tracks.extend(line.windows(2).map(|s| (s[0], s[1])));
         if on(&w.tags, "railway", &kinds)
             && on(&w.tags, "electrified", &["contact_line"])
-            && !off_ground(&w.tags)
             && !skip.contains(&w.id)
             && line.len() >= 2
         {
@@ -264,6 +267,37 @@ mod tests {
         assert!(zs.iter().any(|z| *z > 6.8));
         assert!(zs.iter().all(|z| *z > 5.7 && *z < 7.1), "{zs:?}");
         assert_eq!(d.counts.get("km of overhead line"), Some(&1));
+    }
+
+    #[test]
+    fn a_line_underground_does_not_push_masts_away() {
+        // a single tram line, and a subway 3 m to its side in a tunnel: masts on both sides
+        // as if the subway were not there (the first side tried, left of the tram, is free)
+        let dlat = 3.0 / 111_195.0;
+        let body = |tunnel: &str| {
+            format!(
+                r#"<node id="1" lat="39.92" lon="32.847"/><node id="2" lat="39.92" lon="32.85285"/>
+<node id="3" lat="{}" lon="32.847"/><node id="4" lat="{}" lon="32.85285"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="railway" v="tram"/><tag k="electrified" v="contact_line"/></way>
+<way id="11"><nd ref="3"/><nd ref="4"/><tag k="railway" v="subway"/>{tunnel}</way>"#,
+                39.92 + dlat,
+                39.92 + dlat
+            )
+        };
+        let mast_ys = |d: &Drawn| -> Vec<f32> {
+            d.masts
+                .positions
+                .iter()
+                .filter(|p| p[2] < 0.5)
+                .map(|p| p[1])
+                .collect()
+        };
+        // underground: masts on the left (north), where the subway runs below
+        let d = run(&body(r#"<tag k="tunnel" v="yes"/><tag k="layer" v="-1"/>"#));
+        assert!(mast_ys(&d).iter().all(|y| *y > 2.0), "{:?}", mast_ys(&d));
+        // on the ground: pushed to the south side
+        let d = run(&body(""));
+        assert!(mast_ys(&d).iter().all(|y| *y < -2.0), "{:?}", mast_ys(&d));
     }
 
     #[test]
