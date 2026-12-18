@@ -34,6 +34,37 @@ pub fn open_shelter(t: &Tags) -> bool {
             && !is(t, "building", &["house", "hut", "cabin", "shed", "garage"])
 }
 
+/// A roof with no walls under it (`building=roof`: a fuel station's canopy, a covered yard,
+/// a carport roof), drawn on columns like `man_made=canopy`. Only ways: one in a
+/// multipolygon relation stays a building.
+pub fn walls_free_roof(t: &Tags) -> bool {
+    is(t, "building", &["roof"])
+}
+
+/// Where a canopy of `len` along `u` by `wid`, centred at `c`, has its columns: one row
+/// down the middle (two, at a quarter of the width in from each side, over 10 m wide), one
+/// every 8 m along it (a metre in from each end).
+pub(crate) fn canopy_columns(c: P2, u: P2, len: f64, wid: f64) -> Vec<P2> {
+    let v = [-u[1], u[0]];
+    let cols = ((len - 2.0) / 8.0).floor().max(0.0) as usize + 1;
+    let rows: &[f64] = if wid > 10.0 { &[-0.25, 0.25] } else { &[0.0] };
+    let mut out = Vec::new();
+    for i in 0..cols {
+        let a = if cols == 1 {
+            0.0
+        } else {
+            -(len - 2.0) / 2.0 + (len - 2.0) * i as f64 / (cols - 1) as f64
+        };
+        for &f in rows {
+            out.push([
+                c[0] + u[0] * a + v[0] * f * wid,
+                c[1] + u[1] * a + v[1] * f * wid,
+            ]);
+        }
+    }
+    out
+}
+
 /// One output node: name, material name, colour (sRGB), roughness, mesh.
 pub struct Layer {
     pub name: &'static str,
@@ -759,7 +790,7 @@ fn row_strip(a: P2, b: P2, w: f64, z: &dyn Fn(P2) -> f64, m: &mut Mesh) {
 
 /// The smallest rectangle around a ring (rotating calipers over its edges): centre, unit
 /// long axis, length and width.
-fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
+pub(crate) fn min_rect(ring: &[P2]) -> Option<(P2, P2, f64, f64)> {
     let n = ring.len();
     let mut best: Option<(f64, P2, P2, f64, f64)> = None;
     for i in 0..n {
@@ -2076,7 +2107,8 @@ pub fn build(
     for w in &osm.ways {
         let t = &w.tags;
         let shelter = open_shelter(t) && !in_building_relation.contains(&w.id);
-        if !(shelter || is(t, "man_made", &["canopy"]) && !t.contains_key("building"))
+        let roof_only = walls_free_roof(t) && !in_building_relation.contains(&w.id);
+        if !(shelter || roof_only || is(t, "man_made", &["canopy"]) && !t.contains_key("building"))
             || w.refs.len() < 4
             || w.refs.first() != w.refs.last()
         {
@@ -2177,26 +2209,16 @@ pub fn build(
             *f.counts.entry("open shelters (roof on posts)").or_default() += 1;
             continue;
         }
-        let h = num(t, "height").unwrap_or(4.5).clamp(2.5, 15.0);
+        // its underside: min_height, else 0.4 m under height, else 4.5 m
+        let h = num(t, "min_height")
+            .or_else(|| num(t, "height").map(|h| h - 0.4))
+            .unwrap_or(4.5)
+            .clamp(2.2, 15.0);
         let m = bins.get("canopies", "canopy_metal", [0.82, 0.83, 0.84], 0.6);
         solid(m, &ring, g + h, g + h + 0.4);
-        let v = [-u[1], u[0]];
-        let cols = ((len - 2.0) / 8.0).floor().max(0.0) as usize + 1;
-        let rows: &[f64] = if wid > 10.0 { &[-0.25, 0.25] } else { &[0.0] };
-        for i in 0..cols {
-            let a = if cols == 1 {
-                0.0
-            } else {
-                -(len - 2.0) / 2.0 + (len - 2.0) * i as f64 / (cols - 1) as f64
-            };
-            for &f in rows {
-                let q = [
-                    c[0] + u[0] * a + v[0] * f * wid,
-                    c[1] + u[1] * a + v[1] * f * wid,
-                ];
-                if inside(&ring, q) {
-                    solid(m, &ngon(q[0], q[1], 0.2, 8), gz(q[0], q[1]), g + h);
-                }
+        for q in canopy_columns(c, u, len, wid) {
+            if inside(&ring, q) {
+                solid(m, &ngon(q[0], q[1], 0.2, 8), gz(q[0], q[1]), g + h);
             }
         }
         *f.counts.entry("canopies").or_default() += 1;

@@ -17,6 +17,7 @@ pub mod evidence;
 pub mod facade;
 pub mod features;
 pub mod footprints;
+pub mod fuel;
 pub mod gameplay;
 pub mod glb;
 pub mod groundcover;
@@ -478,7 +479,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canopies_silos_and_tanks() {
-        // a 30 x 12 m canopy at 5 m, a silo node 20 m tall, a tank outline without a height
+        // a 30 x 12 m canopy 5 m high (its top: OSM's height), a silo node 20 m tall, a tank outline without a height
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
 <node id="1" lat="38.3490" lon="38.3090"/><node id="2" lat="38.3504" lon="38.3112"/>
 <way id="5"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way>
@@ -493,7 +494,7 @@ pub(crate) mod tests {
         let (sc, _) = build_from_osm(osm, &BuildOptions::default()).unwrap();
         let part = |n: &str| sc.parts.iter().find(|p| p.name.starts_with(n)).unwrap();
         let canopy = part("canopies").mesh.bounds().unwrap();
-        assert!((canopy.1[2] - 5.4).abs() < 0.05, "slab top {:?}", canopy);
+        assert!((canopy.1[2] - 5.0).abs() < 0.05, "slab top {:?}", canopy);
         assert!(canopy.0[2] < 0.1, "columns reach the ground");
         // the silo (20 m and a low cone) and the tank (10 m by default, as wide as drawn)
         let tanks = part("silos_tanks").mesh.bounds().unwrap();

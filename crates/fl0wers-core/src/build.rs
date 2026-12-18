@@ -304,6 +304,9 @@ pub struct BuildOptions {
     pub guess_airfield_markings: bool,
     /// Speed limit signs where a road's limit changes (on by default; see speedsigns.rs).
     pub guess_speed_signs: bool,
+    /// Pump islands (and, where none is mapped, a canopy) at fuel stations (on by default;
+    /// see fuel.rs).
+    pub guess_fuel_stations: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -369,6 +372,7 @@ impl Default for BuildOptions {
             guess_crossing_signs: true,
             guess_airfield_markings: true,
             guess_speed_signs: true,
+            guess_fuel_stations: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1427,9 +1431,13 @@ fn build_map(
     };
     let ways_by_id: BTreeMap<i64, &crate::osm::Way> = osm.ways.iter().map(|w| (w.id, w)).collect();
     for w in &osm.ways {
-        // an open shelter mapped as a building way is drawn as a roof on posts (features.rs);
-        // one mapped as a multipolygon stays a building, as the shelter drawing reads ways only
-        if !is_bld(&w.tags) || crate::features::open_shelter(&w.tags) {
+        // an open shelter mapped as a building way is drawn as a roof on posts, and a roof with
+        // no walls (building=roof) as a canopy on columns (features.rs); one mapped as a
+        // multipolygon stays a building, as those drawings read ways only
+        if !is_bld(&w.tags)
+            || crate::features::open_shelter(&w.tags)
+            || crate::features::walls_free_roof(&w.tags)
+        {
             continue;
         }
         match clean_ring(&w.refs, true) {
@@ -1890,6 +1898,48 @@ fn build_map(
                 "sign_paint",
                 [0.05, 0.05, 0.05],
                 d.black,
+            ),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.6,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
+    // Fuel stations: pump islands, and a canopy where none is mapped (fuel.rs; guessed)
+    if opts.guess_fuel_stations {
+        let d = crate::fuel::build(osm, &proj, &gz, &clip_ok, &|t: &Tags| {
+            road_width(t).unwrap_or(6.0)
+        });
+        for (name, material, color, mesh) in [
+            ("fuel_islands", "concrete", [0.70, 0.69, 0.66], d.islands),
+            ("fuel_pumps", "street_metal", [0.88, 0.88, 0.86], d.pumps),
+            ("fuel_pump_faces", "sign_paint", [0.08, 0.09, 0.10], d.faces),
+            (
+                "fuel_canopies",
+                "canopy_metal",
+                [0.93, 0.93, 0.92],
+                d.canopy,
+            ),
+            (
+                "fuel_canopy_bands",
+                "sign_paint",
+                [0.10, 0.45, 0.30],
+                d.fascia,
+            ),
+            (
+                "fuel_canopy_columns",
+                "street_metal",
+                [0.80, 0.80, 0.80],
+                d.columns,
             ),
         ] {
             if !mesh.indices.is_empty() {
