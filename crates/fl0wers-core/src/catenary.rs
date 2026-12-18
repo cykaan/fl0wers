@@ -266,7 +266,9 @@ mod tests {
         assert!(zs.iter().any(|z| (z - 5.77).abs() < 0.05));
         assert!(zs.iter().any(|z| *z > 6.8));
         assert!(zs.iter().all(|z| *z > 5.7 && *z < 7.1), "{zs:?}");
-        assert_eq!(d.counts.get("km of overhead line"), Some(&1));
+        // two 500 m tracks
+        let m = *d.counts.get("metres of overhead line").unwrap();
+        assert!((995..=1005).contains(&m), "{m}");
     }
 
     #[test]
