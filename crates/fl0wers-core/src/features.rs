@@ -2021,7 +2021,9 @@ pub fn build(
         if let Some(q) = clip {
             ring = clip_poly(&ring, q);
         }
-        if ring.len() < 3 || mesh::signed_area(&ring).abs() < 4.0 {
+        // (a shelter however small: it is skipped as a point below, so it must be drawn here)
+        let min_area = if shelter { 0.5 } else { 4.0 };
+        if ring.len() < 3 || mesh::signed_area(&ring).abs() < min_area {
             continue;
         }
         if mesh::signed_area(&ring) < 0.0 {
@@ -3861,6 +3863,12 @@ mod tests {
             "{:?}",
             st.features
         );
+        // a tiny one (1.5 x 1.5 m) is still drawn
+        let tiny = xml
+            .replace(r#"lon="32.85007""#, r#"lon="32.850018""#)
+            .replace(r#"lat="39.920036""#, r#"lat="39.9200135""#);
+        let (_, st) = crate::build_from_osm(&tiny, &Default::default()).unwrap();
+        assert_eq!(st.features.get("open shelters (roof on posts)"), Some(&1));
         // a lean-to keeps its walls: still a building
         let lean = xml.replace("picnic_shelter", "lean_to");
         let (_, st) = crate::build_from_osm(&lean, &Default::default()).unwrap();
