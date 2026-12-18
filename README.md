@@ -42,16 +42,16 @@ evidence, with its storeys, windows and shop fronts where they really are.*
 
 ## A real run
 
-Measured on 14 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned:
+Measured on 18 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned:
 
 | Place | What came out | Time |
 | --- | --- | --- |
-| Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 71 buildings, 9 roads (3.4 km), 80 trees, 36,856 triangles, a 2.3 MB `.glb` | **27 ms** |
-| Same, with `--interiors` | 67 buildings you can walk into: 261 floors, 1,605 rooms, shops fitted for their trade | 9.3 MB `.glb` |
-| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 100,375 triangles, 84 m of height | **43 ms** |
-| Konak Square, İzmir, with props | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **5 ms** |
+| Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 71 buildings, 9 roads (3.4 km), 80 trees, 41,404 triangles, a 2.6 MB `.glb` | **32 ms** |
+| Same, with `--interiors` | 67 buildings you can walk into: 261 floors, 1,605 rooms, shops fitted for their trade | 10.0 MB `.glb` |
+| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 117,758 triangles, 84 m of height | **66 ms** |
+| Konak Square, İzmir, with props | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **6 ms** |
 
-Building a whole city for a game: all of Malatya as one game scene went from **27 MB to 9.5 MB**. In Levent (1 km², 841
+Building a whole city for a game (measured on 14 December): all of Malatya as one game scene went from **27 MB to 9.5 MB**. In Levent (1 km², 841
 buildings), fitting out only the buildings within 150 m of the player took the level from
 **1.16 M to 0.43 M triangles**.
 
@@ -85,6 +85,21 @@ Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hi
   Ministries get a minister's office.
 - **Everything else on the map.** Bridges and viaducts, footbridges, rail and tram lines, kiosks,
   bus stops, benches, lamps, signs, walls, parks, water, real trees by species and season.
+- **Sport and play.** Stadiums with football markings, goals, tartan tracks and roofed stands
+  (stepped seating beside the pitch); basketball and tennis courts; outdoor pools; playgrounds with
+  swings, slides, seesaws and climbing frames.
+- **Streets in detail.** Road surfaces, lane markings by road class, zebra crossings, sidewalks
+  with kerb corners, speed limit signs where the limit changes, speed cameras, painted car park
+  bays, multi-storey car parks with open decks, gates, boom barriers and turnstiles.
+- **Rail and air.** Raised platforms, level crossings with barriers, buffer stops, overhead lines
+  over electrified track, airfields with runways, taxiways, aprons and helipads in standard
+  markings.
+- **Power and industry.** Lattice pylons with sagging wires, canopies, silos and storage tanks.
+- **Roofs of Turkish towns.** Solar water heaters in tidy rows, tanks and antennas on blocks of
+  flats; blocks the map says nothing about get balconies, colour and 4 to 7 storeys.
+- **The land around.** Sea, fields, orchards and vineyards in rows, cemeteries with headstones in
+  rows, canals with concrete sides, open shelters; walls and roofs take their colour from
+  `building:material` and `roof:material`.
 - **What the map forgot.** Lamps, benches and signs that Mapillary located from many street
   photos, where the map is silent.
 - **Props.** Fountains, statues, clock towers, ATMs, metro entrances, modelled with
@@ -92,6 +107,13 @@ Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hi
   pose, height, plinth and material.
 - **A level for a game, not just a picture.** Walkable grid, cover points along walls, loot at
   doors, spawn points, streamable rooms, data for Unreal PCG.
+
+| | |
+| --- | --- |
+| ![İTÜ Stadium, Maslak, İstanbul: a marked pitch, goals and stepped stands](docs/preview_stadium_itu.png) | ![Tulga airfield, Malatya: runway thresholds, centre lines and a taxiway](docs/preview_airfield_malatya.png) |
+| *İTÜ Stadium, Maslak, İstanbul* | *Tulga airfield, Malatya* |
+| ![Blocks of flats on Kuzey Kuşak Yolu, Malatya: solar water heaters and tanks on the roofs, a pylon carrying a transmission line](docs/preview_roofs_malatya.png) | ![The Fevzipaşa–Kurtalan railway crossing Anayurt Bulvarı, Malatya: crossing signs, overhead line masts and wire](docs/preview_level_crossing_malatya.png) |
+| *Kuzey Kuşak Yolu, Malatya, under a transmission line* | *Fevzipaşa–Kurtalan railway at Anayurt Bulvarı, Malatya* |
 
 ![Sultanahmet, built by an agent with one call](docs/sultanahmet_mcp.png)
 
@@ -115,7 +137,12 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
 
 - **It can't invent what nobody mapped.** Fl0wers is as good as OpenStreetMap is in that place.
   Where the map says too little, a building is drawn plain (no balconies or shop fronts that
-  could be wrong), and the report says so.
+  could be wrong), and the report says so. A few common things are guessed on purpose: Turkish
+  blocks of flats the map leaves blank, the heaters on their roofs, lane paint and sidewalks on
+  streets, crossing and speed limit signs, airfield paint. Each guess is counted apart in the
+  report and has a switch to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
+  `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
+  `--no-guessed-airfield-markings`).
 - **It isn't a modelling tool.** Special objects come from [Sculta-TR](https://github.com/cykaan/sculta-tr);
   Fl0wers places them.
 - **It isn't a game engine.** It writes standard `.glb` files and engine packages. Your engine
@@ -136,7 +163,7 @@ page, or build it:
 cargo install --git https://github.com/cykaan/fl0wers fl0wers-cli
 ```
 
-One small binary (about 4.7 MB), nothing else to install. For street photos, get a free
+One small binary (about 5 MB), nothing else to install. For street photos, get a free
 [Mapillary token](https://www.mapillary.com/dashboard/developers) and put it in
 `~/.config/fl0wers/mapillary_token.txt` (Windows: `%APPDATA%\Fl0wers\mapillary_token.txt`),
 outside any project you share.
