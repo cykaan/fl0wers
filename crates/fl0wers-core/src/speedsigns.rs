@@ -86,6 +86,13 @@ pub fn signed_limit(t: &Tags) -> Option<u32> {
 /// one, else the text as given (a limit by law such as `TR:urban`).
 fn limit(t: &Tags) -> Option<String> {
     let v = t.get("maxspeed")?.trim();
+    // miles an hour, in km/h (a road in mph and one in km/h at the same speed are alike)
+    if let Some(m) = v
+        .strip_suffix("mph")
+        .and_then(|m| m.trim().parse::<f64>().ok())
+    {
+        return Some(((m * 1.609_344).round() as u32).to_string());
+    }
     let n = v.trim_end_matches("km/h").trim();
     // Turkey's limits by law, so a road tagged `TR:urban` meets a road tagged 50 as the same
     let by_law = |z: &str| match z {
@@ -329,7 +336,12 @@ pub fn build(
             } else {
                 line.iter().rev().copied().collect()
             };
-            let Some((p, v)) = along(&path, 15.0) else {
+            // 15 m in, or half way along a shorter road
+            let len: f64 = path
+                .windows(2)
+                .map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]))
+                .sum();
+            let Some((p, v)) = along(&path, (len / 2.0).min(15.0)) else {
                 continue;
             };
             if !in_clip(p) {
@@ -439,6 +451,29 @@ mod tests {
     fn limits_by_law_and_one_way_roads() {
         // the same limit written two ways is no change: no sign
         assert!(run(&two("50 km/h", "")).counts.is_empty());
+        // a limit in mph gets no sign (the figures are km/h), but its road still differs from
+        // the 50 by its real speed: 30 mph is 48 km/h, so the 50 gets its sign
+        let d = run(&two("30 mph", ""));
+        assert_eq!(d.counts.get(SIGNS), Some(&1));
+        let d = run(&two("31 mph", ""));
+        assert!(d.counts.is_empty(), "31 mph is 50 km/h: {:?}", d.counts);
+        // a road shorter than 15 m gets its sign half way along
+        let short = two("70", "").replace(
+            r#"lat="39.93" lon="32.85""#,
+            r#"lat="39.92009" lon="32.85""#,
+        );
+        let d = run(&short);
+        let north: Vec<f32> = d
+            .poles
+            .positions
+            .iter()
+            .filter(|p| p[1] > 0.0 && p[2] < 0.1)
+            .map(|p| p[1])
+            .collect();
+        assert!(
+            !north.is_empty() && north.iter().all(|y| *y > 3.0 && *y < 7.0),
+            "{north:?}"
+        );
         // nor is Turkey's urban limit by law written by its name next to a 50
         assert!(run(&two("TR:urban", "")).counts.is_empty());
         // a limit by law (the urban 50) has no sign of its own, though traffic comes onto it
