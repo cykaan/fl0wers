@@ -5,7 +5,7 @@
 //! (where features.rs stands them: down its middle, every 8 m).
 //!
 //! - Under a mapped canopy (`building=roof`, or `man_made=canopy`, inside the station's area
-//!   or, for a point, holding it or within 30 m of it).
+//!   or, for a point, holding it, or within 30 m of it and 30 to 2500 m² in area).
 //! - With none: a canopy is guessed too, 16 by 9 m, its long side along the nearest road
 //!   (within 40 m), kept clear of every building and 3 m clear of the road (room for a
 //!   sidewalk): in the forecourt between
@@ -284,20 +284,23 @@ pub fn build(
         if !in_clip(p) {
             continue;
         }
-        // its canopy: inside the area, or holding the point or within 30 m of it
+        // its canopy: inside the area, or holding the point (any size features.rs draws, 4 m²
+        // and up), or near it: within 30 m and of a fuel canopy's size (30 to 2500 m²; not a
+        // neighbour's carport)
         let canopy = canopies
             .iter()
             .enumerate()
             .filter(|(i, c)| {
                 let a = area(c);
                 !used.contains(i)
-                    && (30.0..=2500.0).contains(&a)
+                    && a >= 4.0
                     && match &ring {
                         Some(r) => inside(r, centroid(c)),
                         None => {
                             inside(c, p) || {
                                 let m = centroid(c);
                                 (m[0] - p[0]).hypot(m[1] - p[1]) < 30.0
+                                    && (30.0..=2500.0).contains(&a)
                             }
                         }
                     }
@@ -446,6 +449,19 @@ mod tests {
                 .get("fuel stations (pumps under their mapped canopy)"),
             Some(&1)
         );
+    }
+
+    #[test]
+    fn a_small_canopy_over_the_point_is_claimed() {
+        // a 6 x 4 m building=roof holding the point (24 m²), a road close by: no second roof
+        let d = run(&format!(
+            r#"{ROAD}<node id="11" lat="39.92020" lon="32.84997"/><node id="12" lat="39.92020" lon="32.85004"/>
+<node id="13" lat="39.92024" lon="32.85004"/><node id="14" lat="39.92024" lon="32.84997"/>
+<way id="20"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="building" v="roof"/></way>
+<node id="5" lat="39.92022" lon="32.85000"><tag k="amenity" v="fuel"/></node>"#
+        ));
+        assert_eq!(d.counts.get(CANOPIES), None);
+        assert_eq!(d.counts.get(PUMPS), Some(&1));
     }
 
     #[test]
