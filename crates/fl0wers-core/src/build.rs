@@ -1422,8 +1422,11 @@ fn build_map(
 
     // 1. Collect building candidates from ways and multipolygon relations.
     let mut cands: Vec<Candidate> = Vec::new();
+    // (an open shelter mapped as a building is drawn as a roof on posts, features.rs)
     let is_bld = |t: &Tags| {
-        (t.contains_key("building") || t.contains_key("building:part")) && !underground(t)
+        (t.contains_key("building") || t.contains_key("building:part"))
+            && !underground(t)
+            && !crate::features::open_shelter(t)
     };
     let ways_by_id: BTreeMap<i64, &crate::osm::Way> = osm.ways.iter().map(|w| (w.id, w)).collect();
     for w in &osm.ways {
