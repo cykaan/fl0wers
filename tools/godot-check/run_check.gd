@@ -76,8 +76,21 @@ func _initialize() -> void:
 		bad.append("no meshes in the level")
 	if empty > 0:
 		bad.append("%d empty meshes" % empty)
-	if top.find_children("*", "CollisionShape3D", true, false).size() != meshes:
-		bad.append("not every mesh has collision")
+	# every mesh has collision but the parts the manifest lists as having none, which have none
+	var man = JSON.parse_string(FileAccess.get_file_as_string(dir + "/fl0wers_godot.json"))
+	var quiet := {}
+	for n in man.get("no_collision", []):
+		quiet[str(n)] = true
+	var want := 0
+	for mi in level.find_children("*", "MeshInstance3D", true, false):
+		var b := String(mi.name).get_slice("__", 0)
+		var pb := String(mi.get_parent().name).get_slice("__", 0)
+		if not (quiet.has(b) or quiet.has(pb)):
+			want += 1
+	var got := top.find_children("*", "CollisionShape3D", true, false).size()
+	print("collision expected: ", want, " (", meshes - want, " without)")
+	if got != want:
+		bad.append("%d collision shapes, %d expected" % [got, want])
 	if nav == null or nav.navigation_mesh.get_polygon_count() == 0:
 		bad.append("no navigation mesh")
 	if spawns.is_empty():

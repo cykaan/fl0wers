@@ -16,6 +16,10 @@ class _Props:
     def set_editor_property(self, k, v): self.__dict__["_p_" + k] = v
     def get_editor_property(self, k): return self.__dict__.get("_p_" + k)
 class CollisionTraceFlag: CTF_USE_COMPLEX_AS_SIMPLE = "complex_as_simple"
+class CollisionEnabled: NO_COLLISION = "no_collision"; QUERY_AND_PHYSICS = "query_and_physics"
+class StaticMeshComponent(_Props):
+    def __init__(self): self.collision = CollisionEnabled.QUERY_AND_PHYSICS
+    def set_collision_enabled(self, c): self.collision = c
 class BodySetup(_Props): pass
 class NaniteSettings(_Props):
     def __init__(self):
@@ -76,6 +80,7 @@ class EditorAssetLibrary:
 class Actor(_Props):
     def __init__(self, cls, loc, rot, mesh=None):
         self.cls, self.loc, self.rot, self.mesh = cls, loc, rot, mesh
+        self.static_mesh_component = StaticMeshComponent()
         self.set_editor_property("tags", [])
     def set_actor_label(self, l): self.label = l
     def set_folder_path(self, f): self.folder = f

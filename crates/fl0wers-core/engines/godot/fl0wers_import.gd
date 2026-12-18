@@ -69,9 +69,17 @@ func build(root: Node, dir: String) -> void:
 		body.name = "Collision"
 		holder.add_child(body)
 		body.owner = root
+		# paint, patches, wires and tree crowns get none (the manifest's no_collision): they
+		# would only add walkable faces overlapping the road or ground under them
+		var skip := {}
+		for n in man.get("no_collision", []):
+			skip[str(n)] = true
 		for mi in level.find_children("*", "MeshInstance3D", true, false):
 			var m := mi as MeshInstance3D
-			if m.mesh == null:
+			# (a part split into cells is named <part>__<cell>)
+			var base := String(m.name).get_slice("__", 0)
+			var pbase := String(m.get_parent().name).get_slice("__", 0)
+			if m.mesh == null or skip.has(base) or skip.has(pbase):
 				continue
 			var cs := CollisionShape3D.new()
 			cs.name = m.name

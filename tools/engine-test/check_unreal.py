@@ -54,4 +54,14 @@ last_run = unreal.INSTANCED[len(unreal.INSTANCED) - len(models):] if models else
 assert sum(len(c.instances) for c in last_run) == want, ([len(c.instances) for c in last_run], want)
 assert len([a for a in level if "fl0wers_prop" in _tags(a)]) == len(models)
 assert not any(a.mesh is not None and a.mesh.get_name().startswith("SM_prop_") for a in level), "prop mesh spawned at the origin"
+# paint, patches, wires and tree crowns have their collision off; nothing else does
+import re  # noqa: E402
+off = set(man.get("no_collision", []))
+for a in level:
+    if a.mesh is None:
+        continue
+    base = re.sub(r"^(SM_)+", "", a.mesh.get_name()).split("__")[0]
+    quiet = a.static_mesh_component.collision == unreal.CollisionEnabled.NO_COLLISION
+    assert quiet == (base in off), (base, quiet)
+assert "ground" not in off, off
 print(dict(kinds), "props", want)

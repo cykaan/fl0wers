@@ -25,6 +25,7 @@ public static class Fl0wersImporter
         public string glb; public string attribution; public string fl0wers;
         public Box ground_bounds;
         public List<Mark> spawns; public List<Mark> cover; public List<Mark> loot; public List<Room> rooms;
+        public List<string> no_collision;
     }
 
     [MenuItem("Tools/Fl0wers/Import Level...")]
@@ -60,8 +61,13 @@ public static class Fl0wersImporter
         level.name = "Level";
         level.transform.SetParent(top.transform, false);
         foreach (var t in level.GetComponentsInChildren<Transform>(true)) t.gameObject.isStatic = true;
+        // paint, patches, wires and tree crowns get no collider (the manifest's no_collision):
+        // as walkable faces they would only overlap the road or ground under them
+        var quiet = new HashSet<string>(man.no_collision ?? new List<string>());
         foreach (var mf in level.GetComponentsInChildren<MeshFilter>(true))
         {
+            if (Quiet(quiet, mf.gameObject.name) || (mf.transform.parent != null && Quiet(quiet, mf.transform.parent.name)))
+                continue;
             var mc = mf.gameObject.AddComponent<MeshCollider>();
             mc.sharedMesh = mf.sharedMesh;
         }
@@ -76,6 +82,13 @@ public static class Fl0wersImporter
             foreach (var r in man.rooms) rooms.Add(new Mark { pos = r.centre, yaw = 0, kind = r.kind, way = r.way });
         n += Place(top, "Rooms", "room", rooms, flip, 0f);
         Debug.Log("[Fl0wers] placed the level and " + n + " markers. Map data: " + man.attribution);
+    }
+
+    // a part's name without the "__<cell>" a level split into cells adds
+    static bool Quiet(HashSet<string> quiet, string name)
+    {
+        int cut = name.IndexOf("__", System.StringComparison.Ordinal);
+        return quiet.Contains(cut < 0 ? name : name.Substring(0, cut));
     }
 
     static int Place(GameObject top, string folder, string category, List<Mark> items, float flip, float lift)
