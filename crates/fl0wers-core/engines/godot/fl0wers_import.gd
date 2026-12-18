@@ -103,6 +103,9 @@ func build(root: Node, dir: String) -> void:
 		var region := holder as NavigationRegion3D
 		region.bake_navigation_mesh(false)
 		_weld(region.navigation_mesh, region)
+		# hand the welded mesh to the navigation server too (the scene saves the resource; the
+		# server should not keep the mesh as baked)
+		NavigationServer3D.region_set_navigation_mesh(region.get_region_rid(), region.navigation_mesh)
 	print("[Fl0wers] done. Map data: ", man.get("attribution", ""))
 
 
