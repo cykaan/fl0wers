@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// A shelter open on its sides: a roof on posts, drawn as such even when the map calls it a
 /// building (`amenity=shelter` with `shelter_type` picnic_shelter, gazebo, sun_shelter,
 /// public_transport or pavilion, or `building=gazebo|pavilion`). A lean-to or hut keeps its walls.
+/// Only shelters mapped as ways: one mapped as a multipolygon relation stays a building.
 pub fn open_shelter(t: &Tags) -> bool {
     is(t, "building", &["gazebo", "pavilion"])
         || is(t, "amenity", &["shelter"])
@@ -1997,9 +1998,16 @@ pub fn build(
     // columns down the middle of its length, every 8 m or so. Open shelters (picnic
     // shelters, gazebos; see `open_shelter`) the same way, lower (2.8 m) and lighter, on a
     // post at each corner, even when the map calls them a building.
+    // ways that outline a building relation: that relation draws them (as a building)
+    let in_building_relation: HashSet<i64> = osm
+        .relations
+        .iter()
+        .filter(|r| is_building(&r.tags))
+        .flat_map(|r| r.members.iter().filter(|m| m.kind == "way").map(|m| m.id))
+        .collect();
     for w in &osm.ways {
         let t = &w.tags;
-        let shelter = open_shelter(t);
+        let shelter = open_shelter(t) && !in_building_relation.contains(&w.id);
         if !(shelter || is(t, "man_made", &["canopy"]) && !t.contains_key("building"))
             || w.refs.len() < 4
             || w.refs.first() != w.refs.last()
@@ -3833,7 +3841,8 @@ mod tests {
             "{:?}",
             st.features
         );
-        // a gazebo mapped as a multipolygon (tags on the relation) stays a building: drawn once
+        // a gazebo mapped as a multipolygon (tags on the relation) stays a building, drawn once
+        // (a known limit: the roof on posts is drawn from ways only)
         let mp = r#"<osm><node id="1" lat="39.92" lon="32.85"/><node id="2" lat="39.92" lon="32.85007"/>
 <node id="3" lat="39.920036" lon="32.85007"/><node id="4" lat="39.920036" lon="32.85"/>
 <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
@@ -3841,6 +3850,16 @@ mod tests {
         let (_, st) = crate::build_from_osm(mp, &Default::default()).unwrap();
         assert_eq!(st.buildings, 1);
         assert!(!st.features.contains_key("open shelters (roof on posts)"));
+        // a shelter way that is also the outline of a building relation: the relation draws it,
+        // once
+        let both = mp.replace(r#"<nd ref="1"/></way>"#, r#"<nd ref="1"/><tag k="amenity" v="shelter"/><tag k="shelter_type" v="picnic_shelter"/></way>"#);
+        let (_, st) = crate::build_from_osm(&both, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+        assert!(
+            !st.features.contains_key("open shelters (roof on posts)"),
+            "{:?}",
+            st.features
+        );
         // a lean-to keeps its walls: still a building
         let lean = xml.replace("picnic_shelter", "lean_to");
         let (_, st) = crate::build_from_osm(&lean, &Default::default()).unwrap();
