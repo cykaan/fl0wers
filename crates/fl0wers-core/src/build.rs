@@ -1804,7 +1804,7 @@ fn build_map(
     }
     // Overhead lines over electrified track (catenary.rs)
     {
-        let d = crate::catenary::build(osm, &proj, &gz, &clip_ok, &feats.skip_ways);
+        let d = crate::catenary::build(osm, &proj, &gz, &clip_ok, &feats.skip_ways, &road_width);
         for (name, material, color, mesh) in [
             (
                 "overhead_masts",
