@@ -13,6 +13,11 @@ godot --headless --path /tmp/gp --import
 godot --headless --path /tmp/gp -s res://run_check.gd
 ```
 
+It ends with `[check] ok`, or with `[check] FAILED: ...` lines and exit code 1 when the level
+has no or empty meshes, a mesh lacks collision, no navigation mesh was baked, or a spawn is
+not over ground. CI runs it on `examples/ornek_mahalle.osm` in the official Godot 4.3 build,
+whose checksum it pins (the `godot` job in `.github/workflows/ci.yml`).
+
 Result in Godot 4.3 (official Linux build), Odunpazarı, Eskişehir, with `--interiors`: the
 script compiles and runs; 239 meshes, each with trimesh collision; navigation mesh baked
 (8 759 polygons); 8 spawns, 1 163 cover, 932 loot and 891 room markers in their groups; the
