@@ -2002,7 +2002,8 @@ pub fn build(
     let in_building_relation: HashSet<i64> = osm
         .relations
         .iter()
-        .filter(|r| is_building(&r.tags))
+        // (the relations build.rs draws: multipolygon or building type, building tags)
+        .filter(|r| is(&r.tags, "type", &["multipolygon", "building"]) && is_building(&r.tags))
         .flat_map(|r| r.members.iter().filter(|m| m.kind == "way").map(|m| m.id))
         .collect();
     for w in &osm.ways {
