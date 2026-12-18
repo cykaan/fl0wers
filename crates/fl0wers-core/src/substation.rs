@@ -1,4 +1,6 @@
-//! Substations (`power=substation`) mapped as an area with no building on it.
+//! Substations (`power=substation`) mapped as an area with no building on it: a closed way,
+//! or a multipolygon relation (its outer pieces joined into rings; its inner ones holes, kept
+//! clear of transformers).
 //!
 //! The map gives the outline; what stands inside is almost never mapped. So, as a guess
 //! (counted apart; `--no-guessed-substations` leaves it off):
@@ -8,8 +10,8 @@
 //! - transformers inside: none guessed where the map puts `power=transformer` points in it
 //!   (those are drawn where mapped); else one for every 250 m² (1 to 6), in a row down the
 //!   middle of the yard's long side, 6 m apart (further rows 5 m to either side when the row
-//!   is full), each 3 m clear of the fence. A yard under 25 m² gets one, unfenced
-//!   (a kiosk).
+//!   is full), each 3 m clear of the fence. A yard under 25 m² gets one, unfenced (a
+//!   kiosk), where it fits inside.
 //!
 //! Nothing for a substation with a building on it (drawn as the building), mapped as a point,
 //! indoors or underground.
@@ -165,7 +167,13 @@ pub fn build(
                 .and_then(|v| v.parse::<i32>().ok())
                 .is_some_and(|l| l < 0)
     };
-    if !osm.ways.iter().any(|w| is_yard(&w.tags)) {
+    let is_area_rel = |t: &Tags| on(t, "type", &["multipolygon"]);
+    if !osm.ways.iter().any(|w| is_yard(&w.tags))
+        && !osm
+            .relations
+            .iter()
+            .any(|r| is_area_rel(&r.tags) && is_yard(&r.tags))
+    {
         return d;
     }
     let xy = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
@@ -182,11 +190,40 @@ pub fn build(
         .filter(|n| on(&n.tags, "power", &["transformer"]))
         .map(|n| proj.xy(n.lat, n.lon))
         .collect();
+    // the yards: (outline as closed node ids, holes, mapped with a barrier tag): ways, and
+    // multipolygon relations (outer pieces joined into rings, inner ones as holes)
+    let ways_by_id: std::collections::HashMap<i64, &crate::osm::Way> =
+        osm.ways.iter().map(|w| (w.id, w)).collect();
+    let mut yards: Vec<(Vec<i64>, Vec<Vec<P2>>, bool)> = Vec::new();
     for w in osm.ways.iter().filter(|w| is_yard(&w.tags)) {
-        if w.refs.len() < 4 || w.refs.first() != w.refs.last() {
-            continue;
+        if w.refs.len() >= 4 && w.refs.first() == w.refs.last() {
+            yards.push((w.refs.clone(), Vec::new(), w.tags.contains_key("barrier")));
         }
-        let Some(ring) = w.refs[..w.refs.len() - 1]
+    }
+    for r in osm
+        .relations
+        .iter()
+        .filter(|r| is_area_rel(&r.tags) && is_yard(&r.tags))
+    {
+        let pieces = |role: &str| -> Vec<Vec<i64>> {
+            r.members
+                .iter()
+                .filter(|m| {
+                    m.kind == "way" && (m.role == role || role == "outer" && m.role.is_empty())
+                })
+                .filter_map(|m| ways_by_id.get(&m.id).map(|w| w.refs.clone()))
+                .collect()
+        };
+        let holes: Vec<Vec<P2>> = crate::build::assemble_rings_pub(pieces("inner"))
+            .iter()
+            .filter_map(|h| h[..h.len() - 1].iter().map(xy).collect())
+            .collect();
+        for outer in crate::build::assemble_rings_pub(pieces("outer")) {
+            yards.push((outer, holes.clone(), r.tags.contains_key("barrier")));
+        }
+    }
+    for (refs, holes, barrier) in yards {
+        let Some(ring) = refs[..refs.len() - 1]
             .iter()
             .map(xy)
             .collect::<Option<Vec<P2>>>()
@@ -202,13 +239,23 @@ pub fn build(
         }
         let g = ring.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
         if a < 25.0 {
-            if inside(&ring, c) && !transformers.iter().any(|&t| inside(&ring, t)) {
+            // only where its fins (1.1 m out from the middle) and plinth stay inside
+            let v = [-u[1], u[0]];
+            let fits = [(-1.6, -1.2), (1.6, -1.2), (1.6, 1.2), (-1.6, 1.2)]
+                .iter()
+                .all(|&(s, t)| {
+                    inside(
+                        &ring,
+                        [c[0] + u[0] * s + v[0] * t, c[1] + u[1] * s + v[1] * t],
+                    )
+                });
+            if fits && !transformers.iter().any(|&t| inside(&ring, t)) {
                 transformer(&mut d, c, g, u);
             }
             continue;
         }
-        let on_fence = w.refs.iter().filter(|r| fenced.contains(r)).count();
-        if !w.tags.contains_key("barrier") && on_fence * 2 < w.refs.len() {
+        let on_fence = refs.iter().filter(|r| fenced.contains(r)).count();
+        if !barrier && on_fence * 2 < refs.len() {
             fence(&mut d, &ring, gz);
             *d.counts.entry(FENCED).or_default() += 1;
         }
@@ -238,8 +285,14 @@ pub fn build(
                 .then(along(p).total_cmp(&along(q)))
         });
         let n = ring.len();
-        let clear =
-            |q: P2| inside(&ring, q) && (0..n).all(|i| seg_d(q, ring[i], ring[(i + 1) % n]) >= 3.0);
+        let clear = |q: P2| {
+            inside(&ring, q)
+                && (0..n).all(|i| seg_d(q, ring[i], ring[(i + 1) % n]) >= 3.0)
+                && holes.iter().all(|h| {
+                    let m = h.len();
+                    !inside(h, q) && (0..m).all(|i| seg_d(q, h[i], h[(i + 1) % m]) >= 3.0)
+                })
+        };
         for q in spots.into_iter().filter(|&q| clear(q)).take(want) {
             transformer(&mut d, q, gz(q[0], q[1]), u);
         }
@@ -281,6 +334,42 @@ mod tests {
             flo[0].abs() < 0.1 && (fhi[2] - 2.5).abs() < 0.05,
             "{flo:?} {fhi:?}"
         );
+    }
+
+    #[test]
+    fn a_multipolygon_yard_with_a_hole() {
+        // the yard as a relation of two outer pieces, a 10 x 10 m hole in its middle
+        let d = run(&format!(
+            r#"{YARD}<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/></way>
+<way id="11"><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
+<node id="31" lat="39.92007" lon="32.85017"/><node id="32" lat="39.92007" lon="32.85029"/>
+<node id="33" lat="39.92016" lon="32.85029"/><node id="34" lat="39.92016" lon="32.85017"/>
+<way id="12"><nd ref="31"/><nd ref="32"/><nd ref="33"/><nd ref="34"/><nd ref="31"/></way>
+<relation id="500"><member type="way" ref="10" role="outer"/><member type="way" ref="11" role="outer"/><member type="way" ref="12" role="inner"/><tag k="type" v="multipolygon"/><tag k="power" v="substation"/></relation>"#
+        ));
+        assert_eq!(d.counts.get(FENCED), Some(&1));
+        // none in the hole (x 14.6 to 24.8, y 7.8 to 17.8): each 3 m clear of it, so even
+        // its plinth (1.6 m out) stays out
+        let n = *d.counts.get(TRANSFORMERS).unwrap();
+        assert!(n >= 2, "{n}");
+        for p in &d.tanks.positions {
+            let (x, y) = (p[0] as f64, p[1] as f64);
+            assert!(
+                !(x > 14.6 && x < 24.8 && y > 7.8 && y < 17.8),
+                "in the hole: {x} {y}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kiosk_too_small_for_a_transformer_gets_none() {
+        // 2 x 2 m
+        let d = run(
+            r#"<node id="1" lat="39.92000" lon="32.85000"/><node id="2" lat="39.92000" lon="32.850023"/>
+<node id="3" lat="39.920018" lon="32.850023"/><node id="4" lat="39.920018" lon="32.85000"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="power" v="substation"/></way>"#,
+        );
+        assert!(d.counts.is_empty(), "{:?}", d.counts);
     }
 
     #[test]
