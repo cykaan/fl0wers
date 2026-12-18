@@ -3910,6 +3910,38 @@ mod tests {
     }
 
     #[test]
+    fn a_road_on_a_bridge_leaves_rows_and_headstones() {
+        // a field and a cemetery side by side, a road crossing both; on the ground it clears
+        // its strip, on a bridge it does not
+        let body = |bridge: &str| {
+            format!(
+                r#"<node id="1" lat="39.9200" lon="32.8500"/><node id="2" lat="39.9200" lon="32.8510"/>
+<node id="3" lat="39.9205" lon="32.8510"/><node id="4" lat="39.9205" lon="32.8500"/>
+<node id="5" lat="39.9210" lon="32.8510"/><node id="6" lat="39.9210" lon="32.8500"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="landuse" v="farmland"/></way>
+<way id="11"><nd ref="4"/><nd ref="3"/><nd ref="5"/><nd ref="6"/><nd ref="4"/><tag k="landuse" v="cemetery"/></way>
+<node id="7" lat="39.9195" lon="32.8505"/><node id="8" lat="39.9215" lon="32.8505"/>
+<way id="12"><nd ref="7"/><nd ref="8"/><tag k="highway" v="residential"/>{bridge}</way>"#
+            )
+        };
+        let count = |b: &str| {
+            let xml = format!("<osm>{}</osm>", body(b));
+            let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+            let n = |k: &str| st.features.get(k).copied().unwrap_or(0);
+            (n("headstones"), n("rows on farmed land"))
+        };
+        let (stones_ground, rows_ground) = count("");
+        let (stones_bridge, rows_bridge) =
+            count(r#"<tag k="bridge" v="yes"/><tag k="layer" v="1"/>"#);
+        assert!(
+            stones_bridge > stones_ground,
+            "{stones_ground} {stones_bridge}"
+        );
+        // on the ground every row is cut in two
+        assert!(rows_ground > rows_bridge, "{rows_ground} {rows_bridge}");
+    }
+
+    #[test]
     fn a_row_stops_where_a_road_crosses_it() {
         // a 100 m row east, a road 8 m wide crossing it north at 40 m
         let road = ([40.0, -50.0], [40.0, 50.0], 4.0);
