@@ -5,13 +5,14 @@
 //! (where features.rs stands them: down its middle, every 8 m).
 //!
 //! - Under a mapped canopy (`building=roof`, or `man_made=canopy`, inside the station's area
-//!   or, for a point, holding it, or within 30 m of it and 30 to 2500 m² in area).
+//!   or, for a point, holding it, or within 30 m of it, 30 to 2500 m² in area and not given
+//!   another use by the map: a bus stop's, a car park's).
 //! - With none: a canopy is guessed too, 16 by 9 m, its long side along the nearest road
 //!   (within 40 m), kept clear of every building and 3 m clear of the road (room for a
 //!   sidewalk). For a point: in the forecourt between the road and the point (which often
 //!   marks the shop), else further back, made smaller to fit down to two thirds. For an
-//!   area: at its middle, made smaller to fit down to half. A station with no room for one
-//!   is left out and counted.
+//!   area: at its middle, made smaller to fit down to half. A station with no room for one,
+//!   or a point with no road within 40 m, is left out and counted.
 //!
 //! Everything here is a guess, counted apart; `--no-guessed-fuel-stations` leaves it off.
 //! Nothing for stations on a roof, on a bridge or underground.
@@ -34,6 +35,7 @@ const CANOPY: (f64, f64, f64) = (16.0, 9.0, 5.0);
 pub const PUMPS: &str = "fuel pumps, guessed (--no-guessed-fuel-stations)";
 pub const CANOPIES: &str = "fuel station canopies, guessed (--no-guessed-fuel-stations)";
 pub const NO_ROOM: &str = "fuel stations left out (no room beside the road for a canopy)";
+pub const NO_ROAD: &str = "fuel stations left out (no road within 40 m to set a canopy by)";
 
 #[derive(Default)]
 pub struct Drawn {
@@ -215,7 +217,9 @@ pub fn build(
     };
     // buildings (to keep a guessed canopy off), and the canopies among them
     let mut buildings: Vec<Vec<P2>> = Vec::new();
-    let mut canopies: Vec<Vec<P2>> = Vec::new();
+    // (with whether it may be taken for a station's when merely near it: not one the map
+    // gives another use, a bus stop's, a car park's)
+    let mut canopies: Vec<(Vec<P2>, bool)> = Vec::new();
     // roads on the ground (not service ways: a station's own driveways run under its
     // canopy), for a station's direction and to keep its canopy off: (a, b, half width)
     let mut roads: Vec<(P2, P2, f64)> = Vec::new();
@@ -225,7 +229,19 @@ pub fn build(
         if t.contains_key("building") || on(t, "man_made", &["canopy"]) {
             if let Some(r) = ring_of(&w.refs) {
                 if on(t, "building", &["roof"]) || on(t, "man_made", &["canopy"]) {
-                    canopies.push(r.clone());
+                    let other_use = [
+                        "public_transport",
+                        "shelter",
+                        "shelter_type",
+                        "parking",
+                        "railway",
+                        "highway",
+                        "bus",
+                    ]
+                    .iter()
+                    .any(|k| t.contains_key(*k))
+                        || t.get("amenity").is_some_and(|a| a != "fuel");
+                    canopies.push((r.clone(), !other_use || is_fuel(t)));
                 }
                 buildings.push(r);
             }
@@ -290,7 +306,7 @@ pub fn build(
         let canopy = canopies
             .iter()
             .enumerate()
-            .filter(|(i, c)| {
+            .filter(|(i, (c, near_ok))| {
                 let a = area(c);
                 !used.contains(i)
                     && a >= 4.0
@@ -299,12 +315,14 @@ pub fn build(
                         None => {
                             inside(c, p) || {
                                 let m = centroid(c);
-                                (m[0] - p[0]).hypot(m[1] - p[1]) < 30.0
+                                *near_ok
+                                    && (m[0] - p[0]).hypot(m[1] - p[1]) < 30.0
                                     && (30.0..=2500.0).contains(&a)
                             }
                         }
                     }
             })
+            .map(|(i, (c, _))| (i, c))
             .min_by(|a, b| {
                 let (ma, mb) = (centroid(a.1), centroid(b.1));
                 (ma[0] - p[0])
@@ -383,7 +401,10 @@ pub fn build(
                         })
                 })
             }
-            (None, None) => None,
+            (None, None) => {
+                *d.counts.entry(NO_ROAD).or_default() += 1;
+                continue;
+            }
         };
         let Some((c, u, k)) = placed else {
             *d.counts.entry(NO_ROOM).or_default() += 1;
@@ -435,15 +456,30 @@ mod tests {
         // a station point under a 20 x 10 m building=roof, the road far away
         let d = run(
             r#"<node id="1" lat="39.92000" lon="32.85000"/><node id="2" lat="39.92000" lon="32.85023"/>
-<node id="3" lat="39.92009" lon="32.85023"/><node id="4" lat="39.92009" lon="32.85000"/>
+<node id="3" lat="39.92012" lon="32.85023"/><node id="4" lat="39.92012" lon="32.85000"/>
 <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="building" v="roof"/></way>
-<node id="5" lat="39.92004" lon="32.85011"><tag k="amenity" v="fuel"/></node>"#,
+<node id="5" lat="39.92006" lon="32.85011"><tag k="amenity" v="fuel"/></node>"#,
         );
         assert!(d.canopy.indices.is_empty());
         assert_eq!(d.counts.get(CANOPIES), None);
-        // 19.6 by 10.0 m: two rows of three columns (as features.rs stands them), an island at
-        // each
-        assert_eq!(d.counts.get(PUMPS), Some(&6));
+        // 19.6 by 13.3 m: an island at each column, as features.rs stands them (two rows of
+        // three over 10 m wide)
+        let ring: Vec<P2> = [
+            (39.92, 32.85),
+            (39.92, 32.85023),
+            (39.92012, 32.85023),
+            (39.92012, 32.85),
+        ]
+        .iter()
+        .map(|&(a, b)| Projection::new(39.92, 32.85).xy(a, b))
+        .collect();
+        let (c, u, len, wid) = min_rect(&ring).unwrap();
+        assert!(wid > 12.0);
+        assert_eq!(
+            d.counts.get(PUMPS),
+            Some(&canopy_columns(c, u, len, wid).len())
+        );
+        assert_eq!(canopy_columns(c, u, len, wid).len(), 6);
         assert_eq!(
             d.counts
                 .get("fuel stations (pumps under their mapped canopy)"),
@@ -462,6 +498,26 @@ mod tests {
         ));
         assert_eq!(d.counts.get(CANOPIES), None);
         assert_eq!(d.counts.get(PUMPS), Some(&1));
+    }
+
+    #[test]
+    fn a_bus_shelter_nearby_is_not_the_station_canopy() {
+        // a 6 x 5 m bus stop canopy 20 m east of the point: the station gets its own
+        let d = run(&format!(
+            r#"{ROAD}<node id="11" lat="39.92011" lon="32.85020"/><node id="12" lat="39.92011" lon="32.85027"/>
+<node id="13" lat="39.92016" lon="32.85027"/><node id="14" lat="39.92016" lon="32.85020"/>
+<way id="20"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/><tag k="man_made" v="canopy"/><tag k="public_transport" v="platform"/></way>
+<node id="5" lat="39.92013" lon="32.85000"><tag k="amenity" v="fuel"/></node>
+<node id="6" lat="39.92100" lon="32.86000"><tag k="amenity" v="fuel"/></node>"#
+        ));
+        assert_eq!(
+            d.counts
+                .get("fuel stations (pumps under their mapped canopy)"),
+            None
+        );
+        assert_eq!(d.counts.get(CANOPIES), Some(&1));
+        // the second point has no road within 40 m
+        assert_eq!(d.counts.get(NO_ROAD), Some(&1));
     }
 
     #[test]
