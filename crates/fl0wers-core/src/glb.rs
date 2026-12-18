@@ -44,6 +44,44 @@ pub fn write(scene: &Scene) -> Vec<u8> {
 
 /// Serialise a scene to GLB bytes, with props written as `props` says.
 pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
+    write_opts(scene, props, false)
+}
+
+/// True when every triangle of `m` is flat-shaded with the normal its own winding gives, so a
+/// viewer that computes flat normals (as glTF asks of it when NORMAL is absent) draws it the
+/// same: leaving the normals out loses nothing.
+pub fn flat_by_winding(m: &crate::mesh::Mesh) -> bool {
+    if m.normals.len() != m.positions.len() || m.indices.is_empty() {
+        return false;
+    }
+    m.indices.chunks(3).all(|t| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| m.positions[i as usize]);
+        let (u, v) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if l < 1e-9 {
+            // a sliver with no face: whatever normal it had, it shows nothing
+            return true;
+        }
+        t.iter().all(|&i| {
+            let s = m.normals[i as usize];
+            (s[0] * n[0] + s[1] * n[1] + s[2] * n[2]) / l > 0.9999
+        })
+    })
+}
+
+/// Serialise a scene to GLB bytes. With `drop_flat_normals`, parts whose normals are exactly
+/// the flat ones their winding gives (`flat_by_winding`: walls, windows, roads, roofs) are
+/// written without NORMAL, which glTF viewers then compute themselves; that saves a third of
+/// those parts' bytes. Smooth parts (tree crowns, domes) keep theirs.
+pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut buffer_views = Vec::new();
     let mut accessors = Vec::new();
@@ -82,15 +120,20 @@ pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
             .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
             .collect();
         let idx_bytes: Vec<u8> = m.indices.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let keep_normals = !(drop_flat_normals && flat_by_winding(m));
         let vp = view(&pos_bytes, 34962, &mut bin);
-        let vn = view(&nor_bytes, 34962, &mut bin);
+        let vn = keep_normals.then(|| view(&nor_bytes, 34962, &mut bin));
         let vi = view(&idx_bytes, 34963, &mut bin);
 
-        let a0 = accessors.len();
+        let a_pos = accessors.len();
         accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi}));
-        accessors.push(
-            json!({"bufferView": vn, "componentType": 5126, "count": nor.len(), "type": "VEC3"}),
-        );
+        let a_nor = vn.map(|vn| {
+            accessors.push(
+                json!({"bufferView": vn, "componentType": 5126, "count": nor.len(), "type": "VEC3"}),
+            );
+            accessors.len() - 1
+        });
+        let a_idx = accessors.len();
         accessors.push(json!({"bufferView": vi, "componentType": 5125, "count": m.indices.len(), "type": "SCALAR"}));
 
         let c = part.material.color;
@@ -118,9 +161,13 @@ pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
                 materials.len() - 1
             }
         };
+        let attributes = match a_nor {
+            Some(n) => json!({"POSITION": a_pos, "NORMAL": n}),
+            None => json!({"POSITION": a_pos}),
+        };
         meshes.push(json!({
             "name": part.name,
-            "primitives": [{"attributes": {"POSITION": a0, "NORMAL": a0 + 1}, "indices": a0 + 2, "material": mi}]
+            "primitives": [{"attributes": attributes, "indices": a_idx, "material": mi}]
         }));
         nodes.push(json!({"name": part.name, "mesh": i}));
     }
@@ -243,4 +290,59 @@ pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(&bin);
     out
+}
+
+#[cfg(test)]
+mod flat_normal_tests {
+    use super::*;
+
+    #[test]
+    fn flat_parts_drop_their_normals_smooth_ones_keep_them() {
+        let (scene, _) = crate::build_from_osm(crate::tests::SAMPLE, &Default::default()).unwrap();
+        let full = write(&scene);
+        let small = write_opts(&scene, PropNodes::Instances, true);
+        assert!(small.len() < full.len());
+        let json_of = |b: &[u8]| -> Value {
+            let l = u32::from_le_bytes([b[12], b[13], b[14], b[15]]) as usize;
+            serde_json::from_slice(&b[20..20 + l]).unwrap()
+        };
+        let (jf, js) = (json_of(&full), json_of(&small));
+        let mut dropped = 0;
+        for (k, part) in scene.parts.iter().enumerate() {
+            let has = |j: &Value| {
+                j["meshes"][k]["primitives"][0]["attributes"]
+                    .get("NORMAL")
+                    .is_some()
+            };
+            assert!(has(&jf));
+            // dropped exactly where the normals are the winding's own
+            assert_eq!(has(&js), !flat_by_winding(&part.mesh), "{}", part.name);
+            dropped += usize::from(!has(&js));
+        }
+        assert!(dropped > 0);
+        // same bytes every time
+        assert_eq!(small, write_opts(&scene, PropNodes::Instances, true));
+    }
+
+    #[test]
+    fn a_smooth_or_reversed_mesh_is_not_flat() {
+        let mut m = crate::mesh::Mesh::default();
+        m.quad(
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        );
+        assert!(flat_by_winding(&m));
+        // a normal bent away from the face (smooth shading)
+        let mut bent = m.clone();
+        bent.normals[0] = [0.3, 0.0, 0.954];
+        assert!(!flat_by_winding(&bent));
+        // a normal opposite to the winding
+        let mut flipped = m.clone();
+        for n in &mut flipped.normals {
+            *n = [-n[0], -n[1], -n[2]];
+        }
+        assert!(!flat_by_winding(&flipped));
+    }
 }

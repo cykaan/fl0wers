@@ -51,6 +51,10 @@ OPTIONS:
                               (solar heaters, tanks, antennas)
       --no-lane-markings      no lines painted on roads (main roads are otherwise painted by
                               their class even when the map gives no lanes)
+      --drop-flat-normals     leave the normals out of the .glb where they are exactly the
+                              flat ones each triangle's winding gives (walls, windows, roads,
+                              roofs): about a quarter smaller, viewers compute them as glTF
+                              asks; smooth parts (tree crowns, domes) keep theirs
       --whole-file            keep everything in the .osm file, even past its <bounds>
                               (by default a file with bounds is cut to them); stray points
                               far from the rest of the map are still left out, with a warning
@@ -621,6 +625,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut ruin_seed = 1u64;
     let mut out: Option<&String> = None;
     let mut preview: Option<&String> = None;
+    let mut drop_flat_normals = false;
     let mut view = render::View::Iso;
     let mut size = 1024u32;
     let mut json = false;
@@ -677,6 +682,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-crossing-signs" => opts.guess_crossing_signs = false,
             "--no-guessed-airfield-markings" => opts.guess_airfield_markings = false,
             "--whole-file" => opts.whole_file = true,
+            "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;
                 let text = std::fs::read_to_string(path)
@@ -1273,8 +1279,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             .map_err(|e| format!("cannot write {p}: {e}"))?;
     }
     if let Some(path) = out {
-        std::fs::write(path, glb::write(&scene))
-            .map_err(|e| format!("cannot write {path}: {e}"))?;
+        let bytes = glb::write_opts(&scene, glb::PropNodes::Instances, drop_flat_normals);
+        std::fs::write(path, bytes).map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     if opts.interiors && !json {
         println!(
