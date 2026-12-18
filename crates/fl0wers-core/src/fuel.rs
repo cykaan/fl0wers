@@ -8,10 +8,10 @@
 //!   or, for a point, holding it, or within 30 m of it and 30 to 2500 m² in area).
 //! - With none: a canopy is guessed too, 16 by 9 m, its long side along the nearest road
 //!   (within 40 m), kept clear of every building and 3 m clear of the road (room for a
-//!   sidewalk): in the forecourt between
-//!   the road and the point (which often marks the shop), else further back; an area holds
-//!   it at its middle (made smaller to fit, down to half size; beside a road, to two thirds). A station with no room for
-//!   one is left out and counted.
+//!   sidewalk). For a point: in the forecourt between the road and the point (which often
+//!   marks the shop), else further back, made smaller to fit down to two thirds. For an
+//!   area: at its middle, made smaller to fit down to half. A station with no room for one
+//!   is left out and counted.
 //!
 //! Everything here is a guess, counted apart; `--no-guessed-fuel-stations` leaves it off.
 //! Nothing for stations on a roof, on a bridge or underground.
