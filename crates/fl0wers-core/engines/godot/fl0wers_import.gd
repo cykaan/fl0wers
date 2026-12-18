@@ -51,7 +51,9 @@ func build(root: Node, dir: String) -> void:
 		region.name = "Navigation"
 		var nm := NavigationMesh.new()
 		nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
-		nm.agent_max_climb = 0.35
+		# a step or kerb a walker climbs: a whole number of the navigation mesh's cells (0.25 m
+		# high by default), else Godot rounds it down and warns
+		nm.agent_max_climb = nm.cell_height
 		nm.agent_max_slope = 40.0
 		region.navigation_mesh = nm
 		top.add_child(region)

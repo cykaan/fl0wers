@@ -138,7 +138,9 @@ in shopping streets, regional priors from photos.
 Unreal first (PIAP runs on Unreal): GLB + markers in UE centimetres + an editor Python script
 (PlayerStarts, tagged TargetPoints, NavMeshBoundsVolume, collision). Godot and Unity get the same
 package. Unreal script tested in UE 5.7 (all markers land on the ground, collision on, re-run
-replaces); CI also dry-runs it. Godot and Unity not yet tried in their editors.
+replaces); CI also dry-runs it. Godot package run in Godot 4.3, headless (`tools/godot-check`):
+collision on every mesh, navigation baked, every marker in its group, spawns on the ground;
+the climb height now matches Godot's navigation cells. Unity not yet tried in its editor.
 Next: a runtime loader (Blueprint/C++ reading the manifest) and World Partition for big areas.
 
 ## Measures
