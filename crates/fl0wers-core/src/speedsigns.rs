@@ -9,7 +9,6 @@
 //! `--no-guessed-speed-signs` leaves them off.
 
 use crate::build::Projection;
-use crate::crossings::block;
 use crate::mesh::Mesh;
 use crate::osm::{OsmData, Tags, Way};
 use crate::power::beam;
@@ -112,11 +111,11 @@ fn bars(d: u32) -> [bool; 7] {
 }
 
 /// A disc standing upright: centre `c`, radius `r`, its face towards `face` (a horizontal
-/// unit vector), `t` thick.
-fn upright_disc(m: &mut Mesh, c: P3, face: P3, r: f64, t: f64) {
+/// unit vector), `t` thick; `front_only` for a face laid on another disc (no back or rim).
+fn upright_disc(m: &mut Mesh, c: P3, face: P3, r: f64, t: f64, front_only: bool) {
     let side = [face[1], -face[0], 0.0];
     let up = [0.0, 0.0, 1.0];
-    let n = 24;
+    let n = 16;
     let pt = |k: usize, off: f64| -> [f32; 3] {
         let a = k as f64 / n as f64 * std::f64::consts::TAU;
         let (s, co) = a.sin_cos();
@@ -136,6 +135,9 @@ fn upright_disc(m: &mut Mesh, c: P3, face: P3, r: f64, t: f64) {
     for k in 0..n {
         // front (facing `face`) and back, and the rim
         m.tri(centre(t / 2.0), pt(k, t / 2.0), pt(k + 1, t / 2.0));
+        if front_only {
+            continue;
+        }
         m.tri(centre(-t / 2.0), pt(k + 1, -t / 2.0), pt(k, -t / 2.0));
         m.quad(
             pt(k, -t / 2.0),
@@ -151,9 +153,9 @@ fn sign(d: &mut Drawn, q: P2, g: f64, v: P2, limit: u32) {
     beam(&mut d.poles, [q[0], q[1], g], [q[0], q[1], g + 2.6], 0.06);
     let face = [-v[0], -v[1], 0.0];
     let c = [q[0] + face[0] * 0.05, q[1] + face[1] * 0.05, g + 2.25];
-    upright_disc(&mut d.red, c, face, 0.35, 0.02);
+    upright_disc(&mut d.red, c, face, 0.35, 0.02, false);
     let c2 = [c[0] + face[0] * 0.012, c[1] + face[1] * 0.012, c[2]];
-    upright_disc(&mut d.white, c2, face, 0.27, 0.01);
+    upright_disc(&mut d.white, c2, face, 0.27, 0.01, true);
     // the figures, side by side, in front of the white
     let digits: Vec<u32> = limit
         .to_string()
@@ -163,7 +165,6 @@ fn sign(d: &mut Drawn, q: P2, g: f64, v: P2, limit: u32) {
     let (h, w, t) = (0.24, 0.12, 0.03);
     let pitch = w + 0.04;
     let right = [-face[1], face[0], 0.0];
-    let up = [0.0, 0.0, 1.0];
     let span = pitch * (digits.len() as f64 - 1.0);
     for (k, &dg) in digits.iter().enumerate() {
         let x0 = -span / 2.0 + pitch * k as f64;
@@ -189,12 +190,16 @@ fn sign(d: &mut Drawn, q: P2, g: f64, v: P2, limit: u32) {
         ];
         for (i, &(x, z, sx, sz)) in segs.iter().enumerate() {
             if b[i] {
-                block(
-                    &mut d.black,
-                    at(x0 + x, z),
-                    [right, up, face],
-                    [sx, sz, 0.004],
-                );
+                // a flat bar facing the traffic, a hair in front of the white
+                let c = at(x0 + x, z);
+                let v = |a: f64, b: f64| -> [f32; 3] {
+                    [
+                        (c[0] + right[0] * a) as f32,
+                        (c[1] + right[1] * a) as f32,
+                        (c[2] + b) as f32,
+                    ]
+                };
+                d.black.quad(v(sx, -sz), v(sx, sz), v(-sx, sz), v(-sx, -sz));
             }
         }
     }
@@ -379,7 +384,13 @@ mod tests {
             "{poles:?}"
         );
         // the figures 8 and 2: 7 + 5 bars for one sign, 5 + 6 ("50") for the other
-        assert_eq!(d.black.positions.len(), (7 + 5 + 5 + 6) * 24);
+        assert_eq!(d.black.positions.len(), (7 + 5 + 5 + 6) * 4);
+        // the figures face the traffic: their normals point back down the road it comes up
+        assert!(d
+            .black
+            .normals
+            .iter()
+            .all(|n| n[0].abs() < 1e-3 && n[1].abs() > 0.999));
         // the same limit both sides: no sign
         assert!(run(&two("50", "")).counts.is_empty());
     }
