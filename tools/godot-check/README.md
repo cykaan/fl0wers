@@ -14,14 +14,19 @@ godot --headless --path /tmp/gp -s res://run_check.gd
 ```
 
 It ends with `[check] ok`, or with `[check] FAILED: ...` lines and exit code 1 when the level
-has no or empty meshes, a mesh lacks collision (other than the manifest's `no_collision` parts: paint, patches, wires, tree crowns), no navigation mesh was baked, or a spawn is
-not over ground. CI runs it on `examples/ornek_mahalle.osm` in the official Godot 4.3 build,
-whose checksum it pins (the `godot` job in `.github/workflows/ci.yml`).
+has no or empty meshes, a mesh lacks collision (other than the manifest's `no_collision` parts: paint, patches, wires, tree crowns), no navigation mesh was baked, the navigation
+mesh has edges the navigation map cannot merge, or a spawn is not over ground. CI runs it on
+`examples/ornek_mahalle.osm` and on Odunpazarı (`tools/style-eval/data/odunpazari.osm.gz`) in
+the official Godot 4.3 build, whose checksum it pins (the `godot` job in
+`.github/workflows/ci.yml`).
 
 Result in Godot 4.3 (official Linux build), Odunpazarı, Eskişehir, with `--interiors`: the
 script compiles and runs; 239 meshes, 235 with trimesh collision (the 4 `no_collision` parts without); navigation mesh baked
-(8 732 polygons); 8 spawns, 1 163 cover, 932 loot and 891 room markers in their groups; the
+(8 653 polygons); 8 spawns, 1 163 cover, 932 loot and 891 room markers in their groups; the
 ground lands where the manifest says; all 8 spawns stand over ground; the scene packs and
-saves. Two messages remain, neither from the package: Godot reports one navigation edge
-merge (overlapping walkable faces; the mesh still bakes, `navigation/3d/merge_rasterizer_cell_scale`
-silences it), and the headless dummy renderer reports a null mesh while shutting down.
+saves. The baker can leave two corners a few centimetres apart, which the navigation map (it
+joins polygons by corners on a grid of its cell size) reads as one point and reported as an edge
+merge error; the package script now welds corners on that grid after baking and drops the
+polygons that fold to nothing (Odunpazarı: 2 corners, 4 polygons), and the error is gone. One
+message remains, not from the package: the headless dummy renderer reports a null mesh while
+shutting down.
