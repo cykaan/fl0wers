@@ -216,8 +216,9 @@ pub fn build(
         }
     }
     if d.wired_m > 0.0 {
+        // in metres: a short tram stretch must not read as 0 km
         d.counts
-            .insert("km of overhead line", (d.wired_m / 1000.0).round() as usize);
+            .insert("metres of overhead line", d.wired_m.round() as usize);
     }
     d
 }
