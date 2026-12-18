@@ -10,6 +10,7 @@
 pub mod aero;
 pub mod build;
 pub mod canopy;
+pub mod catenary;
 pub mod crossings;
 pub mod engine;
 pub mod evidence;

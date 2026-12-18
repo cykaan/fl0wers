@@ -92,13 +92,14 @@ impl Taken {
             // the ground itself, and trees (grass grows under them), do not take ground
             // what never touches the ground (windows, roofs, insides, paint on roads already
             // marked, wires) is skipped: the walls and roads below it mark the same ground
-            const ABOVE: [&str; 9] = [
+            const ABOVE: [&str; 10] = [
                 "rooftop_",
                 "facade_",
                 "roofs",
                 "parapets",
                 "interior_",
                 "power_wires",
+                "overhead_wires",
                 "lane_markings",
                 "zebra",
                 "domes",
