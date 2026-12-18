@@ -82,8 +82,15 @@ pub fn signed_limit(t: &Tags) -> Option<u32> {
 }
 
 /// The limit traffic has on a road, signed or by law (for telling where it changes).
+/// The same limit written two ways ("50", "50 km/h") is one limit: a number when it reads as
+/// one, else the text as given (a limit by law such as `TR:urban`).
 fn limit(t: &Tags) -> Option<String> {
-    t.get("maxspeed").map(|v| v.trim().to_string())
+    let v = t.get("maxspeed")?.trim();
+    let n = v.trim_end_matches("km/h").trim();
+    Some(match n.parse::<u32>() {
+        Ok(k) => k.to_string(),
+        Err(_) => v.to_ascii_lowercase(),
+    })
 }
 
 /// Which bars of a seven-bar figure are lit: top, top right, bottom right, bottom, bottom
@@ -397,12 +404,17 @@ mod tests {
 
     #[test]
     fn limits_by_law_and_one_way_roads() {
-        // a limit by law (the urban default) has no sign, though traffic still enters the 50
-        let d = run(&two("50", "").replace(
+        // the same limit written two ways is no change: no sign
+        assert!(run(&two("50 km/h", "")).counts.is_empty());
+        // a limit by law (the urban 50) has no sign of its own, though traffic comes onto it
+        // from the 70: only the sign for the 70 going north
+        let d = run(&two("70", "").replace(
             r#"v="50"/></way>"#,
             r#"v="50"/><tag k="maxspeed:type" v="TR:urban"/></way>"#,
         ));
-        assert!(d.counts.is_empty());
+        assert_eq!(d.counts.get(SIGNS), Some(&1));
+        let p = d.poles.positions[0];
+        assert!(p[1] > 10.0, "{p:?}");
         let d = run(&two("70", r#"<tag k="maxspeed:type" v="TR:rural"/>"#));
         // way 11 is by law: only the southbound sign onto way 10's 50
         assert_eq!(d.counts.get(SIGNS), Some(&1));
