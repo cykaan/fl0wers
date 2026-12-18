@@ -43,6 +43,7 @@ pub mod sidewalks;
 pub mod speedsigns;
 pub mod statue;
 pub mod style;
+pub mod substation;
 pub mod terrain;
 pub mod trees;
 
