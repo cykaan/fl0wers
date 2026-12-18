@@ -100,8 +100,60 @@ func build(root: Node, dir: String) -> void:
 		_markers(top, root, "Rooms", rooms, "fl0wers_room", 0.0)
 
 	if ADD_NAVIGATION and holder is NavigationRegion3D:
-		(holder as NavigationRegion3D).bake_navigation_mesh(false)
+		var region := holder as NavigationRegion3D
+		region.bake_navigation_mesh(false)
+		_weld(region.navigation_mesh, region)
+		# hand the welded mesh to the navigation server too (the scene saves the resource; the
+		# server should not keep the mesh as baked)
+		NavigationServer3D.region_set_navigation_mesh(region.get_region_rid(), region.navigation_mesh)
 	print("[Fl0wers] done. Map data: ", man.get("attribution", ""))
+
+
+# The baker can leave two corners a few centimetres apart; the navigation map joins polygons by
+# corners on a grid of its cell size, sees those two as one point and reports an edge merge
+# error. Weld corners on that same grid and drop the polygons that fold to nothing.
+# (the map's grid, not the mesh's: the map merges every region on its own cell size)
+func _weld(nm: NavigationMesh, region: NavigationRegion3D) -> void:
+	var scale: float = ProjectSettings.get_setting("navigation/3d/merge_rasterizer_cell_scale", 1.0)
+	var cs: float = ProjectSettings.get_setting("navigation/3d/default_cell_size", 0.25)
+	var ch: float = ProjectSettings.get_setting("navigation/3d/default_cell_height", 0.25)
+	var map := region.get_navigation_map() if region.is_inside_tree() else RID()
+	if map.is_valid():
+		cs = NavigationServer3D.map_get_cell_size(map)
+		ch = NavigationServer3D.map_get_cell_height(map)
+	cs *= scale
+	ch *= scale
+	var verts := nm.get_vertices()
+	var keep := PackedVector3Array()
+	var at := {}
+	var remap := PackedInt32Array()
+	for p in verts:
+		var k := Vector3i(floori(p.x / cs), floori(p.y / ch), floori(p.z / cs))
+		if not at.has(k):
+			at[k] = keep.size()
+			keep.append(p)
+		remap.append(at[k])
+	var polys := []
+	var dropped := 0
+	for i in nm.get_polygon_count():
+		var out := PackedInt32Array()
+		for idx in nm.get_polygon(i):
+			var w := remap[idx]
+			if out.is_empty() or out[out.size() - 1] != w:
+				out.append(w)
+		if out.size() > 1 and out[0] == out[out.size() - 1]:
+			out.remove_at(out.size() - 1)
+		if out.size() >= 3:
+			polys.append(out)
+		else:
+			dropped += 1
+	if dropped == 0 and keep.size() == verts.size():
+		return
+	nm.clear_polygons()
+	nm.vertices = keep
+	for poly in polys:
+		nm.add_polygon(poly)
+	print("[Fl0wers] navigation: welded ", verts.size() - keep.size(), " corners, dropped ", dropped, " folded polygons")
 
 
 func _markers(top: Node3D, root: Node, folder: String, items: Array, group: String, lift: float) -> void:

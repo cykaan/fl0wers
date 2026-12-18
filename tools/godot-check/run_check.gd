@@ -93,6 +93,8 @@ func _initialize() -> void:
 		bad.append("%d collision shapes, %d expected" % [got, want])
 	if nav == null or nav.navigation_mesh.get_polygon_count() == 0:
 		bad.append("no navigation mesh")
+	elif _bad_edges(nav) > 0:
+		bad.append("%d navigation edges the map cannot merge" % _bad_edges(nav))
 	if spawns.is_empty():
 		bad.append("no spawns")
 	if hit != spawns.size():
@@ -101,3 +103,33 @@ func _initialize() -> void:
 		printerr("[check] FAILED: ", b)
 	print("[check] ", "ok" if bad.is_empty() else "failed")
 	quit(0 if bad.is_empty() else 1)
+
+
+# Edges the navigation map would fail to merge: on the map's merge grid (its cell size), an edge
+# whose two ends fall in one cell, or one edge shared by more than two polygons.
+# (the grid of the navigation map the region is on, as the map itself merges)
+func _bad_edges(region: NavigationRegion3D) -> int:
+	var nm := region.navigation_mesh
+	var map := region.get_navigation_map()
+	var scale: float = ProjectSettings.get_setting("navigation/3d/merge_rasterizer_cell_scale", 1.0)
+	var cs: float = NavigationServer3D.map_get_cell_size(map) * scale
+	var ch: float = NavigationServer3D.map_get_cell_height(map) * scale
+	var v := nm.get_vertices()
+	var uses := {}
+	var bad := 0
+	for i in nm.get_polygon_count():
+		var poly := nm.get_polygon(i)
+		for j in poly.size():
+			var a := v[poly[j]]
+			var b := v[poly[(j + 1) % poly.size()]]
+			var ka := Vector3i(floori(a.x / cs), floori(a.y / ch), floori(a.z / cs))
+			var kb := Vector3i(floori(b.x / cs), floori(b.y / ch), floori(b.z / cs))
+			if ka == kb:
+				bad += 1
+				continue
+			var k := str([ka, kb]) if str(ka) < str(kb) else str([kb, ka])
+			uses[k] = uses.get(k, 0) + 1
+	for k in uses:
+		if uses[k] > 2:
+			bad += 1
+	return bad
