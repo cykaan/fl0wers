@@ -102,17 +102,24 @@ func build(root: Node, dir: String) -> void:
 	if ADD_NAVIGATION and holder is NavigationRegion3D:
 		var region := holder as NavigationRegion3D
 		region.bake_navigation_mesh(false)
-		_weld(region.navigation_mesh)
+		_weld(region.navigation_mesh, region)
 	print("[Fl0wers] done. Map data: ", man.get("attribution", ""))
 
 
 # The baker can leave two corners a few centimetres apart; the navigation map joins polygons by
 # corners on a grid of its cell size, sees those two as one point and reports an edge merge
 # error. Weld corners on that same grid and drop the polygons that fold to nothing.
-func _weld(nm: NavigationMesh) -> void:
+# (the map's grid, not the mesh's: the map merges every region on its own cell size)
+func _weld(nm: NavigationMesh, region: NavigationRegion3D) -> void:
 	var scale: float = ProjectSettings.get_setting("navigation/3d/merge_rasterizer_cell_scale", 1.0)
-	var cs: float = ProjectSettings.get_setting("navigation/3d/default_cell_size", 0.25) * scale
-	var ch: float = ProjectSettings.get_setting("navigation/3d/default_cell_height", 0.25) * scale
+	var cs: float = ProjectSettings.get_setting("navigation/3d/default_cell_size", 0.25)
+	var ch: float = ProjectSettings.get_setting("navigation/3d/default_cell_height", 0.25)
+	var map := region.get_navigation_map() if region.is_inside_tree() else RID()
+	if map.is_valid():
+		cs = NavigationServer3D.map_get_cell_size(map)
+		ch = NavigationServer3D.map_get_cell_height(map)
+	cs *= scale
+	ch *= scale
 	var verts := nm.get_vertices()
 	var keep := PackedVector3Array()
 	var at := {}

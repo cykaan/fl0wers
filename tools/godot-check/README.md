@@ -20,7 +20,7 @@ mesh has edges the navigation map cannot merge, or a spawn is not over ground. C
 the official Godot 4.3 build, whose checksum it pins (the `godot` job in
 `.github/workflows/ci.yml`).
 
-Result in Godot 4.3 (official Linux build), Odunpazarı, Eskişehir, with `--interiors`: the
+Result in Godot 4.3 (official Linux build), Odunpazarı, Eskişehir, with `--interiors`, built on 18 December 2026 (the map draws more since the first try, so the counts differ from then): the
 script compiles and runs; 239 meshes, 235 with trimesh collision (the 4 `no_collision` parts without); navigation mesh baked
 (8 653 polygons); 8 spawns, 1 163 cover, 932 loot and 891 room markers in their groups; the
 ground lands where the manifest says; all 8 spawns stand over ground; the scene packs and

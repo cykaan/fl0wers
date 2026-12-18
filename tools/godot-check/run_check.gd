@@ -93,8 +93,8 @@ func _initialize() -> void:
 		bad.append("%d collision shapes, %d expected" % [got, want])
 	if nav == null or nav.navigation_mesh.get_polygon_count() == 0:
 		bad.append("no navigation mesh")
-	elif _bad_edges(nav.navigation_mesh) > 0:
-		bad.append("%d navigation edges the map cannot merge" % _bad_edges(nav.navigation_mesh))
+	elif _bad_edges(nav) > 0:
+		bad.append("%d navigation edges the map cannot merge" % _bad_edges(nav))
 	if spawns.is_empty():
 		bad.append("no spawns")
 	if hit != spawns.size():
@@ -107,10 +107,13 @@ func _initialize() -> void:
 
 # Edges the navigation map would fail to merge: on the map's merge grid (its cell size), an edge
 # whose two ends fall in one cell, or one edge shared by more than two polygons.
-func _bad_edges(nm: NavigationMesh) -> int:
+# (the grid of the navigation map the region is on, as the map itself merges)
+func _bad_edges(region: NavigationRegion3D) -> int:
+	var nm := region.navigation_mesh
+	var map := region.get_navigation_map()
 	var scale: float = ProjectSettings.get_setting("navigation/3d/merge_rasterizer_cell_scale", 1.0)
-	var cs: float = ProjectSettings.get_setting("navigation/3d/default_cell_size", 0.25) * scale
-	var ch: float = ProjectSettings.get_setting("navigation/3d/default_cell_height", 0.25) * scale
+	var cs: float = NavigationServer3D.map_get_cell_size(map) * scale
+	var ch: float = NavigationServer3D.map_get_cell_height(map) * scale
 	var v := nm.get_vertices()
 	var uses := {}
 	var bad := 0
