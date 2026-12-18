@@ -69,6 +69,9 @@ OPTIONS:
       --no-guessed-speed-signs
                               no speed limit signs (otherwise put up where a road's signed
                               limit differs from the road traffic comes from)
+      --no-guessed-fuel-stations
+                              no pumps or canopies at fuel stations (otherwise a row of pump
+                              islands, under the mapped canopy or a guessed one beside the road)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -685,6 +688,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-crossing-signs" => opts.guess_crossing_signs = false,
             "--no-guessed-airfield-markings" => opts.guess_airfield_markings = false,
             "--no-guessed-speed-signs" => opts.guess_speed_signs = false,
+            "--no-guessed-fuel-stations" => opts.guess_fuel_stations = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {

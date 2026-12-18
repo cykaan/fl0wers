@@ -90,7 +90,8 @@ Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hi
   swings, slides, seesaws and climbing frames.
 - **Streets in detail.** Road surfaces, lane markings by road class, zebra crossings, sidewalks
   with kerb corners, speed limit signs where the limit changes, speed cameras, painted car park
-  bays, multi-storey car parks with open decks, gates, boom barriers and turnstiles.
+  bays, multi-storey car parks with open decks, gates, boom barriers and turnstiles, fuel
+  stations with pumps under their canopy.
 - **Rail and air.** Raised platforms, level crossings with barriers, buffer stops, overhead lines
   over electrified track, airfields with runways, taxiways, aprons and helipads in standard
   markings.
@@ -139,10 +140,10 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
   Where the map says too little, a building is drawn plain (no balconies or shop fronts that
   could be wrong), and the report says so. A few common things are guessed on purpose: Turkish
   blocks of flats the map leaves blank, the heaters on their roofs, lane paint and sidewalks on
-  streets, crossing and speed limit signs, airfield paint. Each guess is counted apart in the
+  streets, crossing and speed limit signs, airfield paint, fuel pumps. Each guess is counted apart in the
   report and has a switch to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
   `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
-  `--no-guessed-airfield-markings`).
+  `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`).
 - **It isn't a modelling tool.** Special objects come from [Sculta-TR](https://github.com/cykaan/sculta-tr);
   Fl0wers places them.
 - **It isn't a game engine.** It writes standard `.glb` files and engine packages. Your engine
