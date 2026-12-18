@@ -2231,8 +2231,8 @@ pub fn build(
             *f.counts.entry("football pitches marked").or_default() += 1;
         }
     }
-    // for headstones: every road and path (their half width, streets with room for a
-    // sidewalk) and every building outline, gathered once
+    // for headstones: every road and path on the ground (their half width, streets with
+    // room for a sidewalk) and every building outline, gathered once
     let has_cemetery = covers.iter().any(|c| c.1 == "ground_cemetery");
     // (and for rows on farmed land, which stop where a road or track crosses the field)
     let has_rows = covers.iter().any(|c| {
@@ -2244,7 +2244,13 @@ pub fn build(
     let all_paths: Vec<(P2, P2, f64)> = if has_cemetery || has_rows {
         osm.ways
             .iter()
-            .filter(|w| w.tags.contains_key("highway") && !w.tags.contains_key("area"))
+            // on the ground: a road on a bridge or in a tunnel leaves the ground under or over
+            // it free
+            .filter(|w| {
+                w.tags.contains_key("highway")
+                    && !w.tags.contains_key("area")
+                    && !crate::catenary::off_ground(&w.tags)
+            })
             .filter_map(|w| {
                 let l = line_of(&w.refs)?;
                 let street = matches!(

@@ -31,7 +31,7 @@ fn on(t: &Tags, k: &str, v: &[&str]) -> bool {
     t.get(k).is_some_and(|x| v.contains(&x.as_str()))
 }
 
-fn off_ground(t: &Tags) -> bool {
+pub(crate) fn off_ground(t: &Tags) -> bool {
     t.get("bridge").is_some_and(|v| v != "no")
         || t.get("tunnel").is_some_and(|v| v != "no")
         || t.get("covered").is_some_and(|v| v != "no")
@@ -333,12 +333,16 @@ mod tests {
         let without = run(&body.replace(r#"<tag k="highway" v="primary"/>"#, ""));
         assert_eq!(without.counts.get(MASTS), Some(&10));
         assert_eq!(with_road.counts.get(MASTS), Some(&9));
-        let x_road = (32.84729 - 32.847) * 111_195.0 * 39.92f64.to_radians().cos();
-        for p in &with_road.masts.positions {
-            if p[2] < 0.5 {
-                assert!((p[0] as f64 - x_road).abs() >= 4.5, "{p:?}");
-            }
-        }
+        let x_road = Projection::new(39.92, 32.85).xy(39.92, 32.84729)[0];
+        let near_road = |d: &Drawn| {
+            d.masts
+                .positions
+                .iter()
+                .any(|p| p[2] < 0.5 && (p[0] as f64 - x_road).abs() < 4.5)
+        };
+        // without the road a mast stands there; with it, none does
+        assert!(near_road(&without));
+        assert!(!near_road(&with_road));
     }
 
     #[test]
