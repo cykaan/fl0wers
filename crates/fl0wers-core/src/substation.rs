@@ -10,7 +10,8 @@
 //! - transformers inside: none guessed where the map puts `power=transformer` points in it
 //!   (those are drawn where mapped); else one for every 250 m² (1 to 6), in a row down the
 //!   middle of the yard's long side, 6 m apart (further rows 5 m to either side when the row
-//!   is full), each 3 m clear of the fence. A yard under 25 m² gets one, unfenced (a
+//!   is full), each with its middle 3 m clear of the fence and of any hole (its plinth at
+//!   least 1.4 m). A yard under 25 m² gets one, unfenced (a
 //!   kiosk), where it fits inside.
 //!
 //! Nothing for a substation with a building on it (drawn as the building), mapped as a point,
@@ -241,14 +242,13 @@ pub fn build(
         if a < 25.0 {
             // only where its fins (1.1 m out from the middle) and plinth stay inside
             let v = [-u[1], u[0]];
-            let fits = [(-1.6, -1.2), (1.6, -1.2), (1.6, 1.2), (-1.6, 1.2)]
+            // (and clear of its holes)
+            let corners: Vec<P2> = [(-1.6, -1.2), (1.6, -1.2), (1.6, 1.2), (-1.6, 1.2)]
                 .iter()
-                .all(|&(s, t)| {
-                    inside(
-                        &ring,
-                        [c[0] + u[0] * s + v[0] * t, c[1] + u[1] * s + v[1] * t],
-                    )
-                });
+                .map(|&(s, t)| [c[0] + u[0] * s + v[0] * t, c[1] + u[1] * s + v[1] * t])
+                .collect();
+            let fits = corners.iter().all(|&q| inside(&ring, q))
+                && !holes.iter().any(|h| crate::fuel::overlap(&corners, h));
             if fits && !transformers.iter().any(|&t| inside(&ring, t)) {
                 transformer(&mut d, c, g, u);
             }
@@ -370,6 +370,26 @@ mod tests {
 <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="power" v="substation"/></way>"#,
         );
         assert!(d.counts.is_empty(), "{:?}", d.counts);
+    }
+
+    #[test]
+    fn the_switch_leaves_yards_bare() {
+        let xml = format!(
+            r#"<osm>{YARD}<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="power" v="substation"/></way></osm>"#
+        );
+        let has = |on: bool| {
+            let opts = crate::build::BuildOptions {
+                guess_substations: on,
+                ..Default::default()
+            };
+            let (sc, st) = crate::build_from_osm(&xml, &opts).unwrap();
+            (
+                sc.parts.iter().any(|p| p.name.starts_with("transformers")),
+                st.features.contains_key(FENCED),
+            )
+        };
+        assert_eq!(has(true), (true, true));
+        assert_eq!(has(false), (false, false));
     }
 
     #[test]
