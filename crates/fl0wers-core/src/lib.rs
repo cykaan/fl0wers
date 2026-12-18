@@ -39,6 +39,7 @@ pub mod sea;
 pub mod seed;
 pub mod settled;
 pub mod sidewalks;
+pub mod speedsigns;
 pub mod statue;
 pub mod style;
 pub mod terrain;

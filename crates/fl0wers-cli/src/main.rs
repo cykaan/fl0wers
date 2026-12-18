@@ -62,6 +62,9 @@ OPTIONS:
       --no-guessed-airfield-markings
                               plain runways, taxiways and helipads (otherwise they get the
                               standard paint: centre lines, edges, thresholds, the H)
+      --no-guessed-speed-signs
+                              no speed limit signs (otherwise put up where a road's signed
+                              limit differs from the road traffic comes from)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -676,6 +679,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-styles" => opts.guess_styles = false,
             "--no-guessed-crossing-signs" => opts.guess_crossing_signs = false,
             "--no-guessed-airfield-markings" => opts.guess_airfield_markings = false,
+            "--no-guessed-speed-signs" => opts.guess_speed_signs = false,
             "--whole-file" => opts.whole_file = true,
             "--facade-evidence" => {
                 let path = need(&mut it, a)?;

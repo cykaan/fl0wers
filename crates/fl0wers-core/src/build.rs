@@ -302,6 +302,8 @@ pub struct BuildOptions {
     /// The standard painted markings on runways, taxiways and helipads (on by default; see
     /// aero.rs).
     pub guess_airfield_markings: bool,
+    /// Speed limit signs where a road's limit changes (on by default; see speedsigns.rs).
+    pub guess_speed_signs: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -366,6 +368,7 @@ impl Default for BuildOptions {
             guess_styles: true,
             guess_crossing_signs: true,
             guess_airfield_markings: true,
+            guess_speed_signs: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1853,6 +1856,46 @@ fn build_map(
                     material,
                     color,
                     roughness: 0.8,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
+    // Speed limit signs where the limit changes (speedsigns.rs; a guess)
+    if opts.guess_speed_signs {
+        let d = crate::speedsigns::build(osm, &proj, &gz, &clip_ok, &|t: &Tags| {
+            road_width(t).unwrap_or(6.0)
+        });
+        for (name, material, color, mesh) in [
+            (
+                "speed_sign_poles",
+                "street_metal",
+                [0.55, 0.56, 0.57],
+                d.poles,
+            ),
+            ("speed_sign_red", "sign_paint", [0.80, 0.10, 0.10], d.red),
+            (
+                "speed_sign_white",
+                "sign_paint",
+                [0.95, 0.95, 0.94],
+                d.white,
+            ),
+            (
+                "speed_sign_figures",
+                "sign_paint",
+                [0.05, 0.05, 0.05],
+                d.black,
+            ),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.6,
                     mesh,
                 });
             }
