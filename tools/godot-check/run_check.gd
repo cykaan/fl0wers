@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: MIT
+extends SceneTree
+## Runs a Fl0wers Godot package's build() as the editor would, then reports what it made.
+## See README.md next to this file.
+
+func _initialize() -> void:
+	var dir := "res://level"
+	var src := FileAccess.get_file_as_string(dir + "/fl0wers_import.gd")
+	# the package script is an EditorScript (run from the editor's script menu); its build()
+	# needs nothing from the editor, so run the same code as a plain script here
+	src = src.replace("@tool\n", "").replace("extends EditorScript", "extends RefCounted")
+	# (_run() is the editor's entry point; build() below is what it calls)
+	src = src.replace("build(get_scene(), get_script().resource_path.get_base_dir())", "pass")
+	var gd := GDScript.new()
+	gd.source_code = src
+	var err := gd.reload()
+	print("compile: ", err)
+	if err != OK:
+		quit(1)
+		return
+	var runner = gd.new()
+	# wait until the tree is running, as it is in the editor
+	await process_frame
+	var root := Node3D.new()
+	root.name = "Main"
+	get_root().add_child(root)
+	await process_frame
+	var t0 := Time.get_ticks_msec()
+	runner.build(root, dir)
+	print("build took ms: ", Time.get_ticks_msec() - t0)
+
+	var top := root.get_node_or_null("Fl0wers")
+	print("Fl0wers node: ", top != null)
+	if top == null:
+		quit(1)
+		return
+	print("made_with: ", top.get_meta("made_with", ""))
+	var level := top.find_child("Level", true, false)
+	print("level: ", level != null)
+	print("mesh instances: ", level.find_children("*", "MeshInstance3D", true, false).size())
+	var empty := 0
+	for mi in level.find_children("*", "MeshInstance3D", true, false):
+		var m := (mi as MeshInstance3D).mesh
+		if m == null or m.get_surface_count() == 0:
+			empty += 1
+			print("  empty mesh: ", mi.name)
+	print("empty meshes: ", empty)
+	print("-- before pack")
+	print("collision shapes: ", top.find_children("*", "CollisionShape3D", true, false).size())
+	var nav := top.get_node_or_null("Navigation") as NavigationRegion3D
+	if nav:
+		var nm := nav.navigation_mesh
+		print("nav polygons: ", nm.get_polygon_count(), " vertices: ", nm.get_vertices().size())
+	for g in ["fl0wers_spawn", "fl0wers_cover", "fl0wers_loot", "fl0wers_room"]:
+		print(g, ": ", get_nodes_in_group(g).size())
+	# markers should stand on something: cast down from each spawn onto the collision
+	await physics_frame
+	await physics_frame
+	var space := root.get_world_3d().direct_space_state
+	var hit := 0
+	var spawns := get_nodes_in_group("fl0wers_spawn")
+	for s in spawns:
+		var p: Vector3 = (s as Node3D).global_position
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 2, 0), p + Vector3(0, -5, 0))
+		var r := space.intersect_ray(q)
+		if not r.is_empty():
+			hit += 1
+	print("spawns over ground: ", hit, " of ", spawns.size())
+	# save what was built, as the editor would
+	var packed := PackedScene.new()
+	print("pack: ", packed.pack(root))
+	print("save: ", ResourceSaver.save(packed, "res://test_level.tscn"))
+	print("-- before quit")
+	quit(0)
