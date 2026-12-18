@@ -1352,9 +1352,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
 
     if json {
         println!(
-            "{{\"ok\":true,\"build_ms\":{:.2},\"total_ms\":{:.2},\"buildings\":{},\"skipped_buildings\":{},\"heights\":{{\"tag\":{},\"levels\":{},\"default\":{}}},\"roads\":{},\"road_km\":{:.3},\"trees\":{},\"tris\":{},\"size_m\":[{:.1},{:.1},{:.1}],\"building_parts\":{},\"outlines_hidden_by_parts\":{},\"courtyards\":{},\"roofs\":{{{}}},\"roofs_from_tag\":{},\"roofs_guessed\":{},\"roofs_simplified\":{},\"facade\":{{\"windows\":{},\"doors\":{},\"shop_windows\":{},\"balconies\":{},\"blind_walls\":{}}}}}",
+            "{{\"ok\":true,\"build_ms\":{:.2},\"total_ms\":{:.2},\"buildings\":{},\"skipped_buildings\":{},\"heights\":{{\"tag\":{},\"levels\":{},\"town_guessed\":{},\"default\":{}}},\"roads\":{},\"road_km\":{:.3},\"trees\":{},\"tris\":{},\"size_m\":[{:.1},{:.1},{:.1}],\"building_parts\":{},\"outlines_hidden_by_parts\":{},\"courtyards\":{},\"roofs\":{{{}}},\"roofs_from_tag\":{},\"roofs_guessed\":{},\"roofs_simplified\":{},\"facade\":{{\"windows\":{},\"doors\":{},\"shop_windows\":{},\"balconies\":{},\"blind_walls\":{}}}}}",
             t_build.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, st.buildings, st.skipped_buildings,
-            st.heights_from_tag, st.heights_from_levels, st.heights_default, st.roads, st.road_km, st.trees, st.tris,
+            st.heights_from_tag, st.heights_from_levels, st.heights_town_guessed, st.heights_default, st.roads, st.road_km, st.trees, st.tris,
             st.size_m[0], st.size_m[1], st.size_m[2], st.building_parts, st.outlines_hidden_by_parts, st.courtyards,
             st.roofs.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect::<Vec<_>>().join(","),
             st.roofs_from_tag, st.roofs_guessed, st.roofs_simplified,

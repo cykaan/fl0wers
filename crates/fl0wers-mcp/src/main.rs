@@ -907,9 +907,9 @@ fn size_of(a: &Value) -> Result<u32, String> {
 
 fn report(st: &Stats) -> String {
     let mut s = format!(
-        "{} buildings ({} parts, {} courtyards), {} roads ({:.2} km), {} trees; {} triangles; level size {:.0} x {:.0} x {:.0} m.\nHeights: {} from height tag, {} from building:levels, {} from another dataset, {} default.\nRoofs: {}.",
+        "{} buildings ({} parts, {} courtyards), {} roads ({:.2} km), {} trees; {} triangles; level size {:.0} x {:.0} x {:.0} m.\nHeights: {} from height tag, {} from building:levels, {} from another dataset, {} guessed by footprint (town blocks), {} default.\nRoofs: {}.",
         st.buildings, st.building_parts, st.courtyards, st.roads, st.road_km, st.trees, st.tris,
-        st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_from_dataset, st.heights_default,
+        st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_from_dataset, st.heights_town_guessed, st.heights_default,
         st.roofs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
     );
     if let Some(r) = &st.ruin {

@@ -2129,7 +2129,10 @@ fn build_map(
             .unwrap_or(opts.default_levels as f64);
         // A guessed town block with no height from anywhere: its storeys guessed too, from its
         // footprint (see town_storeys), not the one default for the whole town.
-        let town_guess = choice.as_ref().is_some_and(|ch| ch.style == "town_block")
+        // (only when the guess chose town_block, not when the caller set it)
+        let town_guess = choice.as_ref().is_some_and(|ch| {
+            ch.style == "town_block" && !ch.reason.starts_with("set by the caller")
+        }) && opts.guess_styles
             && levels.is_none()
             && parse_num(t, "height").is_none()
             && ds_height.is_none()
