@@ -423,7 +423,8 @@ a baked NavigationRegion3D, Marker3D nodes in groups) and Unity (Tools > Fl0wers
 needs glTFast or UnityGLTF; markers carry a `Fl0wersMarker` component).
 The Unreal script is tested in Unreal Engine 5.7 (import, markers on the ground, collision,
 re-run, lights; see docs/unreal_57.png); `tools/engine-test/check_unreal.py` dry-runs it outside
-Unreal on every CI run. The Godot and Unity scripts still want a first try in their editors.
+Unreal on every CI run. The Godot script is tried in Godot 4.3 on every CI run too
+(`tools/godot-check/`); the Unity script still wants a first try in its editor.
 
 ### Level as data for Unreal PCG
 
@@ -441,7 +442,7 @@ Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road spl
 
 | Measure | Result |
 | --- | --- |
-| Binary size | ~0.67 MB |
+| Binary size | ~5 MB |
 | 1 km2 synthetic grid, 2,304 buildings, no facades: build / with `.glb` | ~20 ms / ~30 ms |
 | Same with full facades (1.38 M triangles, 79 MB `.glb`) | ~170 ms / ~0.7 s |
 | Same with `--facade-detail low` (456 k triangles, 26 MB `.glb`) | ~67 ms / ~0.23 s |
