@@ -92,9 +92,9 @@ Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hi
   with kerb corners, speed limit signs where the limit changes, speed cameras, painted car park
   bays, multi-storey car parks with open decks, gates, boom barriers and turnstiles, fuel
   stations with pumps under their canopy.
-- **Rail and air.** Raised platforms, level crossings with barriers, buffer stops, overhead lines
-  over electrified track, airfields with runways, taxiways, aprons and helipads in standard
-  markings.
+- **Rail and air.** Raised platforms, level crossings with barriers, buffer stops, switches with
+  their blades and point machines, overhead lines over electrified track, airfields with runways,
+  taxiways, aprons and helipads in standard markings.
 - **Power and industry.** Lattice pylons with sagging wires, fenced substation yards with
   transformers, canopies, silos and storage tanks.
 - **Roofs of Turkish towns.** Solar water heaters in tidy rows, tanks and antennas on blocks of
@@ -142,11 +142,11 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
   could be wrong), and the report says so. A few common things are guessed on purpose: Turkish
   blocks of flats the map leaves blank, the heaters on their roofs, lane paint and sidewalks on
   streets, crossing and speed limit signs, airfield paint, fuel pumps, what stands in a
-  substation yard. Each guess is counted apart in the
-  report and has a switch to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
+  substation yard, switch machines. Each guess is counted apart in the report and has a switch
+  to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
   `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
   `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`,
-  `--no-guessed-substations`).
+  `--no-guessed-substations`, `--no-guessed-switch-machines`).
 - **It isn't a modelling tool.** Special objects come from [Sculta-TR](https://github.com/cykaan/sculta-tr);
   Fl0wers places them.
 - **It isn't a game engine.** It writes standard `.glb` files and engine packages. Your engine

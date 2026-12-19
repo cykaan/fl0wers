@@ -309,6 +309,8 @@ pub struct BuildOptions {
     pub guess_fuel_stations: bool,
     /// A fence and transformers in substation yards (on by default; see substation.rs).
     pub guess_substations: bool,
+    /// Point machines and levers at railway switches (on by default; see switches.rs).
+    pub guess_switch_machines: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -376,6 +378,7 @@ impl Default for BuildOptions {
             guess_speed_signs: true,
             guess_fuel_stations: true,
             guess_substations: true,
+            guess_switch_machines: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1951,6 +1954,39 @@ fn build_map(
                     material,
                     color,
                     roughness: 0.6,
+                    mesh,
+                });
+            }
+        }
+        for (k, n) in d.counts {
+            *feats.counts.entry(k).or_default() += n;
+        }
+    }
+    // Railway switches: blades and frogs; guessed machines and levers (switches.rs)
+    {
+        let d = crate::switches::build(osm, &proj, &gz, &clip_ok, opts.guess_switch_machines);
+        for (name, material, color, mesh) in [
+            ("switch_blades", "rail_steel", [0.45, 0.43, 0.42], d.blades),
+            ("switch_frogs", "rail_steel", [0.40, 0.39, 0.38], d.frogs),
+            (
+                "switch_machines",
+                "street_metal",
+                [0.33, 0.36, 0.34],
+                d.machines,
+            ),
+            (
+                "switch_levers",
+                "street_metal",
+                [0.55, 0.20, 0.15],
+                d.levers,
+            ),
+        ] {
+            if !mesh.indices.is_empty() {
+                feats.layers.push(crate::features::Layer {
+                    name,
+                    material,
+                    color,
+                    roughness: 0.5,
                     mesh,
                 });
             }

@@ -75,6 +75,9 @@ OPTIONS:
       --no-guessed-substations
                               no fence or transformers in substation yards (otherwise a fence
                               round the yard and transformers inside, where none are mapped)
+      --no-guessed-switch-machines
+                              no point machines or levers at railway switches (otherwise one
+                              beside each plain turnout, a lever where it is worked by hand)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
                               says, and on street sides lined with buildings)
       --no-ground-cover       keep the open ground one colour (no grass, dry grass or rock
@@ -693,6 +696,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-speed-signs" => opts.guess_speed_signs = false,
             "--no-guessed-fuel-stations" => opts.guess_fuel_stations = false,
             "--no-guessed-substations" => opts.guess_substations = false,
+            "--no-guessed-switch-machines" => opts.guess_switch_machines = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {
