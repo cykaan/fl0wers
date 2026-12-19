@@ -1433,6 +1433,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn writing_to_a_file_gives_the_same_bytes() {
+        let (scene, _) = build_from_osm(SAMPLE, &BuildOptions::default()).unwrap();
+        for drop in [false, true] {
+            let mut w = Vec::new();
+            glb::write_to(&mut w, &scene, glb::PropNodes::Instances, drop).unwrap();
+            assert_eq!(w, glb::write_opts(&scene, glb::PropNodes::Instances, drop));
+        }
+    }
+
+    #[test]
     fn deterministic_output() {
         let a = glb::write(&build_from_osm(SAMPLE, &BuildOptions::default()).unwrap().0);
         let b = glb::write(&build_from_osm(SAMPLE, &BuildOptions::default()).unwrap().0);

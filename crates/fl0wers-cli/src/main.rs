@@ -1315,8 +1315,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
             .map_err(|e| format!("cannot write {p}: {e}"))?;
     }
     if let Some(path) = out {
-        let bytes = glb::write_opts(&scene, glb::PropNodes::Instances, drop_flat_normals);
-        std::fs::write(path, bytes).map_err(|e| format!("cannot write {path}: {e}"))?;
+        // straight into the file, not into one more buffer as big as the level first
+        glb::write_file(
+            std::path::Path::new(path),
+            &scene,
+            glb::PropNodes::Instances,
+            drop_flat_normals,
+        )
+        .map_err(|e| format!("cannot write {path}: {e}"))?;
     }
     if opts.interiors && !json {
         println!(

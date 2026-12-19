@@ -258,7 +258,7 @@ pub fn write_package(
         Engine::Unreal => crate::glb::PropNodes::Models,
         _ => crate::glb::PropNodes::Instances,
     };
-    std::fs::write(&glb, crate::glb::write_with(scene, props))?;
+    crate::glb::write_file(&glb, scene, props, false)?;
     let man = dir.join(format!("fl0wers_{}.json", e.name()));
     let text = serde_json::to_string_pretty(&manifest(e, scene, centre, ground_base, "level.glb"))
         .unwrap_or_default();
