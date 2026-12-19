@@ -589,7 +589,7 @@ impl Server {
             .map_err(|e| format!("cannot write the pcg data: {e}"))?;
         }
         let glb_path = out_dir.join(format!("{name}.glb"));
-        std::fs::write(&glb_path, glb::write(&scene))
+        glb::write_file(&glb_path, &scene, glb::PropNodes::Instances, false)
             .map_err(|e| format!("cannot write {}: {e}", glb_path.display()))?;
 
         let mut gp_text = String::new();

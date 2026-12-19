@@ -42,6 +42,18 @@ pub fn write(scene: &Scene) -> Vec<u8> {
     write_with(scene, PropNodes::Instances)
 }
 
+/// Write a scene as a .glb file at `path`, straight into the file (see `write_to`).
+pub fn write_file(
+    path: &std::path::Path,
+    scene: &Scene,
+    props: PropNodes,
+    drop_flat_normals: bool,
+) -> std::io::Result<()> {
+    let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
+    write_to(&mut w, scene, props, drop_flat_normals)?;
+    std::io::Write::flush(&mut w)
+}
+
 /// Serialise a scene to GLB bytes, with props written as `props` says.
 pub fn write_with(scene: &Scene, props: PropNodes) -> Vec<u8> {
     write_opts(scene, props, false)
@@ -82,6 +94,40 @@ pub fn flat_by_winding(m: &crate::mesh::Mesh) -> bool {
 /// written without NORMAL, which glTF viewers then compute themselves; that saves a third of
 /// those parts' bytes. Smooth parts (tree crowns, domes) keep theirs.
 pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> Vec<u8> {
+    let (js, bin) = chunks(scene, props, drop_flat_normals);
+    let mut out = Vec::with_capacity(12 + 8 + js.len() + 8 + bin.len());
+    put(&mut out, &js, &bin).expect("writing to memory");
+    out
+}
+
+/// As `write_opts`, written straight into `w` (a file): the scene's bytes are not first joined
+/// into one more buffer as big as the level (645 MB for all of Malatya).
+pub fn write_to(
+    w: &mut impl std::io::Write,
+    scene: &Scene,
+    props: PropNodes,
+    drop_flat_normals: bool,
+) -> std::io::Result<()> {
+    let (js, bin) = chunks(scene, props, drop_flat_normals);
+    put(w, &js, &bin)
+}
+
+/// The GLB header, the JSON chunk and the binary chunk, in order.
+fn put(w: &mut impl std::io::Write, js: &[u8], bin: &[u8]) -> std::io::Result<()> {
+    let total = 12 + 8 + js.len() + 8 + bin.len();
+    w.write_all(b"glTF")?;
+    w.write_all(&2u32.to_le_bytes())?;
+    w.write_all(&(total as u32).to_le_bytes())?;
+    w.write_all(&(js.len() as u32).to_le_bytes())?;
+    w.write_all(b"JSON")?;
+    w.write_all(js)?;
+    w.write_all(&(bin.len() as u32).to_le_bytes())?;
+    w.write_all(b"BIN\0")?;
+    w.write_all(bin)
+}
+
+/// The JSON chunk (padded with spaces) and the binary chunk (padded with zeros).
+fn chunks(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> (Vec<u8>, Vec<u8>) {
     // an upper bound on the binary chunk (positions, normals and indices, each view padded to
     // 4 bytes; less where flat normals are dropped): taken at once, it is not grown and copied
     // over and over on a big level
@@ -276,19 +322,7 @@ pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> V
     }
     let mut js = serde_json::to_vec(&doc).expect("json");
     pad4(&mut js, b' ');
-
-    let total = 12 + 8 + js.len() + 8 + bin.len();
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(b"glTF");
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(js.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&js);
-    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"BIN\0");
-    out.extend_from_slice(&bin);
-    out
+    (js, bin)
 }
 
 /// Little-endian bytes of 3-vectors, sized up front (a `flat_map` over them could not say how
