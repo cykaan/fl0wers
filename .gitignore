@@ -6,3 +6,8 @@ mapillary_token.txt
 __pycache__/
 *.pyc
 !props/*.glb
+
+# Gizli anahtarlar asla depoya girmesin
+.env
+.env.*
+!.env.example
