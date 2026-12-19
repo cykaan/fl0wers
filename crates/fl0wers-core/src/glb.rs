@@ -82,8 +82,9 @@ pub fn flat_by_winding(m: &crate::mesh::Mesh) -> bool {
 /// written without NORMAL, which glTF viewers then compute themselves; that saves a third of
 /// those parts' bytes. Smooth parts (tree crowns, domes) keep theirs.
 pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> Vec<u8> {
-    // the binary chunk's size is known (positions, normals and indices, each view padded to
-    // 4 bytes): taken at once, it is not grown and copied over and over on a big level
+    // an upper bound on the binary chunk (positions, normals and indices, each view padded to
+    // 4 bytes; less where flat normals are dropped): taken at once, it is not grown and copied
+    // over and over on a big level
     let size = |m: &crate::mesh::Mesh| {
         m.positions.len() * 12 + m.normals.len() * 12 + m.indices.len() * 4 + 12
     };
