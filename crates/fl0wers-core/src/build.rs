@@ -1963,9 +1963,11 @@ fn build_map(
     {
         let d = crate::pier::build(osm, &proj, &gz, &clip_ok);
         for (name, material, color, mesh) in [
-            ("pier_decks_wood", "wood", [0.52, 0.38, 0.25], d.wood),
+            // a wooden deck walks like a wooden bridge deck (PIAP: yol); the piles keep a
+            // name of their own, as shelter_wood does (no wood section in the game)
+            ("pier_decks_wood", "wood_deck", [0.52, 0.38, 0.25], d.wood),
             ("pier_decks", "concrete", [0.68, 0.67, 0.64], d.concrete),
-            ("pier_piles", "wood", [0.36, 0.27, 0.19], d.piles),
+            ("pier_piles", "pier_wood", [0.36, 0.27, 0.19], d.piles),
         ] {
             if !mesh.indices.is_empty() {
                 feats.layers.push(crate::features::Layer {

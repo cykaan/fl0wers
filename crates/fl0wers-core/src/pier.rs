@@ -166,6 +166,34 @@ mod tests {
     }
 
     #[test]
+    fn a_pier_is_no_ground_cover_and_one_on_a_layer_is_left_alone() {
+        // a pier tagged as a pedestrian area too (which alone would be paving), and one on
+        // layer 1
+        let pier = |extra: &str| {
+            format!(
+                r#"<osm><node id="1" lat="39.92000" lon="32.85000"/><node id="2" lat="39.92000" lon="32.850234"/>
+<node id="3" lat="39.920036" lon="32.850234"/><node id="4" lat="39.920036" lon="32.85000"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="man_made" v="pier"/><tag k="highway" v="pedestrian"/><tag k="area" v="yes"/>{extra}</way></osm>"#
+            )
+        };
+        let parts = |xml: &str| -> Vec<String> {
+            let (sc, _) = crate::build_from_osm(xml, &Default::default()).unwrap();
+            sc.parts.iter().map(|p| p.name.clone()).collect()
+        };
+        let on_ground = parts(&pier(""));
+        assert!(
+            on_ground.iter().any(|n| n.starts_with("pier_decks")),
+            "{on_ground:?}"
+        );
+        assert!(
+            !on_ground.iter().any(|n| n.starts_with("ground_paving")),
+            "{on_ground:?}"
+        );
+        let raised = parts(&pier(r#"<tag k="layer" v="1"/>"#));
+        assert!(!raised.iter().any(|n| n.starts_with("pier_")), "{raised:?}");
+    }
+
+    #[test]
     fn a_pier_line_is_a_band_of_its_width() {
         // 30 m east, 4 m wide, concrete
         let d = run(
