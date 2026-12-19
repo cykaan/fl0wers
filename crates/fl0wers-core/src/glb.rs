@@ -49,8 +49,10 @@ pub fn write_file(
     props: PropNodes,
     drop_flat_normals: bool,
 ) -> std::io::Result<()> {
+    // the bytes first, then the file: if making them fails, the old file is still there
+    let (js, bin) = chunks(scene, props, drop_flat_normals);
     let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
-    write_to(&mut w, scene, props, drop_flat_normals)?;
+    put(&mut w, &js, &bin)?;
     std::io::Write::flush(&mut w)
 }
 
