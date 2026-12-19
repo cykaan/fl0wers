@@ -145,7 +145,8 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
   could be wrong), and the report says so. A few common things are guessed on purpose: Turkish
   blocks of flats the map leaves blank, the heaters on their roofs, lane paint and sidewalks on
   streets, crossing and speed limit signs, airfield paint, fuel pumps, what stands in a
-  substation yard, switch machines. Each guess is counted apart in the report and has a switch
+  substation yard, switch machines, and houses or warehouses for buildings measured low from
+  above. Each guess is counted apart in the report and has a switch
   to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
   `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
   `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`,

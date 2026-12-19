@@ -1444,14 +1444,29 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .join(" "),
                 st.styles_unsure
             );
-            let guessed = st
+            // the guessed styles, by style
+            let mut guessed: std::collections::BTreeMap<&str, usize> = Default::default();
+            for (_, c) in st
                 .style_choices
                 .iter()
                 .filter(|(_, c)| c.reason.starts_with("guessed"))
-                .count();
-            if guessed > 0 {
+            {
+                *guessed.entry(c.style.as_str()).or_default() += 1;
+            }
+            if !guessed.is_empty() {
+                let what = |s: &str| match s {
+                    "town_block" => "Turkish town blocks of flats, from footprint and neighbours",
+                    "house" => "houses, measured low from above and small",
+                    "industrial" => "warehouses or workshops, measured low from above and big",
+                    _ => "",
+                };
                 println!(
-                    "  guessed: {guessed} buildings drawn town_block from footprint and neighbours alone (Turkish town blocks of flats); --no-guessed-styles draws them plain"
+                    "  guessed: {}; --no-guessed-styles draws them plain",
+                    guessed
+                        .iter()
+                        .map(|(s, n)| format!("{n} {s} ({})", what(s)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 );
             }
             println!(

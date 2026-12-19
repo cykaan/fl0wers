@@ -1581,6 +1581,42 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
                 ),
             )
         }
+        // Guessed (the project owner's choice, 2026-12-19, an exception to CONTRIBUTING rule
+        // 2): a building the map gives no type or height but the height grid measures low
+        // (under 3.5 storeys) is, in a Turkish town, a house when small and a warehouse or
+        // workshop when big. The grid's yes/no on 3+ storeys is right 93% of the time on
+        // Malatya's mapped buildings (tools/style-eval/gem_levels.md); the type is the guess.
+        // Not in historic quarters (old houses, see 4b), not under 50 m² (sheds, kiosks).
+        "yes"
+            if f.guess
+                && f.turkey
+                && !f.is_part
+                && !f.levels_known
+                && f.landmarks < HISTORIC_QUARTER
+                && f.area >= 50.0
+                && f.grid_levels.is_some_and(|l| l < 3.5) =>
+        {
+            let l = f.grid_levels.unwrap_or(0.0);
+            if f.area < 250.0 {
+                choice(
+                    "house",
+                    0.5,
+                    format!(
+                        "guessed: type not mapped; measured low from above (about {l:.0} storeys, GEM-15) and {:.0} m²: a house",
+                        f.area
+                    ),
+                )
+            } else {
+                choice(
+                    "industrial",
+                    0.5,
+                    format!(
+                        "guessed: type not mapped; measured low from above (about {l:.0} storeys, GEM-15) and {:.0} m²: a warehouse or workshop",
+                        f.area
+                    ),
+                )
+            }
+        }
         "yes" => choice(
             "plain",
             0.3,
@@ -1710,6 +1746,48 @@ mod tests {
         assert_ne!(f(400.0, 3, true, None).style, "town_block");
         assert_ne!(f(400.0, 12, false, None).style, "town_block");
         assert_ne!(f(400.0, 12, true, Some(2.0)).style, "town_block");
+    }
+
+    #[test]
+    fn buildings_measured_low_are_guessed_houses_or_warehouses() {
+        let set = StyleSet::default();
+        let tags: Tags = [("building".to_string(), "yes".to_string())]
+            .into_iter()
+            .collect();
+        let f = |area: f64, grid: Option<f64>, guess: bool, landmarks: usize| {
+            detect(
+                &set,
+                &Facts {
+                    tags: &tags,
+                    worship: false,
+                    levels: 3.0,
+                    levels_known: false,
+                    zone: None,
+                    neighbours: 10,
+                    neighbour_area: 300.0,
+                    turkey: true,
+                    country: Some("TR"),
+                    landmarks,
+                    area,
+                    is_part: false,
+                    settled: None,
+                    grid_levels: grid,
+                    guess,
+                    shops_in: 0,
+                },
+            )
+        };
+        let c = f(150.0, Some(2.0), true, 0);
+        assert_eq!(c.style, "house");
+        assert!(c.reason.starts_with("guessed"), "{}", c.reason);
+        assert_eq!(f(600.0, Some(1.0), true, 0).style, "industrial");
+        // measured tall: a block of flats, not this guess
+        assert_eq!(f(150.0, Some(4.0), true, 0).style, "apartment");
+        // a shed, switched off, no grid height, a historic quarter: not guessed
+        assert_eq!(f(30.0, Some(1.0), true, 0).style, "plain");
+        assert_eq!(f(150.0, Some(2.0), false, 0).style, "plain");
+        assert_eq!(f(150.0, None, true, 0).style, "plain");
+        assert_ne!(f(150.0, Some(2.0), true, HISTORIC_QUARTER).style, "house");
     }
 
     fn tags(kv: &[(&str, &str)]) -> Tags {
