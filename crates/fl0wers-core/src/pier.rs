@@ -1,8 +1,9 @@
 //! Piers (`man_made=pier`): a deck on piles.
 //!
 //! An area (a closed way) is the deck's outline; a line is a deck `width` wide (else 2.5 m)
-//! along it. The deck is 0.3 m thick, its top 0.35 m above the lowest ground under it (a
-//! step a walker can take from the shore). Wood where `surface` says so (wood, decking),
+//! along it. The deck is 0.3 m thick and level, its top 0.35 m above the lowest ground under
+//! it (a step a walker can take from the shore; where the bank rises higher, the deck runs
+//! into it, as a jetty set into a slope, and no pile stands where the ground reaches it). Wood where `surface` says so (wood, decking),
 //! else concrete. Piles stand round its edge (0.3 m in from an area's, 0.2 m in from a
 //! band's), one every 3 m or less, from 1.5 m below the ground (into the water) up to the
 //! deck. A pier on another layer than the ground's
@@ -52,12 +53,16 @@ fn piles(d: &mut Drawn, ring: &[P2], closed: bool, gz: &dyn Fn(f64, f64) -> f64,
         for j in 0..last {
             let s = j as f64 / k as f64;
             let p = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
-            beam(
-                &mut d.piles,
-                [p[0], p[1], gz(p[0], p[1]) - 1.5],
-                [p[0], p[1], top - DECK],
-                0.25,
-            );
+            // none where the ground comes up to the deck (the deck runs into the bank there)
+            let g = gz(p[0], p[1]);
+            if g < top - DECK {
+                beam(
+                    &mut d.piles,
+                    [p[0], p[1], g - 1.5],
+                    [p[0], p[1], top - DECK],
+                    0.25,
+                );
+            }
         }
     }
 }
@@ -202,6 +207,29 @@ mod tests {
         );
         let raised = parts(&pier(r#"<tag k="layer" v="1"/>"#));
         assert!(!raised.iter().any(|n| n.starts_with("pier_")), "{raised:?}");
+    }
+
+    #[test]
+    fn no_pile_stands_where_the_bank_reaches_the_deck() {
+        // a 20 m pier line east, the ground rising 1.2 m over its last 10 m
+        let osm = crate::osm::parse(
+            r#"<osm><node id="1" lat="39.92000" lon="32.85000"/><node id="2" lat="39.92000" lon="32.850234"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="man_made" v="pier"/></way></osm>"#,
+        )
+        .unwrap();
+        let d = build(
+            &osm,
+            &Projection::new(39.92, 32.85),
+            &|x, _| if x > 10.0 { 1.2 } else { 0.0 },
+            &|_| true,
+        );
+        // the deck stays level on the low end; every pile stands upright, none past 10 m
+        let (lo, hi) = d.concrete.bounds().unwrap();
+        assert!((hi[2] - 0.35).abs() < 0.01 && (lo[2] - 0.05).abs() < 0.01);
+        assert!(!d.piles.positions.is_empty());
+        for p in &d.piles.positions {
+            assert!(p[0] <= 10.5, "{p:?}");
+        }
     }
 
     #[test]
