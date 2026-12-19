@@ -493,18 +493,20 @@ impl Server {
             }
             o.props = Some(Arc::new(props));
         }
-        if a["height_grid"].as_bool() == Some(true) {
+        // on unless turned off (as in the CLI)
+        if a["height_grid"].as_bool() != Some(false) {
             let bbox = match o.clip {
                 Some((c, r)) => {
                     let (dla, dlo) = (
                         r * 1.05 / 111_195.0,
                         r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
                     );
-                    [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+                    Some([c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo])
                 }
-                None => dem::osm_bbox(&xml).ok_or("height grid: the map has no nodes")?,
+                None => dem::osm_bbox(&xml),
             };
-            if let Ok(g) = gemfetch::grid_for(bbox, &out_dir.join("gem")) {
+            // (a map with no nodes has nothing to read heights for)
+            if let Some(Ok(g)) = bbox.map(|b| gemfetch::grid_for(b, &out_dir.join("gem"))) {
                 o.height_grid = Some(Arc::new(g));
             }
         }
@@ -567,6 +569,8 @@ impl Server {
                 for drop in ["name", "out_dir", "recipe", "preview", "view", "size"] {
                     k.remove(drop);
                 }
+                // its setting always goes in (see with_recipe)
+                k.entry("height_grid").or_insert(Value::Bool(true));
             }
             m.insert(
                 "recipe".into(),
@@ -1025,6 +1029,10 @@ fn with_recipe(a: &Value) -> Result<Value, String> {
             "{path}: no build_level recipe inside (levels made with the command line keep theirs as command-line options: fl0wers build --recipe)"
         ))?;
     let mut out = Value::Object(rec.clone());
+    // made when the height grid was off unless asked for: rebuild it that way
+    if !rec.contains_key("height_grid") {
+        out["height_grid"] = Value::Bool(false);
+    }
     if let Value::Object(given) = a {
         for (k, v) in given {
             if k != "recipe" {
@@ -1055,7 +1063,7 @@ fn tools() -> Value {
                     "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
                     "built_by": {"type": "integer", "description": "Leave out buildings first built up after this year (1985-2015, same data as settled), e.g. 2004 to show a place as it was then. Turns settled on."},
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
-                    "height_grid": {"type": "boolean", "description": "Building heights where the map has none from Google's GEM-15 (15 m surface minus terrain, CC BY 4.0, commercial use allowed; cached in out_dir/gem). Default false."},
+                    "height_grid": {"type": "boolean", "description": "Building heights where the map has none from Google's GEM-15 (15 m surface minus terrain, CC BY 4.0, commercial use allowed; cached in out_dir/gem). Default true; with no network the map's heights and guesses are used."},
                     "footprints": {"type": "boolean", "description": "Add the buildings the map lacks from Microsoft's satellite building footprints (ODbL; cached in out_dir/msb). The map's own buildings win where both exist. Default false."},
                     "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Sculta-TR where the map has them. Without Sculta-TR the ready-made models are used. Default true."},
                     "props_dir": {"type": "string", "description": "Your own prop library folder (props.toml + .sculta scripts), used before the built-in one."},
@@ -1160,6 +1168,29 @@ fn tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_build_level_recipe_rebuilds_with_the_height_grid_off() {
+        let dir = std::env::temp_dir().join(format!("fl0wers-mcp-recipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.json");
+        std::fs::write(
+            &old,
+            r#"{"recipe": {"fl0wers": "0.10.0", "build_level": {"place": "x"}}}"#,
+        )
+        .unwrap();
+        let out = with_recipe(&json!({"recipe": old.to_str().unwrap()})).unwrap();
+        assert_eq!(out["height_grid"], json!(false));
+        let new = dir.join("new.json");
+        std::fs::write(
+            &new,
+            r#"{"recipe": {"fl0wers": "0.10.0", "build_level": {"place": "x", "height_grid": true}}}"#,
+        )
+        .unwrap();
+        let out = with_recipe(&json!({"recipe": new.to_str().unwrap()})).unwrap();
+        assert_eq!(out["height_grid"], json!(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn base64_matches_known_values() {

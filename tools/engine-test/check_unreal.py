@@ -2,7 +2,7 @@
 """Dry-run the Unreal import script outside Unreal, against a stand-in `unreal` module
 (unreal_stub/unreal.py) whose glTF importer reads the real GLB the way UE does.
 
-    cargo run --release -p fl0wers-cli -- build examples/ornek_mahalle.osm --unreal /tmp/ue
+    cargo run --release -p fl0wers-cli -- build examples/ornek_mahalle.osm --height-grid off --unreal /tmp/ue
     python3 tools/engine-test/check_unreal.py /tmp/ue
 
 Checks: everything is placed, the ground lands where the markers expect it, a second run
