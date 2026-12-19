@@ -1586,13 +1586,16 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         // (under 3.5 storeys) is, in a Turkish town, a house when small and a warehouse or
         // workshop when big. The grid's yes/no on 3+ storeys is right 93% of the time on
         // Malatya's mapped buildings (tools/style-eval/gem_levels.md); the type is the guess.
-        // Not in historic quarters (old houses, see 4b), not under 50 m² (sheds, kiosks).
+        // Not in historic quarters (old houses, see 4b), not under 50 m² (sheds, kiosks), and
+        // only where the land use is residential, industrial or not mapped (a low building in a
+        // shopping or office area is no house).
         "yes"
             if f.guess
                 && f.turkey
                 && !f.is_part
                 && !f.levels_known
                 && f.landmarks < HISTORIC_QUARTER
+                && matches!(f.zone, None | Some("residential" | "industrial"))
                 && f.area >= 50.0
                 && f.grid_levels.is_some_and(|l| l < 3.5) =>
         {
@@ -1754,7 +1757,11 @@ mod tests {
         let tags: Tags = [("building".to_string(), "yes".to_string())]
             .into_iter()
             .collect();
-        let f = |area: f64, grid: Option<f64>, guess: bool, landmarks: usize| {
+        let fz = |area: f64,
+                  grid: Option<f64>,
+                  guess: bool,
+                  landmarks: usize,
+                  zone: Option<&'static str>| {
             detect(
                 &set,
                 &Facts {
@@ -1762,7 +1769,7 @@ mod tests {
                     worship: false,
                     levels: 3.0,
                     levels_known: false,
-                    zone: None,
+                    zone,
                     neighbours: 10,
                     neighbour_area: 300.0,
                     turkey: true,
@@ -1777,6 +1784,9 @@ mod tests {
                 },
             )
         };
+        let f = |area: f64, grid: Option<f64>, guess: bool, landmarks: usize| {
+            fz(area, grid, guess, landmarks, None)
+        };
         let c = f(150.0, Some(2.0), true, 0);
         assert_eq!(c.style, "house");
         assert!(c.reason.starts_with("guessed"), "{}", c.reason);
@@ -1788,6 +1798,21 @@ mod tests {
         assert_eq!(f(150.0, Some(2.0), false, 0).style, "plain");
         assert_eq!(f(150.0, None, true, 0).style, "plain");
         assert_ne!(f(150.0, Some(2.0), true, HISTORIC_QUARTER).style, "house");
+        // in a residential or industrial area too; in a shopping or office area, not a house
+        assert_eq!(
+            fz(150.0, Some(2.0), true, 0, Some("residential")).style,
+            "house"
+        );
+        assert_eq!(
+            fz(600.0, Some(1.0), true, 0, Some("industrial")).style,
+            "industrial"
+        );
+        assert!(!fz(60.0, Some(1.0), true, 0, Some("retail"))
+            .reason
+            .starts_with("guessed"));
+        assert!(!fz(60.0, Some(1.0), true, 0, Some("commercial"))
+            .reason
+            .starts_with("guessed"));
     }
 
     fn tags(kv: &[(&str, &str)]) -> Tags {
