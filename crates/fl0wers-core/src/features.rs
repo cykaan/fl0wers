@@ -713,7 +713,7 @@ fn off_paths(a: P2, b: P2, paths: &[&(P2, P2, f64)], margin: f64) -> Vec<(P2, P2
     let at = |s: f64| [a[0] + (b[0] - a[0]) * s / l, a[1] + (b[1] - a[1]) * s / l];
     let clear = |p: P2| {
         near.iter()
-            .all(|&&(c, d, half)| seg_d(p, c, d) >= half + margin)
+            .all(|&&(c, d, half)| seg_d2(p, c, d) >= (half + margin) * (half + margin))
     };
     let n = (l / 0.5).ceil() as usize;
     let mut out = Vec::new();
@@ -1220,6 +1220,12 @@ fn subdivide(
 
 /// Distance from `p` to the segment `a`–`b`.
 pub(crate) fn seg_d(p: P2, a: P2, b: P2) -> f64 {
+    seg_d2(p, a, b).sqrt()
+}
+
+/// The squared distance from `p` to the segment `a`-`b` (for comparisons: no square root;
+/// and no `hypot`, whose guard against overflow costs a lot and is not needed at map scale).
+pub(crate) fn seg_d2(p: P2, a: P2, b: P2) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
     let t = if l2 < 1e-12 {
@@ -1227,7 +1233,8 @@ pub(crate) fn seg_d(p: P2, a: P2, b: P2) -> f64 {
     } else {
         (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
     };
-    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    let (ex, ey) = (p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+    ex * ex + ey * ey
 }
 
 pub(crate) fn inside(ring: &[P2], p: P2) -> bool {

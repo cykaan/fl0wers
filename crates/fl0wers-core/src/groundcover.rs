@@ -90,12 +90,13 @@ impl Taken {
         };
         for part in &scene.parts {
             // the ground itself, and trees (grass grows under them), do not take ground
-            // what never touches the ground (windows, roofs, insides, paint on roads already
-            // marked, wires) is skipped: the walls and roads below it mark the same ground
-            const ABOVE: [&str; 10] = [
+            // what never touches the ground (windows, insides, paint on roads already marked,
+            // wires) is skipped: the walls and roads below it mark the same ground. Roofs do
+            // take it: seen from above a wall is only a line, so without its roof a building's
+            // inside was left open to grass
+            const ABOVE: [&str; 9] = [
                 "rooftop_",
                 "facade_",
-                "roofs",
                 "parapets",
                 "interior_",
                 "power_wires",
@@ -114,15 +115,13 @@ impl Taken {
                 continue;
             }
             let m = &part.mesh;
-            for tri in m.indices.chunks(3) {
-                let p: Vec<P2> = tri
-                    .iter()
-                    .map(|&i| {
-                        let q = m.positions[i as usize];
-                        [q[0] as f64, q[1] as f64]
-                    })
-                    .collect();
-                t.mark(&p);
+            let at = |i: u32| {
+                let q = m.positions[i as usize];
+                [q[0] as f64, q[1] as f64]
+            };
+            for k in (0..m.indices.len() / 3).map(|k| 3 * k) {
+                let tri = &m.indices[k..k + 3];
+                t.mark(&[at(tri[0]), at(tri[1]), at(tri[2])]);
             }
         }
         // props (fountains, statues, kiosks) live in their own sets, placed by instance: mark
@@ -170,28 +169,36 @@ impl Taken {
         let r1 = (((y1 - self.lo[1]) / CELL).floor() as i64).min(self.ny as i64 - 1);
         let mut out = Vec::new();
         for r in r0..=r1 {
-            for c in c0..=c1 {
-                let bx = self.lo[0] + c as f64 * CELL;
-                let by = self.lo[1] + r as f64 * CELL;
-                let corners = [
-                    [bx, by],
-                    [bx + CELL, by],
-                    [bx, by + CELL],
-                    [bx + CELL, by + CELL],
-                ];
-                // separating axis test on the three edge normals (the box axes are covered by
-                // the bounding-box loop): the cell is clear if all its corners lie beyond one
-                // edge, on the side away from the triangle's third corner
-                let apart = (0..3).any(|k| {
-                    let (a, b, o) = (p[k], p[(k + 1) % 3], p[(k + 2) % 3]);
-                    let side =
-                        |q: P2| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
-                    let so = side(o);
-                    so != 0.0 && corners.iter().all(|&q| side(q) * so < 0.0)
-                });
-                if !apart {
-                    out.push((c as usize, r as usize));
+            // the triangle's x extent within this row's band (it is convex there, and a cell
+            // spans the whole band, so a cell meets the triangle iff its columns meet this
+            // extent): the corners inside the band, and where the edges cross its two lines
+            let (ya, yb) = (
+                self.lo[1] + r as f64 * CELL,
+                self.lo[1] + (r + 1) as f64 * CELL,
+            );
+            let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+            let mut take = |x: f64| {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            };
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                if (ya..=yb).contains(&a[1]) {
+                    take(a[0]);
                 }
+                for y in [ya, yb] {
+                    if (a[1] - y) * (b[1] - y) < 0.0 {
+                        take(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]));
+                    }
+                }
+            }
+            if lo > hi {
+                continue;
+            }
+            let ca = (((lo - self.lo[0]) / CELL).floor() as i64).max(c0);
+            let cb = (((hi - self.lo[0]) / CELL).floor() as i64).min(c1);
+            for c in ca..=cb {
+                out.push((c as usize, r as usize));
             }
         }
         out
@@ -417,5 +424,137 @@ mod tests {
         assert_eq!(a, noise(100.0, 200.0, 90.0));
         assert!((0.0..=1.0).contains(&a));
         assert!((noise(100.0, 200.0, 90.0) - noise(101.0, 200.0, 90.0)).abs() < 0.1);
+    }
+}
+
+#[cfg(test)]
+mod scan_vs_sat {
+    use super::*;
+
+    /// The test the scanline replaced: every cell of the triangle's box, less those a
+    /// triangle edge separates (a separating-axis test).
+    fn sat(t: &Taken, p: &[P2]) -> Vec<(usize, usize)> {
+        let (x0, x1) = (
+            p[0][0].min(p[1][0]).min(p[2][0]),
+            p[0][0].max(p[1][0]).max(p[2][0]),
+        );
+        let (y0, y1) = (
+            p[0][1].min(p[1][1]).min(p[2][1]),
+            p[0][1].max(p[1][1]).max(p[2][1]),
+        );
+        let c0 = (((x0 - t.lo[0]) / CELL).floor() as i64).max(0);
+        let c1 = (((x1 - t.lo[0]) / CELL).floor() as i64).min(t.nx as i64 - 1);
+        let r0 = (((y0 - t.lo[1]) / CELL).floor() as i64).max(0);
+        let r1 = (((y1 - t.lo[1]) / CELL).floor() as i64).min(t.ny as i64 - 1);
+        let mut out = Vec::new();
+        for r in r0..=r1 {
+            for c in c0..=c1 {
+                let bx = t.lo[0] + c as f64 * CELL;
+                let by = t.lo[1] + r as f64 * CELL;
+                let corners = [
+                    [bx, by],
+                    [bx + CELL, by],
+                    [bx, by + CELL],
+                    [bx + CELL, by + CELL],
+                ];
+                let apart = (0..3).any(|k| {
+                    let (a, b, o) = (p[k], p[(k + 1) % 3], p[(k + 2) % 3]);
+                    let side =
+                        |q: P2| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+                    let so = side(o);
+                    so != 0.0 && corners.iter().all(|&q| side(q) * so < 0.0)
+                });
+                if !apart {
+                    out.push((c as usize, r as usize));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_scanline_marks_what_the_triangle_covers() {
+        let t = Taken {
+            lo: [0.0, 0.0],
+            nx: 50,
+            ny: 50,
+            cells: vec![false; 2500],
+        };
+        let mut seed = 12345u64;
+        let mut rnd = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as f64 / (1u64 << 31) as f64) * 180.0 + 10.0
+        };
+        for i in 0..60000 {
+            let mut p = [[rnd(), rnd()], [rnd(), rnd()], [rnd(), rnd()]];
+            match i % 3 {
+                // an edge on a cell line
+                1 => {
+                    p[0][1] = (p[0][1] / 4.0).round() * 4.0;
+                    p[1][1] = p[0][1];
+                }
+                // reaching past the grid
+                2 => p[0] = [p[0][0] - 60.0, p[0][1] + 70.0],
+                _ => {}
+            }
+            let mut a = sat(&t, &p);
+            let mut b = t.cells_under(&p);
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_roof_takes_the_ground_under_it_and_rooftop_clutter_does_not() {
+        // a 20 x 20 m roof at 6 m over (8, 8)-(28, 28), and rooftop clutter over open ground
+        let part = |name: &str, x0: f32, x1: f32| {
+            let mut m = Mesh::default();
+            m.quad([x0, x0, 6.0], [x1, x0, 6.0], [x1, x1, 6.0], [x0, x1, 6.0]);
+            Part {
+                name: name.into(),
+                material: crate::build::material("roof", [0.5, 0.3, 0.2], 0.8),
+                mesh: m,
+            }
+        };
+        let scene = Scene {
+            parts: vec![
+                part("roofs_c45a3a", 8.0, 28.0),
+                part("rooftop_heaters", 40.0, 60.0),
+            ],
+            ..Default::default()
+        };
+        let t = Taken::of(&scene, [0.0, 0.0], [80.0, 80.0]);
+        // the middle of the roof (cell 4, 4: 16-20 m) is taken; under the clutter is not
+        assert!(t.cells[4 * t.nx + 4]);
+        assert!(!t.cells[12 * t.nx + 12]);
+    }
+
+    #[test]
+    fn a_wall_seen_from_above_marks_its_line_not_its_box() {
+        // a wall from above is a triangle with no area: the old test could not separate any
+        // cell from it and took the whole box; the scanline takes the cells along the line
+        let t = Taken {
+            lo: [0.0, 0.0],
+            nx: 50,
+            ny: 50,
+            cells: vec![false; 2500],
+        };
+        let (a, b) = ([181.0, 16.0], [19.0, 172.0]);
+        let cells = t.cells_under(&[a, b, b]);
+        assert!(sat(&t, &[a, b, b]).len() > 1000);
+        assert!(cells.len() < 100, "{}", cells.len());
+        // every cell the line passes through is there
+        for k in 0..=400 {
+            let s = k as f64 / 400.0;
+            let q = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+            let c = (
+                (q[0] / CELL).floor() as usize,
+                (q[1] / CELL).floor() as usize,
+            );
+            assert!(cells.contains(&c), "{c:?}");
+        }
     }
 }
