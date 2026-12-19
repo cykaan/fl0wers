@@ -110,20 +110,20 @@ pub fn build(
             d.concrete.append(&x);
         }
         if closed {
-            // 0.3 m in from the edge, so none shows outside the deck
-            let n = ring.len() as f64;
-            let m = ring
-                .iter()
-                .fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
-            let inner: Vec<P2> = ring
-                .iter()
-                .map(|p| {
-                    let (dx, dy) = (m[0] - p[0], m[1] - p[1]);
-                    let l = dx.hypot(dy).max(1e-9);
-                    let k = (0.3 / l).min(0.5);
-                    [p[0] + dx * k, p[1] + dy * k]
+            // 0.3 m in from each edge (along its inward normal), so none shows outside the
+            // deck
+            let n = ring.len();
+            let twice: f64 = (0..n)
+                .map(|i| {
+                    let (a, b) = (ring[i], ring[(i + 1) % n]);
+                    a[0] * b[1] - b[0] * a[1]
                 })
-                .collect();
+                .sum();
+            let mut ccw = ring.clone();
+            if twice < 0.0 {
+                ccw.reverse();
+            }
+            let inner = crate::roof::offset_ring(&ccw, -0.3);
             piles(&mut d, &inner, true, gz, top);
         } else {
             // down both edges of the band, 0.2 m in
@@ -162,6 +162,17 @@ mod tests {
         // piles every 3 m or less round 48 m of edge: 16 or more, into the water
         let (plo, phi) = d.piles.bounds().unwrap();
         assert!((plo[2] + 1.5).abs() < 0.01 && (phi[2] - 0.05).abs() < 0.01);
+        // every pile inside the deck by at least 0.15 m (0.3 m in, 0.125 m half wide)
+        let (dlo, dhi) = d.wood.bounds().unwrap();
+        for p in &d.piles.positions {
+            assert!(
+                p[0] >= dlo[0] + 0.15
+                    && p[0] <= dhi[0] - 0.15
+                    && p[1] >= dlo[1] + 0.15
+                    && p[1] <= dhi[1] - 0.15,
+                "{p:?} outside {dlo:?} {dhi:?}"
+            );
+        }
         assert!(d.piles.positions.len() >= 16 * 8);
     }
 
