@@ -493,7 +493,8 @@ impl Server {
             }
             o.props = Some(Arc::new(props));
         }
-        if a["height_grid"].as_bool() == Some(true) {
+        // on unless turned off (as in the CLI)
+        if a["height_grid"].as_bool() != Some(false) {
             let bbox = match o.clip {
                 Some((c, r)) => {
                     let (dla, dlo) = (
@@ -502,10 +503,13 @@ impl Server {
                     );
                     [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
                 }
-                None => dem::osm_bbox(&xml).ok_or("height grid: the map has no nodes")?,
+                None => dem::osm_bbox(&xml).unwrap_or([0.0; 4]),
             };
-            if let Ok(g) = gemfetch::grid_for(bbox, &out_dir.join("gem")) {
-                o.height_grid = Some(Arc::new(g));
+            // (a map with no nodes has nothing to read heights for)
+            if bbox != [0.0; 4] {
+                if let Ok(g) = gemfetch::grid_for(bbox, &out_dir.join("gem")) {
+                    o.height_grid = Some(Arc::new(g));
+                }
             }
         }
         if a["footprints"].as_bool() == Some(true) {
@@ -1055,7 +1059,7 @@ fn tools() -> Value {
                     "settled": {"type": "boolean", "description": "Use when each spot was first built up (DLR World Settlement Footprint Evolution, 1985-2015) as a style hint for buildings without type or height in the map. Default false."},
                     "built_by": {"type": "integer", "description": "Leave out buildings first built up after this year (1985-2015, same data as settled), e.g. 2004 to show a place as it was then. Turns settled on."},
                     "pcg": {"type": "boolean", "description": "Also write <name>.pcg.json: the level as data for procedural tools (footprints, heights, styles, street fronts, road centre lines, trees). On by default with an engine package."},
-                    "height_grid": {"type": "boolean", "description": "Building heights where the map has none from Google's GEM-15 (15 m surface minus terrain, CC BY 4.0, commercial use allowed; cached in out_dir/gem). Default false."},
+                    "height_grid": {"type": "boolean", "description": "Building heights where the map has none from Google's GEM-15 (15 m surface minus terrain, CC BY 4.0, commercial use allowed; cached in out_dir/gem). Default true; with no network the map's heights and guesses are used."},
                     "footprints": {"type": "boolean", "description": "Add the buildings the map lacks from Microsoft's satellite building footprints (ODbL; cached in out_dir/msb). The map's own buildings win where both exist. Default false."},
                     "props": {"type": "boolean", "description": "Place props (fountains, statues, monuments, clock towers, sebils, kiosks) modelled with Sculta-TR where the map has them. Without Sculta-TR the ready-made models are used. Default true."},
                     "props_dir": {"type": "string", "description": "Your own prop library folder (props.toml + .sculta scripts), used before the built-in one."},

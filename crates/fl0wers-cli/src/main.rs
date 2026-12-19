@@ -138,7 +138,8 @@ OPTIONS:
                              or a GeoJSON-lines file (.gz allowed); the map's buildings win
       --height-grid auto|off building heights where the map has none from Google's GEM-15
                              (15 m surface minus terrain, CC BY 4.0, commercial use allowed;
-                             only the tiles over the area are read, cached)
+                             only the tiles over the area are read, cached). On by default;
+                             with no network the map's heights and guesses are used
       --canopy               add the trees the map lacks and give every tree its real height,
                              from Meta/WRI's 1 m canopy height map (a few MB per km², cached)
       --settled auto|<file.tif>
@@ -610,7 +611,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut terrain_auto = false;
     let mut canopy = false;
     let mut footprints: Option<&String> = None;
-    let mut height_grid = false;
+    // on by default (the owner's choice, 2026-12-19): with no network it falls back quietly
+    let mut height_grid = true;
     let mut piap_dir: Option<&String> = None;
     let mut piap_id: Option<&String> = None;
     let mut piap_ayar: Option<&String> = None;
@@ -1176,11 +1178,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 );
                 [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
             }
-            None => dem::osm_bbox(&xml).ok_or("height grid: the map has no nodes")?,
+            None => dem::osm_bbox(&xml).unwrap_or([0.0; 4]),
         };
-        match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
-            Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
-            Err(e) => eprintln!("note: {e}; heights from the map and guesses only"),
+        // (a map with no nodes has nothing to read heights for)
+        if bbox != [0.0; 4] {
+            match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
+                Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
+                Err(e) => eprintln!("note: {e}; heights from the map and guesses only"),
+            }
         }
     }
     if canopy {

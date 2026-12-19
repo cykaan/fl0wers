@@ -42,13 +42,16 @@ evidence, with its storeys, windows and shop fronts where they really are.*
 
 ## A real run
 
-Measured on 18 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned:
+Measured on 19 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned. The
+made-up samples run with `--height-grid off` (they are not real places, so the satellite
+heights under them mean nothing); Malatya runs with the defaults, its GEM-15 tiles already
+cached:
 
 | Place | What came out | Time |
 | --- | --- | --- |
 | Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 71 buildings, 9 roads (3.4 km), 80 trees, 41,404 triangles, a 2.6 MB `.glb` | **32 ms** |
 | Same, with `--interiors` | 67 buildings you can walk into: 261 floors, 1,605 rooms, shops fitted for their trade | 10.0 MB `.glb` |
-| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 117,758 triangles, 84 m of height | **66 ms** |
+| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 132,680 triangles, 84 m of height, heights the map lacks measured from above | **126 ms** |
 | Konak Square, İzmir, with props | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **6 ms** |
 
 Building a whole city for a game (measured on 14 December): all of Malatya as one game scene went from **27 MB to 9.5 MB**. In Levent (1 km², 841
@@ -147,6 +150,10 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
   `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
   `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`,
   `--no-guessed-substations`, `--no-guessed-switch-machines`).
+- **Heights it can't see, it measures from above.** Where the map gives a building no height,
+  Google's GEM-15 grid (15 m, satellite surface minus terrain, CC BY 4.0) does: on by default,
+  credited in the output, `--height-grid off` to leave it out. With no network, the map's
+  heights and the guesses are used.
 - **It isn't a modelling tool.** Special objects come from [Sculta-TR](https://github.com/cykaan/sculta-tr);
   Fl0wers places them.
 - **It isn't a game engine.** It writes standard `.glb` files and engine packages. Your engine
