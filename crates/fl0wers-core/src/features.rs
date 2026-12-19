@@ -3117,6 +3117,56 @@ pub fn build(
                 yaw,
             );
             hit = Some("fountains");
+        } else if is(t, "man_made", &["water_tap"]) {
+            // a tap on a short post
+            let m = put!("fountains", "fountain_stone", C_STONE);
+            cube(m, p[0], p[1], g, 0.25, 0.25, 0.9, yaw);
+            cube(m, p[0], p[1], g + 0.75, 0.1, 0.35, 0.08, yaw);
+            hit = Some("water taps");
+        } else if is(t, "leisure", &["picnic_table"]) {
+            // a table with a bench along each long side
+            let m = put!("benches", "bench_wood", C_WOOD);
+            let (c, s) = (yaw.cos(), yaw.sin());
+            let at = |o: f64| [p[0] - s * o, p[1] + c * o];
+            cube(m, p[0], p[1], g + 0.7, 1.8, 0.8, 0.05, yaw);
+            for o in [-0.3, 0.3] {
+                let q = at(o);
+                cube(m, q[0], q[1], g, 0.1, 0.1, 0.7, yaw);
+            }
+            for o in [-0.65, 0.65] {
+                let q = at(o);
+                cube(m, q[0], q[1], g + 0.42, 1.8, 0.3, 0.05, yaw);
+                cube(m, q[0], q[1], g, 0.1, 0.1, 0.42, yaw);
+            }
+            hit = Some("picnic tables");
+        } else if is(t, "amenity", &["charging_station"]) || is(t, "man_made", &["charge_point"]) {
+            // a charging pillar with its screen
+            cube(
+                put!("street_furniture", "street_metal", C_METAL),
+                p[0],
+                p[1],
+                g,
+                0.45,
+                0.3,
+                1.5,
+                yaw,
+            );
+            cube(
+                put!("signs", "sign_paint", [0.15, 0.55, 0.35]),
+                p[0],
+                p[1],
+                g + 1.0,
+                0.47,
+                0.32,
+                0.35,
+                yaw,
+            );
+            hit = Some("charging points");
+        } else if is(t, "amenity", &["ticket_validator"]) {
+            let m = put!("street_furniture", "street_metal", C_METAL);
+            cube(m, p[0], p[1], g, 0.08, 0.08, 1.0, yaw);
+            cube(m, p[0], p[1], g + 1.0, 0.3, 0.2, 0.35, yaw);
+            hit = Some("ticket validators");
         } else if is(t, "historic", &["memorial", "monument"]) || is(t, "tourism", &["artwork"]) {
             let s = size.map(|s| s * 0.6).unwrap_or(2.0).clamp(1.2, 8.0);
             let hgt = num(t, "height").unwrap_or(if is(t, "historic", &["monument"]) {
@@ -3987,6 +4037,26 @@ mod tests {
             off_paths([0.0, 0.0], [100.0, 0.0], &[], 0.5),
             vec![([0.0, 0.0], [100.0, 0.0])]
         );
+    }
+
+    #[test]
+    fn picnic_tables_taps_chargers_and_validators_are_drawn() {
+        let xml = r#"<osm>
+<node id="1" lat="39.92000" lon="32.85000"><tag k="leisure" v="picnic_table"/></node>
+<node id="2" lat="39.92010" lon="32.85000"><tag k="man_made" v="water_tap"/></node>
+<node id="3" lat="39.92020" lon="32.85000"><tag k="amenity" v="charging_station"/></node>
+<node id="4" lat="39.92030" lon="32.85000"><tag k="man_made" v="charge_point"/></node>
+<node id="5" lat="39.92040" lon="32.85000"><tag k="amenity" v="ticket_validator"/></node>
+</osm>"#;
+        let (_, st) = crate::build_from_osm(xml, &Default::default()).unwrap();
+        for (k, n) in [
+            ("picnic tables", 1),
+            ("water taps", 1),
+            ("charging points", 2),
+            ("ticket validators", 1),
+        ] {
+            assert_eq!(st.features.get(k), Some(&n), "{k}: {:?}", st.features);
+        }
     }
 
     #[test]
