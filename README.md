@@ -100,8 +100,8 @@ Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hi
 - **Roofs of Turkish towns.** Solar water heaters in tidy rows, tanks and antennas on blocks of
   flats; blocks the map says nothing about get balconies, colour and 4 to 7 storeys.
 - **The land around.** Sea, fields, orchards and vineyards in rows, cemeteries with headstones in
-  rows, canals with concrete sides, piers on piles, open shelters; walls and roofs take their colour from
-  `building:material` and `roof:material`.
+  rows, canals with concrete sides, piers on piles, open shelters; walls and roofs take their
+  colour from `building:material` and `roof:material`.
 - **What the map forgot.** Lamps, benches and signs that Mapillary located from many street
   photos, where the map is silent.
 - **Props.** Fountains, statues, clock towers, ATMs, metro entrances, modelled with
