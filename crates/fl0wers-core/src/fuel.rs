@@ -104,6 +104,23 @@ fn rect(c: P2, u: P2, len: f64, depth: f64) -> [P2; 4] {
     [at(-a, -b), at(a, -b), at(a, b), at(-a, b)]
 }
 
+/// A ring's box: west, south, east, north.
+fn bbox(r: &[P2]) -> [f64; 4] {
+    r.iter()
+        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        })
+}
+
+fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
 /// Whether two rings overlap: a corner of one inside the other, or two sides crossing.
 pub(crate) fn overlap(a: &[P2], b: &[P2]) -> bool {
     let cross = |o: P2, p: P2, q: P2| (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
@@ -278,6 +295,8 @@ pub fn build(
             }
         }
     }
+    // their boxes, to skip the far ones quickly
+    let building_boxes: Vec<[f64; 4]> = buildings.iter().map(|b| bbox(b)).collect();
     let mut nodes: Vec<(&i64, &crate::osm::Node)> = osm
         .nodes
         .iter()
@@ -361,7 +380,11 @@ pub fn build(
         let (len, depth, h) = CANOPY;
         let clear = |r: &[P2]| {
             let d2 = (r[0][0] - r[3][0]).hypot(r[0][1] - r[3][1]) / 2.0;
-            !buildings.iter().any(|b| overlap(r, b))
+            let rb = bbox(r);
+            !buildings
+                .iter()
+                .zip(&building_boxes)
+                .any(|(b, bb)| boxes_meet(&rb, bb) && overlap(r, b))
                 && roads.iter().all(|&(a, b, half)| {
                     r.iter().all(|&q| seg_d(q, a, b) >= half + 3.0)
                         && seg_d(centroid(r), a, b) >= half + d2 + 3.0

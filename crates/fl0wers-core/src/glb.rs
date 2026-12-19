@@ -111,19 +111,10 @@ pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> V
             buffer_views.push(json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len(), "target": target}));
             buffer_views.len() - 1
         };
-        let pos_bytes: Vec<u8> = pos
-            .iter()
-            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
-            .collect();
-        let nor_bytes: Vec<u8> = nor
-            .iter()
-            .flat_map(|p| p.iter().flat_map(|v| v.to_le_bytes()))
-            .collect();
-        let idx_bytes: Vec<u8> = m.indices.iter().flat_map(|v| v.to_le_bytes()).collect();
         let keep_normals = !(drop_flat_normals && flat_by_winding(m));
-        let vp = view(&pos_bytes, 34962, &mut bin);
-        let vn = keep_normals.then(|| view(&nor_bytes, 34962, &mut bin));
-        let vi = view(&idx_bytes, 34963, &mut bin);
+        let vp = view(&f3_bytes(&pos), 34962, &mut bin);
+        let vn = keep_normals.then(|| view(&f3_bytes(&nor), 34962, &mut bin));
+        let vi = view(&u32_bytes(&m.indices), 34963, &mut bin);
 
         let a_pos = accessors.len();
         accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi}));
@@ -195,15 +186,9 @@ pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> V
                 buffer_views.push(json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len(), "target": target}));
                 buffer_views.len() - 1
             };
-            let f3 = |v: &[[f32; 3]]| -> Vec<u8> {
-                v.iter()
-                    .flat_map(|p| p.iter().flat_map(|x| x.to_le_bytes()))
-                    .collect()
-            };
-            let idx: Vec<u8> = m.indices.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let vp = view(&f3(&pos), 34962, &mut bin);
-            let vn = view(&f3(&nor), 34962, &mut bin);
-            let vi = view(&idx, 34963, &mut bin);
+            let vp = view(&f3_bytes(&pos), 34962, &mut bin);
+            let vn = view(&f3_bytes(&nor), 34962, &mut bin);
+            let vi = view(&u32_bytes(&m.indices), 34963, &mut bin);
             let a0 = accessors.len();
             accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi}));
             accessors.push(json!({"bufferView": vn, "componentType": 5126, "count": nor.len(), "type": "VEC3"}));
@@ -289,6 +274,27 @@ pub fn write_opts(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> V
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(&bin);
+    out
+}
+
+/// Little-endian bytes of 3-vectors, sized up front (a `flat_map` over them could not say how
+/// many bytes it would make, so the buffer grew and was copied over and over).
+fn f3_bytes(v: &[[f32; 3]]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(v.len() * 12);
+    for p in v {
+        for x in p {
+            out.extend_from_slice(&x.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Little-endian bytes of indices, sized up front.
+fn u32_bytes(v: &[u32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(v.len() * 4);
+    for x in v {
+        out.extend_from_slice(&x.to_le_bytes());
+    }
     out
 }
 
