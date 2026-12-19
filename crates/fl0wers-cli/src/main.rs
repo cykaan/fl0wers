@@ -1176,12 +1176,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     r * 1.05 / 111_195.0,
                     r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
                 );
-                [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+                Some([c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo])
             }
-            None => dem::osm_bbox(&xml).unwrap_or([0.0; 4]),
+            None => dem::osm_bbox(&xml),
         };
         // (a map with no nodes has nothing to read heights for)
-        if bbox != [0.0; 4] {
+        if let Some(bbox) = bbox {
             match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
                 Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
                 Err(e) => eprintln!("note: {e}; heights from the map and guesses only"),

@@ -501,15 +501,13 @@ impl Server {
                         r * 1.05 / 111_195.0,
                         r * 1.05 / (111_195.0 * c[0].to_radians().cos()),
                     );
-                    [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
+                    Some([c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo])
                 }
-                None => dem::osm_bbox(&xml).unwrap_or([0.0; 4]),
+                None => dem::osm_bbox(&xml),
             };
             // (a map with no nodes has nothing to read heights for)
-            if bbox != [0.0; 4] {
-                if let Ok(g) = gemfetch::grid_for(bbox, &out_dir.join("gem")) {
-                    o.height_grid = Some(Arc::new(g));
-                }
+            if let Some(Ok(g)) = bbox.map(|b| gemfetch::grid_for(b, &out_dir.join("gem"))) {
+                o.height_grid = Some(Arc::new(g));
             }
         }
         if a["footprints"].as_bool() == Some(true) {
