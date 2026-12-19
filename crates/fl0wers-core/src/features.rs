@@ -88,6 +88,10 @@ pub struct Features {
     pub trees: Vec<(P2, Tags)>,
     /// Bridge decks: centre line, top height per point, half width.
     pub decks: Vec<(Vec<P2>, Vec<f64>, f64)>,
+    /// Each deck's box (west, south, east, north, its reach included), made on first use by
+    /// `deck_top`, so far decks are passed over at a glance. `decks` is complete by then:
+    /// only `build` here adds to it, and `deck_top` is called after it (build.rs).
+    deck_boxes: std::sync::OnceLock<Vec<[f64; 4]>>,
     /// Pitches and running tracks (outer rings; not whole stadium grounds), for grandstands
     /// to face.
     pub pitches: Vec<Vec<P2>>,
@@ -96,8 +100,28 @@ pub struct Features {
 impl Features {
     /// Top of a bridge deck under (x, y), if any.
     pub fn deck_top(&self, p: P2) -> Option<f64> {
+        let boxes = self.deck_boxes.get_or_init(|| {
+            self.decks
+                .iter()
+                .map(|(line, _, half)| {
+                    let r = half + 1.0;
+                    line.iter()
+                        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| {
+                            [
+                                b[0].min(q[0] - r),
+                                b[1].min(q[1] - r),
+                                b[2].max(q[0] + r),
+                                b[3].max(q[1] + r),
+                            ]
+                        })
+                })
+                .collect()
+        });
         let mut best: Option<f64> = None;
-        for (line, z, half) in &self.decks {
+        for ((line, z, half), bb) in self.decks.iter().zip(boxes) {
+            if p[0] < bb[0] || p[0] > bb[2] || p[1] < bb[1] || p[1] > bb[3] {
+                continue;
+            }
             for i in 0..line.len().saturating_sub(1) {
                 let (a, b) = (line[i], line[i + 1]);
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
