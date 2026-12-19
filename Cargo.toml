@@ -4,7 +4,7 @@ members = ["crates/fl0wers-core", "crates/fl0wers-cli", "crates/fl0wers-mcp"]
 default-members = ["crates/fl0wers-core", "crates/fl0wers-cli", "crates/fl0wers-mcp"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/cykaan/fl0wers"
