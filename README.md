@@ -19,6 +19,11 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
   <a href="#made-in-türkiye"><img alt="Made in Türkiye" src="https://img.shields.io/badge/made%20in-T%C3%BCrkiye-e30a17"></a>
 </p>
 
+> **Status: complete.** v0.11.0 is the finished version of Fl0wers. It is kept working (fixes and
+> security updates), but its maintainer adds no new features. The open work in
+> [ROADMAP.md](ROADMAP.md) (Turkey's modern styles, learning style from street photos) is left to
+> other contributors: pick it up, pull requests are welcome. Replies may take a while.
+
 ```sh
 fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto -o kizilay.glb
 ```

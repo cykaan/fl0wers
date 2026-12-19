@@ -7,7 +7,8 @@ Contributions are very welcome! The most wanted ones:
 - **Props.** A fountain, statue or kiosk that deserves its own model.
 - **Engine integrations and fixes.**
 
-See [`ROADMAP.md`](ROADMAP.md) for what's planned. Issues and pull requests can be written in
+Fl0wers is complete from its maintainer's side (v0.11.0): the open work in
+[`ROADMAP.md`](ROADMAP.md) (Phases 3 and 5) is yours to take on. Issues and pull requests can be written in
 English or Turkish. / *Türkçe de yazabilirsiniz.*
 
 ## Build & Test
