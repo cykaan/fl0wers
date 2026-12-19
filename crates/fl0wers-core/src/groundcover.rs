@@ -119,7 +119,8 @@ impl Taken {
                 let q = m.positions[i as usize];
                 [q[0] as f64, q[1] as f64]
             };
-            for tri in m.indices.chunks_exact(3) {
+            for k in (0..m.indices.len() / 3).map(|k| 3 * k) {
+                let tri = &m.indices[k..k + 3];
                 t.mark(&[at(tri[0]), at(tri[1]), at(tri[2])]);
             }
         }
@@ -504,6 +505,31 @@ mod scan_vs_sat {
             b.sort();
             assert_eq!(a, b, "{p:?}");
         }
+    }
+
+    #[test]
+    fn a_roof_takes_the_ground_under_it_and_rooftop_clutter_does_not() {
+        // a 20 x 20 m roof at 6 m over (8, 8)-(28, 28), and rooftop clutter over open ground
+        let part = |name: &str, x0: f32, x1: f32| {
+            let mut m = Mesh::default();
+            m.quad([x0, x0, 6.0], [x1, x0, 6.0], [x1, x1, 6.0], [x0, x1, 6.0]);
+            Part {
+                name: name.into(),
+                material: crate::build::material("roof", [0.5, 0.3, 0.2], 0.8),
+                mesh: m,
+            }
+        };
+        let scene = Scene {
+            parts: vec![
+                part("roofs_c45a3a", 8.0, 28.0),
+                part("rooftop_heaters", 40.0, 60.0),
+            ],
+            ..Default::default()
+        };
+        let t = Taken::of(&scene, [0.0, 0.0], [80.0, 80.0]);
+        // the middle of the roof (cell 4, 4: 16-20 m) is taken; under the clutter is not
+        assert!(t.cells[4 * t.nx + 4]);
+        assert!(!t.cells[12 * t.nx + 12]);
     }
 
     #[test]
