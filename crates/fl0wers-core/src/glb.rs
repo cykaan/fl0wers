@@ -174,7 +174,7 @@ fn chunks(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> (Vec<u8>,
     }
     let start = bin.len();
     bin.resize(off, 0);
-    let bounds = fill_parts(&mut bin[start..], start, &scene.parts, &keep, &at);
+    let bounds = fill_parts(&mut bin[start..], &scene.parts, &keep, &at);
     for (i, part) in scene.parts.iter().enumerate() {
         let m = &part.mesh;
         let [p0, n0, i0, end] = at[i];
@@ -358,11 +358,10 @@ fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
     })
 }
 
-/// Fill `out` (the chunk from byte `base` on) with the parts' positions, normals (where
+/// Fill `out` (the part of the chunk after the bytes already there) with the parts' positions, normals (where
 /// `keep`) and indices at `at`, on every core; each part's bounds (glTF axes) come back.
 fn fill_parts(
     out: &mut [u8],
-    base: usize,
     parts: &[crate::build::Part],
     keep: &[bool],
     at: &[[usize; 4]],
@@ -375,7 +374,6 @@ fn fill_parts(
         slices.push(s);
         rest = r;
     }
-    let _ = base;
     let one = |part: &crate::build::Part, k: bool, out: &mut [u8]| {
         let m = &part.mesh;
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
