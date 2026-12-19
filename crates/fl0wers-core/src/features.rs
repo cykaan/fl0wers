@@ -1931,6 +1931,10 @@ pub fn build(
                 let (bin, mat, col) = sport_surface(t.get("surface").map(String::as_str));
                 return Some((bin, mat, col, 0.035, "pitches and playgrounds"));
             }
+            // a pier is a deck on piles (pier.rs), not a ground cover
+            if crate::pier::is_pier(t) {
+                return None;
+            }
             if is(t, "place", &["square"])
                 || (is(t, "highway", &["pedestrian", "footway"]) && is(t, "area", &["yes"]))
                 || is(t, "amenity", &["marketplace"])
