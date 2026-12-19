@@ -1,5 +1,11 @@
 # Fl0wers roadmap: draw every kind of building in its own style
 
+> **Open to contributors.** Fl0wers is complete as of v0.11.0 and its maintainer adds no new
+> features. The phases below that are still open (Phase 3, Turkey's modern range, and Phase 5,
+> learning style from photos, beyond its first step) are left for other contributors to take on;
+> their gates and measures stay as written. Open an issue saying which part you take, then a pull
+> request.
+
 Today every building without a clear type is drawn with one "modern apartment" rule set,
 so historic Ottoman houses around Sultanahmet got 1,332 balconies. In that 220 m area,
 290 of 307 buildings are tagged only `building=yes`; 4 have `start_date` and none has

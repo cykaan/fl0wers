@@ -20,8 +20,9 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
 </p>
 
 > **Status: complete.** v0.11.0 is the finished version of Fl0wers. It is kept working (fixes and
-> security updates), but no new features are planned. Issues and pull requests are still welcome;
-> replies may take a while.
+> security updates), but its maintainer adds no new features. The open work in
+> [ROADMAP.md](ROADMAP.md) (Turkey's modern styles, learning style from street photos) is left to
+> other contributors: pick it up, pull requests are welcome. Replies may take a while.
 
 ```sh
 fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto -o kizilay.glb
