@@ -154,29 +154,40 @@ fn chunks(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> (Vec<u8>,
     // so engines do not import dozens of copies (Unreal renames each copy otherwise).
     let mut mat_index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
+    // The parts' bytes, made on every core: each part's place in the chunk is known before
+    // (every view is a multiple of 4 bytes long, so none needs padding), so the chunk is sized
+    // once, cut into one slice per part, and each core fills its own run of parts.
+    let keep: Vec<bool> = par_map(&scene.parts, |p| {
+        !(drop_flat_normals && flat_by_winding(&p.mesh))
+    });
+    let mut at = Vec::with_capacity(scene.parts.len());
+    let mut off = bin.len();
+    for (part, &k) in scene.parts.iter().zip(&keep) {
+        let m = &part.mesh;
+        let (np, nn, ni) = (
+            m.positions.len() * 12,
+            if k { m.normals.len() * 12 } else { 0 },
+            m.indices.len() * 4,
+        );
+        at.push([off, off + np, off + np + nn, off + np + nn + ni]);
+        off += np + nn + ni;
+    }
+    let start = bin.len();
+    bin.resize(off, 0);
+    let bounds = fill_parts(&mut bin[start..], start, &scene.parts, &keep, &at);
     for (i, part) in scene.parts.iter().enumerate() {
         let m = &part.mesh;
-        let pos: Vec<[f32; 3]> = m.positions.iter().map(|p| to_gltf(*p)).collect();
-        let nor: Vec<[f32; 3]> = m.normals.iter().map(|n| to_gltf(*n)).collect();
-        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in &pos {
-            for k in 0..3 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
-            }
-        }
-
-        let mut view = |bytes: &[u8], target: u32, bin: &mut Vec<u8>| -> usize {
-            pad4(bin, 0);
-            let off = bin.len();
-            bin.extend_from_slice(bytes);
-            buffer_views.push(json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len(), "target": target}));
+        let [p0, n0, i0, end] = at[i];
+        let (lo, hi) = bounds[i];
+        let mut view = |off: usize, len: usize, target: u32| -> usize {
+            buffer_views
+                .push(json!({"buffer": 0, "byteOffset": off, "byteLength": len, "target": target}));
             buffer_views.len() - 1
         };
-        let keep_normals = !(drop_flat_normals && flat_by_winding(m));
-        let vp = view(&f3_bytes(&pos), 34962, &mut bin);
-        let vn = keep_normals.then(|| view(&f3_bytes(&nor), 34962, &mut bin));
-        let vi = view(&u32_bytes(&m.indices), 34963, &mut bin);
+        let vp = view(p0, n0 - p0, 34962);
+        let vn = keep[i].then(|| view(n0, i0 - n0, 34962));
+        let vi = view(i0, end - i0, 34963);
+        let (pos, nor) = (&m.positions, &m.normals);
 
         let a_pos = accessors.len();
         accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi}));
@@ -325,6 +336,112 @@ fn chunks(scene: &Scene, props: PropNodes, drop_flat_normals: bool) -> (Vec<u8>,
     let mut js = serde_json::to_vec(&doc).expect("json");
     pad4(&mut js, b' ');
     (js, bin)
+}
+
+/// `f` over every item, on every core (in order).
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let n = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(8);
+    if n < 2 || items.len() < 2 {
+        return items.iter().map(&f).collect();
+    }
+    let per = items.len().div_ceil(n);
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = items
+            .chunks(per)
+            .map(|c| sc.spawn(|| c.iter().map(&f).collect::<Vec<R>>()))
+            .collect();
+        hs.into_iter()
+            .flat_map(|h| h.join().expect("worker"))
+            .collect()
+    })
+}
+
+/// Fill `out` (the chunk from byte `base` on) with the parts' positions, normals (where
+/// `keep`) and indices at `at`, on every core; each part's bounds (glTF axes) come back.
+fn fill_parts(
+    out: &mut [u8],
+    base: usize,
+    parts: &[crate::build::Part],
+    keep: &[bool],
+    at: &[[usize; 4]],
+) -> Vec<([f32; 3], [f32; 3])> {
+    // one slice per part, then runs of parts of about equal bytes, one run per core
+    let mut slices = Vec::with_capacity(parts.len());
+    let mut rest = out;
+    for a in at {
+        let (s, r) = rest.split_at_mut(a[3] - a[0]);
+        slices.push(s);
+        rest = r;
+    }
+    let _ = base;
+    let one = |part: &crate::build::Part, k: bool, out: &mut [u8]| {
+        let m = &part.mesh;
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        let mut w = 0;
+        for p in &m.positions {
+            let q = to_gltf(*p);
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+                out[w..w + 4].copy_from_slice(&q[k].to_le_bytes());
+                w += 4;
+            }
+        }
+        if k {
+            for n in &m.normals {
+                for x in to_gltf(*n) {
+                    out[w..w + 4].copy_from_slice(&x.to_le_bytes());
+                    w += 4;
+                }
+            }
+        }
+        for x in &m.indices {
+            out[w..w + 4].copy_from_slice(&x.to_le_bytes());
+            w += 4;
+        }
+        (lo, hi)
+    };
+    let n = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(8);
+    let total: usize = at.iter().map(|a| a[3] - a[0]).sum();
+    if n < 2 || parts.len() < 2 {
+        return parts
+            .iter()
+            .zip(keep)
+            .zip(slices)
+            .map(|((p, &k), s)| one(p, k, s))
+            .collect();
+    }
+    // cut where a run reaches its share of the bytes
+    let mut runs: Vec<Vec<(usize, &mut [u8])>> = (0..n).map(|_| Vec::new()).collect();
+    let mut filled = 0;
+    for (i, s) in slices.into_iter().enumerate() {
+        let r = (filled * n / total.max(1)).min(n - 1);
+        filled += s.len();
+        runs[r].push((i, s));
+    }
+    let mut bounds = vec![([0.0; 3], [0.0; 3]); parts.len()];
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = runs
+            .into_iter()
+            .map(|run| {
+                sc.spawn(move || {
+                    run.into_iter()
+                        .map(|(i, s)| (i, one(&parts[i], keep[i], s)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for h in hs {
+            for (i, b) in h.join().expect("worker") {
+                bounds[i] = b;
+            }
+        }
+    });
+    bounds
 }
 
 /// Little-endian bytes of 3-vectors, sized up front (a `flat_map` over them could not say how
