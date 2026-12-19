@@ -569,6 +569,8 @@ impl Server {
                 for drop in ["name", "out_dir", "recipe", "preview", "view", "size"] {
                     k.remove(drop);
                 }
+                // its setting always goes in (see with_recipe)
+                k.entry("height_grid").or_insert(Value::Bool(true));
             }
             m.insert(
                 "recipe".into(),
@@ -1027,6 +1029,10 @@ fn with_recipe(a: &Value) -> Result<Value, String> {
             "{path}: no build_level recipe inside (levels made with the command line keep theirs as command-line options: fl0wers build --recipe)"
         ))?;
     let mut out = Value::Object(rec.clone());
+    // made when the height grid was off unless asked for: rebuild it that way
+    if !rec.contains_key("height_grid") {
+        out["height_grid"] = Value::Bool(false);
+    }
     if let Value::Object(given) = a {
         for (k, v) in given {
             if k != "recipe" {
@@ -1162,6 +1168,29 @@ fn tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_build_level_recipe_rebuilds_with_the_height_grid_off() {
+        let dir = std::env::temp_dir().join(format!("fl0wers-mcp-recipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.json");
+        std::fs::write(
+            &old,
+            r#"{"recipe": {"fl0wers": "0.10.0", "build_level": {"place": "x"}}}"#,
+        )
+        .unwrap();
+        let out = with_recipe(&json!({"recipe": old.to_str().unwrap()})).unwrap();
+        assert_eq!(out["height_grid"], json!(false));
+        let new = dir.join("new.json");
+        std::fs::write(
+            &new,
+            r#"{"recipe": {"fl0wers": "0.10.0", "build_level": {"place": "x", "height_grid": true}}}"#,
+        )
+        .unwrap();
+        let out = with_recipe(&json!({"recipe": new.to_str().unwrap()})).unwrap();
+        assert_eq!(out["height_grid"], json!(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn base64_matches_known_values() {

@@ -24,12 +24,12 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --release --all-targets -- -D warnings
       - run: cargo test --release
-      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --unreal /tmp/ue
+      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --height-grid off --interiors --unreal /tmp/ue
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue
-      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --chunk 125 --unreal /tmp/ue_cells
+      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --height-grid off --interiors --chunk 125 --unreal /tmp/ue_cells
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue_cells
       # props (ready-made models; Sculta-TR is not installed on CI)
-      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm --unreal /tmp/ue_props
+      - run: cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm --height-grid off --unreal /tmp/ue_props
       - run: python3 tools/engine-test/check_unreal.py /tmp/ue_props
   godot:
     # The Godot package built in a real Godot 4.3 (official build, checksum pinned), headless:
@@ -47,18 +47,20 @@ jobs:
       - name: Package and check
         run: |
           mkdir -p /tmp/gp && printf 'config_version=5\n' > /tmp/gp/project.godot
-          cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --interiors --godot /tmp/gp/level
+          cargo run --release -q -p fl0wers-cli -- build examples/ornek_mahalle.osm --height-grid off --interiors --godot /tmp/gp/level
           cp tools/godot-check/run_check.gd /tmp/gp/
           G=/tmp/godot/Godot_v4.3-stable_linux.x86_64
           timeout 600 $G --headless --path /tmp/gp --import
           timeout 600 $G --headless --path /tmp/gp -s res://run_check.gd 2>&1 | tee /tmp/check.txt
           grep -q "\[check\] ok" /tmp/check.txt
           ! grep -q "merge a navigation mesh polygon edge" /tmp/check.txt
+      # every build here runs offline (--height-grid off): the made-up samples have no real
+      # heights under them, and CI output should not depend on the network
       - name: Package and check, a real town (Odunpazarı, its baked navigation needs welding)
         run: |
           mkdir -p /tmp/go && printf 'config_version=5\n' > /tmp/go/project.godot
           gunzip -c tools/style-eval/data/odunpazari.osm.gz > /tmp/odunpazari.osm
-          cargo run --release -q -p fl0wers-cli -- build /tmp/odunpazari.osm --interiors --godot /tmp/go/level
+          cargo run --release -q -p fl0wers-cli -- build /tmp/odunpazari.osm --height-grid off --interiors --godot /tmp/go/level
           cp tools/godot-check/run_check.gd /tmp/go/
           G=/tmp/godot/Godot_v4.3-stable_linux.x86_64
           timeout 600 $G --headless --path /tmp/go --import
@@ -89,7 +91,7 @@ jobs:
       - name: Props made with Sculta-TR (new and old option names)
         run: |
           S="$PWD/sculta-tr/target/release/sculta"
-          cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm -o /tmp/a.glb --sculta-tr "$S" 2>&1 | tee /tmp/a.txt
+          cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm --height-grid off -o /tmp/a.glb --sculta-tr "$S" 2>&1 | tee /tmp/a.txt
           grep -q "made with Sculta-TR" /tmp/a.txt
-          cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm -o /tmp/b.glb --forma-tr "$S" 2>&1 | tee /tmp/b.txt
+          cargo run --release -q -p fl0wers-cli -- build examples/ornek_meydan.osm --height-grid off -o /tmp/b.glb --forma-tr "$S" 2>&1 | tee /tmp/b.txt
           grep -qE "made with Sculta-TR|from the cache" /tmp/b.txt

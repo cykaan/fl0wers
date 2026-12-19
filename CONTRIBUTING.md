@@ -16,7 +16,7 @@ English or Turkish. / *Türkçe de yazabilirsiniz.*
 cargo fmt --all                                        # format
 cargo clippy --workspace --all-targets -- -D warnings  # lint
 cargo test --workspace --release                       # unit and integration tests
-cargo run --release -p fl0wers-cli -- build examples/ornek_mahalle.osm -o mahalle.glb -p mahalle.png
+cargo run --release -p fl0wers-cli -- build examples/ornek_mahalle.osm --height-grid off -o mahalle.glb -p mahalle.png
 python3 scripts/check_local_paths.py                   # no paths from your own computer
 python3 scripts/check_secrets.py                       # no keys or tokens
 ```

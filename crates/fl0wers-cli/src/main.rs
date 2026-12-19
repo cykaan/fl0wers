@@ -352,6 +352,11 @@ fn recipe_of(args: &[String]) -> serde_json::Value {
         keep.push(args[i].clone());
         i += 1;
     }
+    // the height grid's setting always goes in, so a recipe made before it was on by default
+    // (none in its options) can be told apart and rebuilt as it was (see with_recipe)
+    if !keep.iter().any(|a| a == "--height-grid") {
+        keep.extend(["--height-grid".to_string(), "auto".to_string()]);
+    }
     serde_json::json!({ "fl0wers": env!("CARGO_PKG_VERSION"), "args": keep })
 }
 
@@ -379,12 +384,16 @@ fn with_recipe(args: Vec<String>) -> Result<Vec<String>, String> {
             v
         }
     };
-    let rec: Vec<String> = json["args"]
+    let mut rec: Vec<String> = json["args"]
         .as_array()
         .ok_or(format!("{path}: no Fl0wers recipe inside"))?
         .iter()
         .filter_map(|a| a.as_str().map(String::from))
         .collect();
+    // made when the height grid was off unless asked for: rebuild it that way
+    if !rec.iter().any(|a| a == "--height-grid") {
+        rec.extend(["--height-grid".to_string(), "off".to_string()]);
+    }
     if let Some(v) = json["fl0wers"].as_str() {
         if v != env!("CARGO_PKG_VERSION") {
             eprintln!(
@@ -613,6 +622,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut footprints: Option<&String> = None;
     // on by default (the owner's choice, 2026-12-19): with no network it falls back quietly
     let mut height_grid = true;
+    // whether it was asked for (then a failed download is worth a note)
+    let mut height_grid_asked = false;
     let mut piap_dir: Option<&String> = None;
     let mut piap_id: Option<&String> = None;
     let mut piap_ayar: Option<&String> = None;
@@ -906,6 +917,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 piap_box = Some([p[0], p[1], p[2], p[3]]);
             }
             "--height-grid" => {
+                height_grid_asked = true;
                 height_grid = match need(&mut it, a)?.as_str() {
                     "auto" | "gem15" | "on" => true,
                     "off" => false,
@@ -1184,7 +1196,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if let Some(bbox) = bbox {
             match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
                 Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
-                Err(e) => eprintln!("note: {e}; heights from the map and guesses only"),
+                Err(e) if height_grid_asked => {
+                    eprintln!("note: {e}; heights from the map and guesses only")
+                }
+                Err(_) => {}
             }
         }
     }
@@ -1598,4 +1613,52 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_recipe_keeps_the_height_grid_setting_and_an_old_one_rebuilds_without_it() {
+        // a new recipe says the grid was on, even when nobody asked for it
+        let r = recipe_of(&s(&["build", "a.osm", "-o", "a.glb"]));
+        let args: Vec<&str> = r["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert_eq!(args, ["build", "a.osm", "--height-grid", "auto"]);
+        // one that names it keeps it
+        let r = recipe_of(&s(&["build", "a.osm", "--height-grid", "off"]));
+        assert_eq!(r["args"].as_array().unwrap().len(), 4);
+        // an old recipe (made when the grid was off unless asked) is rebuilt with it off
+        let dir = std::env::temp_dir().join(format!("fl0wers-recipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.json");
+        std::fs::write(&old, r#"{"fl0wers": "0.10.0", "args": ["build", "a.osm"]}"#).unwrap();
+        let out = with_recipe(s(&["fl0wers", "--recipe", old.to_str().unwrap()])).unwrap();
+        assert_eq!(
+            out,
+            s(&["fl0wers", "build", "a.osm", "--height-grid", "off"])
+        );
+        // a new one replays as stored
+        let new = dir.join("new.json");
+        std::fs::write(
+            &new,
+            serde_json::to_string(&recipe_of(&s(&["build", "a.osm"]))).unwrap(),
+        )
+        .unwrap();
+        let out = with_recipe(s(&["fl0wers", "--recipe", new.to_str().unwrap()])).unwrap();
+        assert_eq!(
+            out,
+            s(&["fl0wers", "build", "a.osm", "--height-grid", "auto"])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
