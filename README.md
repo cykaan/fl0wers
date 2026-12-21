@@ -21,7 +21,7 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
 
 <p align="center">
   <img src="docs/fl0wers_demo.gif" alt="Fl0wers levels rendered straight from OpenStreetMap: Sultanahmet, Hagia Sophia, Galata, Kadıköy, Levent and Kızılay" width="480"><br>
-  <sub>Sultanahmet, Hagia Sophia, Galata, Kadıköy, Levent, and Kızılay with autumn trees (`--season autumn`, the others are summer), each built in 0.14-0.29 s once its map is downloaded. Map data © OpenStreetMap contributors.</sub>
+  <sub>Sultanahmet, Hagia Sophia, Galata, Kadıköy and Levent in summer; Kızılay with autumn trees (`--season autumn`). Each was built in 0.14-0.29 s once its map is downloaded. Map data © OpenStreetMap contributors.</sub>
 </p>
 
 > **Status: complete.** v0.11.0 is the finished version of Fl0wers. It is kept working (fixes and
