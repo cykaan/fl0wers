@@ -19,6 +19,11 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
   <a href="#made-in-türkiye"><img alt="Made in Türkiye" src="https://img.shields.io/badge/made%20in-T%C3%BCrkiye-e30a17"></a>
 </p>
 
+<p align="center">
+  <img src="docs/fl0wers_demo.gif" alt="Fl0wers levels rendered straight from OpenStreetMap: Sultanahmet, Hagia Sophia, Galata, Kadıköy, Levent and Kızılay" width="480"><br>
+  <sub>Sultanahmet, Hagia Sophia, Galata, Kadıköy, Levent and Kızılay in autumn, each built in 0.14-0.29 s once its map is downloaded. Map data © OpenStreetMap contributors.</sub>
+</p>
+
 > **Status: complete.** v0.11.0 is the finished version of Fl0wers. It is kept working (fixes and
 > security updates), but its maintainer adds no new features. The open work in
 > [ROADMAP.md](ROADMAP.md) (Turkey's modern styles, learning style from street photos) is left to
