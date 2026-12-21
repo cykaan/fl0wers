@@ -460,6 +460,25 @@ Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road spl
 | Same with full facades (1.38 M triangles, 79 MB `.glb`) | ~170 ms / ~0.7 s |
 | Same with `--facade-detail low` (456 k triangles, 26 MB `.glb`) | ~67 ms / ~0.23 s |
 
+### The README demo GIF (docs/fl0wers_demo.gif)
+
+Rendered on 21 Dec 2026 from live OpenStreetMap data, one preview per place (the Sultanahmet
+orbit is 60 previews, `iso:150` to `iso:268` in 2-degree steps). Each place was built with
+`--radius` 1.5 times its focus radius; times are the best of three runs of the same build with
+`-o level.glb` once the map and heights were cached, on 2 cores:
+
+| Place | Command (plus `--size 1080 -p frame.png`) | Buildings | Time |
+| --- | --- | --- | --- |
+| Sultanahmet | `build --at 41.0054,28.9768 --radius 225 --focus 41.0054,28.9768,150 --view iso:200` | 234 | 0.19 s |
+| Hagia Sophia | `build --at 41.0086,28.9802 --radius 210 --focus 41.0086,28.9802,140 --view iso:150` | 130 | 0.14 s |
+| Galata | `build --at 41.0256,28.9742 --radius 210 --focus 41.0256,28.9742,140 --view iso:160` | 439 | 0.22 s |
+| Kadıköy | `build --at 40.9905,29.0255 --radius 225 --focus 40.9905,29.0255,150 --view iso:200` | 727 | 0.29 s |
+| Levent | `build --at 41.0790,29.0110 --radius 330 --focus 41.0790,29.0110,220 --view iso:30` | 281 | 0.14 s |
+| Kızılay | `build --at 39.9208,32.8541 --radius 240 --focus 39.9208,32.8541,160 --view iso:40 --season autumn` | 196 | 0.14 s |
+
+The first run for a new place adds about 8-10 s, mostly downloading its map and height grid.
+The orbit frames used `--radius 300 --focus 41.0054,28.9768,200`.
+
 ## Usage
 
 ```sh
