@@ -3960,7 +3960,64 @@ fn build_map(
             && t.get("roof:shape").is_none()
         {
             let (ctr, r) = dome_seat(c);
-            if roof::contains(&c.outer, ctr) && r >= 1.0 {
+            let r = if turkey {
+                r.min(crate::ottoman::WIDEST)
+            } else {
+                r
+            };
+            // the first great mosques: many domes in rows, not one over all (ottoman.rs)
+            let many = if opts.guess_mosques
+                && turkey
+                && c.holes.is_empty()
+                && parts_in[i].is_empty()
+                && crate::ottoman::early(t, st.centre[1])
+            {
+                crate::ottoman::many(&c.outer)
+            } else {
+                Vec::new()
+            };
+            if !many.is_empty() {
+                let lead = mat(&format!("roofs_{}", colour_key(C_LEAD)), C_LEAD, 0.6);
+                let mut domes = Mesh::default();
+                for (p, r) in &many {
+                    roof::dome_on_top(*p, *r, wall_top, &mut domes);
+                }
+                domes.lift(lift);
+                bins.get(lead).append(&domes);
+                st.roofs_guessed += 1;
+                *st.roofs.entry("dome".into()).or_default() += many.len();
+                *st.features.entry(crate::ottoman::MANY.into()).or_default() += many.len();
+                // and a pair of minarets, where the map shows none
+                let near =
+                    |p: P2| roof::contains(&c.outer, p) || roof::dist_to_ring(&c.outer, p) < 15.0;
+                let bare = !osm
+                    .nodes
+                    .values()
+                    .filter(|n| is_minaret(&n.tags))
+                    .map(|n| proj.xy(n.lat, n.lon))
+                    .chain(
+                        osm.ways
+                            .iter()
+                            .filter(|w| is_minaret(&w.tags))
+                            .filter_map(|w| Some(roof::centroid(&pts_of(&w.refs)?))),
+                    )
+                    .any(near);
+                let front = crate::ottoman::front(&c.outer, st.centre[0], st.centre[1]);
+                if let Some(pair) = front.filter(|_| opts.guess_minarets && bare) {
+                    let h = towers::minaret_height(Some(area));
+                    for p in pair {
+                        let r = Some(crate::ottoman::SHAFT);
+                        for (name, colour, m) in
+                            towers::build(towers::Kind::Minaret, p, lift as f64, h, r)
+                        {
+                            bins.get(mat(name, colour, 0.85)).append(&m);
+                        }
+                    }
+                    *st.features
+                        .entry(crate::ottoman::MINARETS.into())
+                        .or_default() += 2;
+                }
+            } else if roof::contains(&c.outer, ctr) && r >= 1.0 {
                 let lead = mat(&format!("roofs_{}", colour_key(C_LEAD)), C_LEAD, 0.6);
                 let mut dome = Mesh::default();
                 roof::dome_on_top(ctr, r, wall_top, &mut dome);
