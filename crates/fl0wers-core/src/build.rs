@@ -2231,22 +2231,44 @@ fn build_map(
             .then(a.cmp(&b))
     });
     order.extend(towers);
-    // How tall the buildings within 100 m of each one are, measured from above: the middle one
-    // of their storeys on the height grid. Asked for only where a guess uses it, in Turkey.
+    // A building's height on the height grid. A large footprint the grid puts at ground level
+    // was built after the survey (Malatya's post-2023 blocks read 2.5-5 m) or is a hall: not a
+    // height to trust, the usual guess is closer (tools/style-eval/gem_levels.md): Err.
+    let on_grid = |c: &Candidate| -> Result<Option<f64>, ()> {
+        let Some(g) = opts.height_grid.as_ref() else {
+            return Ok(None);
+        };
+        let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
+        let h = g.height_for(&ring);
+        if h.is_some_and(|h| h < 5.0) && mesh::signed_area(&c.outer).abs() >= 200.0 {
+            return Err(());
+        }
+        Ok(h)
+    };
+    // How tall the buildings within 100 m of each one are, measured from above: the median
+    // of their storeys on the height grid, the building itself among them. Asked for only where a guess uses it, in Turkey.
     let grid_near: Vec<Option<f64>> = match opts.height_grid.as_ref() {
-        Some(g) if turkey && opts.guess_styles => {
+        Some(_) if turkey && opts.guess_styles => {
             const R: f64 = 100.0;
             let at = |p: P2| ((p[0] / R).floor() as i64, (p[1] / R).floor() as i64);
             let mut cells: BTreeMap<(i64, i64), Vec<(P2, f64)>> = BTreeMap::new();
             for (c, (p, _)) in cands.iter().zip(&cinfo) {
-                let known = ["height", "building:levels"]
-                    .iter()
-                    .any(|k| c.tags.contains_key(*k));
+                // the ones that take their own height from the grid too
+                let known = parse_num(&c.tags, "height")
+                    .or(parse_num(&c.tags, "building:levels"))
+                    .is_some()
+                    || opts
+                        .evidence
+                        .as_ref()
+                        .is_some_and(|e| e.levels.contains_key(&c.way))
+                    || opts
+                        .heights
+                        .as_ref()
+                        .is_some_and(|h| h.by_way.contains_key(&c.way));
                 if c.is_part || known {
                     continue;
                 }
-                let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
-                if let Some(h) = g.height_for(&ring) {
+                if let Ok(Some(h)) = on_grid(c) {
                     cells.entry(at(*p)).or_default().push((*p, h / lh));
                 }
             }
@@ -2262,7 +2284,8 @@ fn build_map(
                         .map(|q| q.1)
                         .collect();
                     v.sort_by(f64::total_cmp);
-                    v.get(v.len() / 2).copied()
+                    let n = v.len();
+                    (n > 0).then(|| (v[(n - 1) / 2] + v[n / 2]) / 2.0)
                 })
                 .collect()
         }
@@ -2302,19 +2325,11 @@ fn build_map(
         // then the height grid (GEM-15 and the like)
         let mut grid_height = false;
         if ds_height.is_none() && levels.is_none() && parse_num(t, "height").is_none() {
-            if let Some(g) = opts.height_grid.as_ref() {
-                let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
-                ds_height = g.height_for(&ring);
-                // A large footprint the grid puts at ground level was built after the
-                // survey (Malatya's post-2023 blocks read 2.5-5 m) or is a hall: not a
-                // height to trust, the usual guess is closer (tools/style-eval/gem_levels.md).
-                let a = mesh::signed_area(&c.outer).abs();
-                if ds_height.is_some_and(|h| h < 5.0) && a >= 200.0 {
-                    ds_height = None;
-                    st.grid_heights_doubted += 1;
-                }
-                grid_height = ds_height.is_some();
+            match on_grid(c) {
+                Ok(h) => ds_height = h,
+                Err(()) => st.grid_heights_doubted += 1,
             }
+            grid_height = ds_height.is_some();
         }
         let area = mesh::signed_area(&c.outer).abs();
 

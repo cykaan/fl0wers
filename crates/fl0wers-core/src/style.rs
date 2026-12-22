@@ -916,7 +916,8 @@ pub struct Facts<'a> {
     pub settled: Option<u16>,
     /// Storeys measured from above (GEM-15 height grid) where the map gives no height.
     pub grid_levels: Option<f64>,
-    /// The median of `grid_levels` over the buildings within 100 m.
+    /// The median of `grid_levels` over the buildings within 100 m that have one, this one
+    /// among them.
     pub grid_levels_near: Option<f64>,
     /// Guess a style from footprint and neighbours where the map says nothing (see the
     /// "guessed" rule; on by default, `--no-guessed-styles` turns it off).

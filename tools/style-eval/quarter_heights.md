@@ -15,11 +15,11 @@ the map gives (58 with 4 or more, 50 with fewer), and against the photo labels
 | never (before) | 46% | 0 | 52% | 0 |
 | it measures 4 storeys or more | 79% | 19 | 62% | 4 |
 | it measures 5 or more | 80% | 13 | 59% | 1 |
-| it and the middle one within 100 m measure 4.5 or more | 79% | 14 | 52% | 0 |
+| it and the median within 100 m measure 4.5 or more | 79% | 14 | 52% | 0 |
 
 The last one is the rule: as good on storeys, and it leaves the kept quarters alone. The
-finished program (`quarter_heights.py`) gives 80%, 13 low ones wrong; 2,722 of 6,691 buildings
-change: Kadıköy 453 of 582, Trabzon 636 of 1,121, Kaleiçi 22 of 687, Odunpazarı 1 of 45,
+finished program (`quarter_heights.py`) gives 80%, 13 low ones wrong; 2,718 of 6,691 buildings
+change: Kadıköy 454 of 582, Trabzon 635 of 1,121, Kaleiçi 22 of 687, Odunpazarı 1 of 45,
 Safranbolu none of 12.
 
 Limits:
