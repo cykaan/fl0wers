@@ -152,6 +152,9 @@ pub struct CleanStats {
 pub struct MaskRing {
     pub ring: Vec<[f64; 2]>,
     pub buffer_m: f64,
+    /// How high what stands there can be: the ground is lowered by no more (metres). A wood
+    /// over a whole mountain has no bare ground to go by, and was levelled with its valley.
+    pub most_m: f64,
 }
 
 impl Terrain {
@@ -188,6 +191,7 @@ impl Terrain {
         };
         // 1. mask
         let mut mask = vec![false; w * h];
+        let mut most = vec![0.0f32; w * h];
         for m in masks {
             if m.ring.len() < 3 {
                 continue;
@@ -219,7 +223,7 @@ impl Terrain {
                 for c in cc0..=cc1 {
                     let (r, c) = (r as usize, c as usize);
                     let i = (r - r0) * w + (c - c0);
-                    if mask[i] {
+                    if mask[i] && most[i] >= m.most_m as f32 {
                         continue;
                     }
                     let (la, lo) = centre_of(r, c);
@@ -227,6 +231,7 @@ impl Terrain {
                     if inside(&pts, q) || (m.buffer_m > 0.0 && dist_to_ring(&pts, q) <= m.buffer_m)
                     {
                         mask[i] = true;
+                        most[i] = most[i].max(m.most_m as f32);
                     }
                 }
             }
@@ -288,7 +293,7 @@ impl Terrain {
             .enumerate()
             .map(|(i, &v)| {
                 if mask[i] && v != nodata && opened[i] != nodata {
-                    v.min(opened[i])
+                    v.min(opened[i].max(v - most[i]))
                 } else {
                     v
                 }
@@ -323,7 +328,7 @@ impl Terrain {
                         add(i + 1);
                     }
                     if k > 0.0 {
-                        g[i] = (s / k).min(raw[i]);
+                        g[i] = (s / k).max(raw[i] - most[i]).min(raw[i]);
                     }
                 }
             }
@@ -386,6 +391,39 @@ mod tests {
     const GRID: &str = "ncols 3\nnrows 2\nxllcorner 10.0\nyllcorner 45.0\ncellsize 0.5\nNODATA_value -9999\n100 110 120\n0 10 20\n";
 
     #[test]
+    fn a_wooded_mountain_keeps_its_height() {
+        // a cone 200 m high, all of it wood: crowns come off, not the mountain
+        let n = 60;
+        let mut asc = format!(
+            "ncols {n}\nnrows {n}\nxllcorner 30.0\nyllcorner 40.0\ncellsize 0.0002777\nNODATA_value -9999\n"
+        );
+        for r in 0..n {
+            for c in 0..n {
+                let d = (r as f64 - 30.0).hypot(c as f64 - 30.0);
+                asc += &format!("{:.1} ", 300.0 - 8.0 * d.min(25.0));
+            }
+            asc.push('\n');
+        }
+        let mut t = Terrain::parse_asc(&asc).unwrap();
+        let all = [
+            [39.99, 29.99],
+            [39.99, 30.03],
+            [40.03, 30.03],
+            [40.03, 29.99],
+        ];
+        let st = t.clean_surface(
+            &[MaskRing {
+                ring: all.to_vec(),
+                buffer_m: 0.0,
+                most_m: 20.0,
+            }],
+            [40.0, 30.0, 40.0166, 30.0166],
+        );
+        assert!(st.max_drop <= 20.01, "{st:?}");
+        assert!(t.height(40.0083, 30.0083).unwrap() > 270.0);
+    }
+
+    #[test]
     fn parses_and_interpolates() {
         let t = Terrain::parse_asc(GRID).unwrap();
         // cell centres: row 0 (north) at lat 45.75, row 1 at 45.25; cols at lon 10.25, 10.75, 11.25
@@ -441,6 +479,7 @@ mod tests {
             &[MaskRing {
                 ring,
                 buffer_m: 12.0,
+                most_m: 60.0,
             }],
             [40.0, 30.0, 40.006, 30.006],
         );

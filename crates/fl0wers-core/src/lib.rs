@@ -8,6 +8,7 @@
 //! exported as `.glb` and previewed as a PNG.
 
 pub mod aero;
+pub mod banks;
 pub mod build;
 pub mod canopy;
 pub mod catenary;

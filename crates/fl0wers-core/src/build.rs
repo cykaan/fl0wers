@@ -316,6 +316,8 @@ pub struct BuildOptions {
     pub close_gaps: bool,
     /// Take the slim round parts of a mosque that say nothing of themselves for minarets.
     pub guess_minarets: bool,
+    /// On a level without terrain, let open water down below the ground (banks.rs).
+    pub sink_water: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -386,6 +388,7 @@ impl Default for BuildOptions {
             guess_switch_machines: true,
             close_gaps: true,
             guess_minarets: true,
+            sink_water: true,
             canopy: None,
             settled: None,
             props: None,
@@ -1314,10 +1317,23 @@ fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
         }
         None
     };
+    // no more than what stands there: crowns (woods have no buffer), or the building
+    let most_for = |t: &Tags, buffer: f64| {
+        if buffer == 0.0 {
+            20.0
+        } else {
+            parse_num(t, "height").map_or(60.0, |h| h.max(5.0) + 10.0)
+        }
+    };
     let mut out = Vec::new();
     for w in &osm.ways {
         if let (Some(b), Some(ring)) = (buffer_for(&w.tags), ring_of(&w.refs)) {
-            out.push(MaskRing { ring, buffer_m: b });
+            let most_m = most_for(&w.tags, b);
+            out.push(MaskRing {
+                ring,
+                buffer_m: b,
+                most_m,
+            });
         }
     }
     let ways: std::collections::HashMap<i64, &crate::osm::Way> =
@@ -1332,7 +1348,12 @@ fn ground_masks(osm: &OsmData) -> Vec<crate::terrain::MaskRing> {
         for m in &r.members {
             if m.kind == "way" && m.role == "outer" {
                 if let Some(ring) = ways.get(&m.id).and_then(|w| ring_of(&w.refs)) {
-                    out.push(MaskRing { ring, buffer_m: b });
+                    let most_m = most_for(&r.tags, b);
+                    out.push(MaskRing {
+                        ring,
+                        buffer_m: b,
+                        most_m,
+                    });
                 }
             }
         }
@@ -4377,7 +4398,16 @@ fn build_map(
                 });
             }
         }
-        let depths = crate::water::depths(&scene, glo, ghi, &gz, base.is_some().then_some(&mut g));
+        // without terrain the water is let down below the street (banks.rs)
+        let banks = (base.is_none() && opts.sink_water)
+            .then(|| crate::banks::plan(&scene, glo, ghi, clip_sq))
+            .flatten();
+        let walls = banks
+            .as_ref()
+            .map(|p| crate::banks::lower(&mut scene, &mut g, p));
+        let terrain = base.is_some().then_some(&mut g);
+        let depths = crate::water::depths(&scene, glo, ghi, &gz, terrain, banks.as_ref());
+        scene.parts.extend(walls.into_iter().flatten());
         scene.parts.extend(depths);
         if opts.ground_cover {
             let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
