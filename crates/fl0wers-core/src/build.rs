@@ -222,9 +222,6 @@ impl Scene {
     }
 }
 
-/// Storeys of a building when nothing says more (`BuildOptions::default_levels`).
-pub const DEFAULT_LEVELS: u32 = 3;
-
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
     /// Summer leaves, autumn colours, or winter (broadleaf trees bare).
@@ -248,6 +245,9 @@ pub struct BuildOptions {
     pub whole_file: bool,
     /// Storeys assumed when OSM has neither `height` nor `building:levels`.
     pub default_levels: u32,
+    /// Houses with no height get the storeys usual in their country (roofland.rs), not
+    /// `default_levels`; turn it off when the caller chose `default_levels`.
+    pub guess_house_storeys: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -377,7 +377,8 @@ impl Default for BuildOptions {
             street_objects: Vec::new(),
             clip: None,
             whole_file: false,
-            default_levels: DEFAULT_LEVELS,
+            default_levels: 3,
+            guess_house_storeys: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -3480,7 +3481,7 @@ fn build_map(
             // (town houses in rows, but for lands where a row is a house and its annexe)
             && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i));
         let house_guess = opts.guess_styles
-            && opts.default_levels == DEFAULT_LEVELS
+            && opts.guess_house_storeys
             && !town_guess
             && !c.is_part
             && !worship

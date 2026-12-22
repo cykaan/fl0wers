@@ -691,6 +691,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     .map_err(|_| "--size must be a number")?
             }
             "--default-levels" => {
+                opts.guess_house_storeys = false;
                 opts.default_levels = need(&mut it, a)?
                     .parse()
                     .map_err(|_| "--default-levels must be a whole number")?

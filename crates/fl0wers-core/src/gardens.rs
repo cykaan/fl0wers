@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(run(&off), (0, 16));
         // the caller's own default wins
         let two = crate::BuildOptions {
-            default_levels: 2,
+            guess_house_storeys: false,
             ..on
         };
         assert_eq!(run(&two), (0, 16));

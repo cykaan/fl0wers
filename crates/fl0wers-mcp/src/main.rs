@@ -310,6 +310,7 @@ impl Server {
         }
         o.street_objects = street_req;
         if let Some(v) = a["default_levels"].as_u64() {
+            o.guess_house_storeys = false;
             o.default_levels = v.clamp(1, 60) as u32;
         }
         if let Some(v) = a["level_height"].as_f64() {
@@ -1079,7 +1080,7 @@ fn tools() -> Value {
                     "fresh": {"type": "boolean", "description": "Download the map again even if a copy from the last 7 days is cached (default false)."},
                     "recipe": {"type": "string", "description": "Path of a level (.glb) built before: rebuild it with the same options (its recipe is stored inside). Options given in this call override the recipe, e.g. a new ruin_seed."},
                     "out_dir": {"type": "string", "description": "Subfolder of ./fl0wers-out for the output files (a relative path; default ./fl0wers-out itself). Folders outside it are refused."},
-                    "default_levels": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Storeys for buildings without height data (default 3)."},
+                    "default_levels": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Storeys for buildings without height data (default 3; houses then get 1 or 2 as usual in their country, unless this is given)."},
                     "level_height": {"type": "number", "description": "Metres per storey (default 3.0)."},
                     "facades": {"type": "boolean", "description": "Windows, doors, shop fronts, balconies (default true)."},
                     "facade_detail": {"type": "string", "enum": ["full", "low"], "description": "'low' keeps only panes and balcony slabs (about a third of the triangles)."},
