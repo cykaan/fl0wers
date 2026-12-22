@@ -323,6 +323,8 @@ pub struct BuildOptions {
     pub guess_big_roofs: bool,
     /// Lean the towers known to lean (leaning.rs).
     pub known_leans: bool,
+    /// Lay out great Turkish mosques the map gives only the outline of (ottoman.rs).
+    pub guess_mosques: bool,
     /// On a level without terrain, let open water down below the ground (banks.rs).
     pub sink_water: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
@@ -398,6 +400,7 @@ impl Default for BuildOptions {
             guess_paving: true,
             guess_big_roofs: true,
             known_leans: true,
+            guess_mosques: true,
             sink_water: true,
             canopy: None,
             settled: None,
@@ -1205,6 +1208,8 @@ struct Candidate {
     tags: Tags,
     is_part: bool,
     bbox: [f64; 4],
+    /// A part laid out by us, not the map (ottoman.rs).
+    laid: bool,
     /// How far the seating of an amphitheatre reaches in.
     arena: Option<f64>,
 }
@@ -1788,6 +1793,7 @@ fn build_map(
                 is_part: w.tags.contains_key("building:part") && !w.tags.contains_key("building"),
                 tags: w.tags.clone(),
                 arena: None,
+                laid: false,
             }),
             None => match ring_over(&w.refs, true, crate::slender::LEAST)
                 .and_then(|r| shaft(r, &w.tags))
@@ -1851,6 +1857,7 @@ fn build_map(
                 is_part: r.tags.contains_key("building:part") && !r.tags.contains_key("building"),
                 tags: r.tags.clone(),
                 arena: None,
+                laid: false,
             });
         }
     }
@@ -2004,6 +2011,150 @@ fn build_map(
         }
     }
 
+    // Great mosques of which the map has only the outline, the court and perhaps the dome are
+    // laid out in parts (guessed, ottoman.rs).
+    if opts.guess_mosques && style::in_turkey(st.centre[0], st.centre[1]) {
+        let mut added = Vec::new();
+        let mut dropped = std::collections::BTreeSet::new();
+        let minarets: Vec<P2> = osm
+            .nodes
+            .values()
+            .filter(|n| is_minaret(&n.tags))
+            .map(|n| proj.xy(n.lat, n.lon))
+            .chain(cands.iter().filter_map(|c| {
+                let (m, r) = crate::gaps::circle(&c.outer)?;
+                (is_minaret(&c.tags) || c.is_part && r < 4.5).then_some(m)
+            }))
+            .collect();
+        for i in 0..cands.len() {
+            let c = &cands[i];
+            let is = |k: &str, v: &str| c.tags.get(k).is_some_and(|x| x == v);
+            let mosque =
+                is("building", "mosque") || is_worship(&c.tags) && is("religion", "muslim");
+            let court = match &c.holes[..] {
+                [h] => Some(h.clone()),
+                // one court in two pieces, a canopy between them (Beyazıt)
+                [a, b] => crate::ottoman::joined(a, b),
+                _ => None,
+            };
+            let (Some(court), false, true) = (court, c.is_part, mosque) else {
+                continue;
+            };
+            let on_it: Vec<usize> = (0..cands.len())
+                .filter(|&k| {
+                    cands[k].is_part && roof::contains(&c.outer, roof::centroid(&cands[k].outer))
+                })
+                // what stands in the open court (a fountain house) is no part of the body
+                .filter(|&k| {
+                    let ring = &cands[k].outer;
+                    !c.holes
+                        .iter()
+                        .any(|h| ring.iter().all(|p| roof::contains(h, *p)))
+                })
+                .filter(|&k| {
+                    // minarets, also those the map only shows as thin and round
+                    !is_minaret(&cands[k].tags)
+                        && crate::gaps::circle(&cands[k].outer).is_none_or(|(_, r)| r >= 4.5)
+                })
+                .collect();
+            // the body drawn once more as a part that says nothing of itself (Fatih, Kocatepe)
+            let silent = |k: usize| {
+                !is_dome(&cands[k])
+                    && !["height", "min_height", "building:levels", "roof:shape"]
+                        .iter()
+                        .any(|x| cands[k].tags.contains_key(*x))
+            };
+            let again: Vec<usize> = on_it.iter().copied().filter(|&k| silent(k)).collect();
+            if again.len() > 2 || on_it.iter().any(|&k| !is_dome(&cands[k]) && !silent(k)) {
+                continue; // mapped in detail already
+            }
+            let great = on_it
+                .iter()
+                .filter(|&&k| is_dome(&cands[k]))
+                .filter_map(|&k| Some((k, crate::gaps::circle(&cands[k].outer)?)))
+                .max_by(|a, b| a.1 .1.total_cmp(&b.1 .1));
+            // or a dome that is no part of a building to us (building=roof)
+            let loose = osm
+                .ways
+                .iter()
+                .filter(|w| w.tags.get("building:part").is_some_and(|v| v == "dome"))
+                .filter_map(|w| {
+                    let ring = clean_ring(&w.refs, true)?;
+                    let (m, r) = crate::gaps::circle(&ring)?;
+                    roof::contains(&c.outer, m).then_some(((m, r), &w.tags))
+                })
+                .max_by(|a, b| a.0 .1.total_cmp(&b.0 .1));
+            let top = great
+                .map(|(k, _)| &cands[k].tags)
+                .or(loose.as_ref().map(|l| l.1))
+                .and_then(|t| parse_num(t, "height"))
+                .or_else(|| parse_num(&c.tags, "height"));
+            let seat = great.map(|g| g.1);
+            let Some(plan) =
+                crate::ottoman::plan(&c.outer, &court, &c.holes, seat, loose.map(|l| l.0), top)
+            else {
+                continue;
+            };
+            dropped.extend(again);
+            // the map's dome keeps its outline and stands on the block
+            if let Some((k, _)) = great {
+                let [foot, springs, top] = plan.dome;
+                let t = &mut cands[k].tags;
+                for (key, v) in [
+                    ("height", top),
+                    ("min_height", foot),
+                    ("roof:height", top - springs),
+                ] {
+                    t.insert(key.into(), format!("{v:.2}"));
+                }
+                t.insert("roof:shape".into(), "dome".into());
+            }
+            // one stone for the whole of it
+            let said = ["building:colour", "colour", "building:material"]
+                .iter()
+                .any(|k| cands[i].tags.contains_key(*k));
+            // a small dome gives way to a minaret the map has in its place
+            let clear = |p: &crate::ottoman::Piece| {
+                p.tags.get("roof:shape").is_none_or(|v| v != "dome")
+                    || crate::gaps::circle(&p.outer).is_none_or(|(m, r)| {
+                        !minarets
+                            .iter()
+                            .any(|q| (q[0] - m[0]).hypot(q[1] - m[1]) < r + 1.6)
+                    })
+            };
+            let parts = plan.pieces.into_iter().filter(clear).map(|mut p| {
+                if !said {
+                    let stone = format!("#{}", colour_key(C_STONE));
+                    p.tags.insert("building:colour".into(), stone);
+                }
+                p
+            });
+            added.extend(parts);
+            if let Some((k, _)) = great.filter(|_| !said) {
+                cands[k]
+                    .tags
+                    .entry("building:colour".into())
+                    .or_insert_with(|| format!("#{}", colour_key(C_STONE)));
+            }
+            *st.features.entry(crate::ottoman::COUNT.into()).or_default() += 1;
+        }
+        let mut k = 0;
+        cands.retain(|_| {
+            k += 1;
+            !dropped.contains(&(k - 1))
+        });
+        cands.extend(added.into_iter().map(|p| Candidate {
+            way: 0,
+            bbox: bbox(&p.outer),
+            outer: p.outer,
+            holes: p.holes,
+            is_part: true,
+            tags: p.tags,
+            arena: None,
+            laid: true,
+        }));
+    }
+
     // 2. Outlines that contain building:parts are drawn by their parts instead (S3DB rule).
     let part_centres: Vec<(P2, usize)> = cands
         .iter()
@@ -2026,7 +2177,9 @@ fn build_map(
         let b = c.bbox;
         let worship_outline = is_worship(&c.tags);
         for (p, j) in &part_centres {
-            if p[0] >= b[0]
+            // (the terrace a mosque stands on is not drawn by the mosque's parts)
+            if (worship_outline || !cands[*j].laid)
+                && p[0] >= b[0]
                 && p[0] <= b[2]
                 && p[1] >= b[1]
                 && p[1] <= b[3]
@@ -2903,29 +3056,27 @@ fn build_map(
         }
         _ => vec![None; cands.len()],
     };
-    // The slim round parts of a mosque that say nothing of their height or kind (Ankara's
+    // The slim round parts of a mosque that say nothing of their kind (Ankara's
     // Kocatepe has its four minarets so): taken for minarets. Two or more, as a single one
     // may be a stair or a fountain.
     let mut slim = vec![false; cands.len()];
     if opts.guess_minarets {
         let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (i, c) in cands.iter().enumerate() {
-            let silent = [
-                "height",
-                "building:levels",
-                "min_height",
-                "roof:shape",
-                "man_made",
-            ]
-            .iter()
-            .all(|k| !c.tags.contains_key(*k));
-            if !c.is_part || !silent || is_minaret(&c.tags) {
+            let unsaid = ["min_height", "roof:shape", "man_made"]
+                .iter()
+                .all(|k| !c.tags.contains_key(*k));
+            if !c.is_part || c.laid || !unsaid || is_minaret(&c.tags) {
                 continue;
             }
             let Some((m, r)) = crate::gaps::circle(&c.outer) else {
                 continue;
             };
-            if (1.0..4.5).contains(&r) {
+            // of no height in the map, or far too tall for its width to be anything else
+            // (the six of Adana's Sabancı, 99 m)
+            let tall = parse_num(&c.tags, "height")
+                .map_or(!c.tags.contains_key("building:levels"), |h| h > 16.0 * r);
+            if (1.0..4.5).contains(&r) && tall {
                 if let Some(k) = mosque_by(m) {
                     of.entry(k).or_default().push(i);
                 }
@@ -3620,6 +3771,7 @@ fn build_map(
             && matches!(shape, RoofShape::Cone | RoofShape::Pyramidal)
             && !cands.iter().any(|p| {
                 p.is_part
+                    && !p.laid
                     && lower_edge(&p.tags) > 0.5
                     && p.bbox[0] < c.bbox[2]
                     && p.bbox[2] > c.bbox[0]
@@ -4403,6 +4555,7 @@ fn build_map(
         let twin = cands.iter().enumerate().any(|(k, c)| {
             let b = c.bbox;
             drawn_tops[k].is_some()
+                && !c.laid
                 && (b[2] - b[0]).max(b[3] - b[1]) < 12.0
                 && p[0] > b[0] - 2.0
                 && p[0] < b[2] + 2.0

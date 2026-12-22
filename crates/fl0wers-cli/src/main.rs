@@ -86,6 +86,8 @@ OPTIONS:
                               and the ground between close town buildings bare
       --no-guessed-big-roofs  leave the large flat roofs of malls, works and warehouses
                               without ventilation units and skylights
+      --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
+                              block (otherwise: arcaded court, stepped hall, half domes)
       --no-known-leans        stand towers known to lean (Pisa's) upright
       --no-closed-gaps        leave a building part that hangs in the air over the building
                               below it there (otherwise it is let down onto that)
@@ -727,6 +729,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-paving" => opts.guess_paving = false,
             "--no-guessed-big-roofs" => opts.guess_big_roofs = false,
             "--no-known-leans" => opts.known_leans = false,
+            "--no-guessed-mosques" => opts.guess_mosques = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {

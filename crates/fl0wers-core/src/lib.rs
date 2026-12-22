@@ -36,6 +36,7 @@ mod leaning;
 pub mod mesh;
 pub mod openings;
 pub mod osm;
+mod ottoman;
 mod paving;
 pub mod piap;
 pub mod pier;
@@ -1648,7 +1649,12 @@ pub(crate) mod tests {
             <member type="way" ref="101" role="inner"/><tag k="type" v="multipolygon"/>
             <tag k="building" v="mosque"/><tag k="religion" v="muslim"/></relation></osm>"#
         );
-        let (_, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        // (the plain block with its one dome, not laid out)
+        let opts = BuildOptions {
+            guess_mosques: false,
+            ..Default::default()
+        };
+        let (_, st) = build_from_osm(&osm, &opts).unwrap();
         let count = |k: &str| st.features.get(k).copied().unwrap_or(0);
         assert_eq!(count(crate::towers::Kind::Minaret.count()), 2);
         assert_eq!(count("masts and towers"), 0);
@@ -1693,6 +1699,85 @@ pub(crate) mod tests {
         // its height is that of the dome: a body as high would swallow it
         assert_eq!(mosque(&h("53"), &h("53")).outlines_hidden_by_parts, 1);
         assert_eq!(mosque(&h("20"), &h("53")).outlines_hidden_by_parts, 0);
+    }
+
+    #[test]
+    fn a_great_mosque_mapped_as_an_outline_is_laid_out() {
+        // an outline of about 111 x 63 m with a court of 35 x 42 m at its west end, on a terrace
+        let node = |id: i64, x: f64, y: f64, at: f64| {
+            let (lat, lon) = (at + y / 111_320.0, 29.0 + x / 87_000.0);
+            format!(r#"<node id="{id}" lat="{lat}" lon="{lon}"/>"#)
+        };
+        let osm = |at: f64| {
+            let mut s = String::from(r#"<osm version="0.6">"#);
+            let boxes = [
+                [0.0, 0.0, 111.0, 63.0],
+                [9.0, 10.0, 44.0, 52.0],
+                [-20.0, -20.0, 140.0, 90.0],
+                [22.0, 26.0, 32.0, 36.0], // a fountain house in the court
+            ];
+            let mut ways = String::new();
+            for (k, b) in boxes.iter().enumerate() {
+                let id = 10 * (k as i64 + 1);
+                for (j, (x, y)) in [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
+                    .into_iter()
+                    .enumerate()
+                {
+                    s += &node(id + j as i64, x, y, at);
+                }
+                let refs: String = [0, 1, 2, 3, 0]
+                    .iter()
+                    .map(|j| format!(r#"<nd ref="{}"/>"#, id + j))
+                    .collect();
+                let tags = if k == 2 {
+                    r#"<tag k="building" v="yes"/><tag k="building:levels" v="1"/>"#
+                } else if k == 3 {
+                    r#"<tag k="building:part" v="yes"/>"#
+                } else {
+                    ""
+                };
+                ways += &format!(r#"<way id="{}">{refs}{tags}</way>"#, 100 + k);
+            }
+            // a minaret at each corner of the hall, by the small domes of its sides
+            for (k, (x, y)) in [(53.0, 2.0), (108.0, 2.0), (108.0, 61.0), (53.0, 61.0)]
+                .into_iter()
+                .enumerate()
+            {
+                s += &node(60 + k as i64, x, y, at).replace(
+                    "/>",
+                    r#"><tag k="man_made" v="tower"/><tag k="tower:type" v="minaret"/></node>"#,
+                );
+            }
+            s + &ways
+                + r#"<relation id="1"><member type="way" ref="100" role="outer"/>
+                <member type="way" ref="101" role="inner"/><tag k="type" v="multipolygon"/>
+                <tag k="building" v="mosque"/><tag k="religion" v="muslim"/></relation></osm>"#
+        };
+        let laid = |st: &Stats| st.features.get(ottoman::COUNT).copied();
+        let (_, st) = build_from_osm(&osm(41.0), &BuildOptions::default()).unwrap();
+        assert_eq!((laid(&st), st.outlines_hidden_by_parts), (Some(1), 1));
+        // the fountain house in the court stays
+        let bare = osm(41.0).replace(r#"<tag k="building:part" v="yes"/>"#, "");
+        let (_, without) = build_from_osm(&bare, &BuildOptions::default()).unwrap();
+        assert_eq!(st.building_parts, without.building_parts + 1);
+        let minarets = crate::towers::Kind::Minaret.count();
+        assert_eq!(st.features.get(minarets), Some(&4));
+        assert!(st.roofs["dome"] > 20, "{:?}", st.roofs);
+        assert_eq!(st.buildings, 1, "the terrace is still drawn");
+        // not when switched off, and not outside Turkey
+        let off = BuildOptions {
+            guess_mosques: false,
+            ..Default::default()
+        };
+        assert_eq!(laid(&build_from_osm(&osm(41.0), &off).unwrap().1), None);
+        assert_eq!(
+            laid(
+                &build_from_osm(&osm(20.0), &BuildOptions::default())
+                    .unwrap()
+                    .1
+            ),
+            None
+        );
     }
 
     #[test]
