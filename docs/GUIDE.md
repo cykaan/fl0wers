@@ -214,6 +214,7 @@ Early (v0.8). This is the first working slice:
 - [x] building parts thinner than a square metre (columns, capitals, piers, also many in one multipolygon) are drawn as shafts between their heights instead of dropped: the 267 of Pisa's tower
 - [x] towers known to lean do so (Pisa: 3.97 degrees to the south; by `wikidata`, counted; `--no-known-leans`)
 - [x] a line with a `width` is a road only where it is a `highway` (the Yamuna beside the Taj Mahal was paved over); CSS colour names (`lightyellow`, `sandybrown`, ...); `building=basilica` is a church; the slopes of a domed mosque are lead
+- [x] great Turkish mosques mapped as an outline with a court are laid out on the Ottoman plan (arcade with small domes, stepped hall, half domes, weight turrets) round the map's own court, dome and minarets: Selimiye, Süleymaniye, Fatih, Beyazıt, Şehzade, Yeni Cami, Çamlıca (a guess, counted; `--no-guessed-mosques`)
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
