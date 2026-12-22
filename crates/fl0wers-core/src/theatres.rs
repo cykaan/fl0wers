@@ -24,15 +24,14 @@ pub fn is_theatre(t: &Tags) -> bool {
     if matches!(get("covered"), Some("yes")) || matches!(get("indoor"), Some("yes")) {
         return false;
     }
-    let old = matches!(
-        get("historic"),
-        Some("ruins" | "archaeological_site" | "yes" | "theatre")
-    ) || get("ruins") == Some("yes");
+    // a listed playhouse or opera is historic too: only a ruin or a dig has lost its roof
+    let old = matches!(get("historic"), Some("ruins" | "archaeological_site"))
+        || get("ruins") == Some("yes")
+        || get("historic:civilization").is_some();
     get("theatre:type") == Some("amphi")
         || get("archaeological_site") == Some("theatre")
         || get("ruins") == Some("theatre")
-        || get("historic") == Some("theatre") && get("amenity") != Some("cinema")
-        || old && get("amenity") == Some("theatre")
+        || old && (get("amenity") == Some("theatre") || get("historic") == Some("theatre"))
 }
 
 /// Its middle: half way along the straight side (the stage), or the middle of the outline.
@@ -295,6 +294,11 @@ mod tests {
             ("ruins", "yes")
         ])));
         assert!(!is_theatre(&tags(&[("amenity", "theatre")])));
+        // an opera house under protection keeps its roof
+        for v in ["yes", "theatre", "building"] {
+            let t = [("building", "yes"), ("amenity", "theatre"), ("historic", v)];
+            assert!(!is_theatre(&tags(&t)), "{v}");
+        }
         assert!(!is_theatre(&tags(&[
             ("theatre:type", "amphi"),
             ("covered", "yes")
