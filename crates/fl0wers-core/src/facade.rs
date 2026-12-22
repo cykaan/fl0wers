@@ -518,7 +518,7 @@ pub fn build_facade(
                             (zc - hh).max(inp.min_z + 0.3),
                             (zc + hh).min(inp.wall_top - 0.15),
                         );
-                        if z1 - z0 < 0.4 || us.is_empty() {
+                        if z1 - z0 < 0.4 || us.is_empty() || z0 < from {
                             continue;
                         }
                         let raw: Vec<f64> = us.iter().map(|u0| u0 * l).collect();
@@ -568,7 +568,7 @@ pub fn build_facade(
                             (b.w / 2.0).min(l / 2.0 - 0.1),
                             b.z.max(inp.min_z + 1.5),
                         );
-                        if fz + 1.0 > inp.wall_top || s - bhw < 0.0 || s + bhw > l {
+                        if fz + 1.0 > inp.wall_top || s - bhw < 0.0 || s + bhw > l || fz < from {
                             continue;
                         }
                         let dz = relief_at(&blocks, s, fz + 0.5);
@@ -667,7 +667,7 @@ pub fn build_facade(
                         st.balconies_from_photo += 1;
                     }
                     // ground floor: shop fronts if the photo shows them, else keep the entrance rule
-                    if ev.shopfront && inp.min_z < 0.5 {
+                    if ev.shopfront && inp.min_z < 0.5 && from <= inp.min_z {
                         let bays = ((l - 1.0) / 4.0).floor().max(1.0) as usize;
                         let bw = (l - 1.0) / bays as f64;
                         let lowest = ev.storeys.iter().map(|x| x.0).fold(f64::MAX, f64::min);
