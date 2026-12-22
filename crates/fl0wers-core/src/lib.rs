@@ -1494,4 +1494,72 @@ pub(crate) mod tests {
             assert_eq!(st.buildings, 1);
         }
     }
+
+    /// A lake mapped as a multipolygon: its island stays dry, whole or cut by the area's edge.
+    #[test]
+    fn an_island_in_a_lake_is_not_water() {
+        const M: f64 = 1.0 / 111_195.0;
+        let (la0, lo0) = (39.0f64, 32.0f64);
+        let k = la0.to_radians().cos();
+        let mut x = String::from("<osm>");
+        // squares by middle and half size (m): the lake in two ways, an island, one elsewhere
+        let mut id = 0;
+        let mut square = |x: &mut String, cx: f64, cy: f64, r: f64| -> [i64; 4] {
+            [(-r, -r), (r, -r), (r, r), (-r, r)].map(|(dx, dy)| {
+                id += 1;
+                *x += &format!(
+                    r#"<node id="{id}" lat="{}" lon="{}"/>"#,
+                    la0 + (cy + dy) * M,
+                    lo0 + (cx + dx) * M / k
+                );
+                id
+            })
+        };
+        let lake = square(&mut x, 0.0, 0.0, 100.0);
+        let island = square(&mut x, 20.0, 0.0, 20.0);
+        let away = square(&mut x, 300.0, 0.0, 20.0);
+        let house = square(&mut x, 0.0, -110.0, 5.0);
+        let way = |id: i64, refs: &[i64], tags: &str| {
+            let nds: String = refs.iter().map(|r| format!(r#"<nd ref="{r}"/>"#)).collect();
+            format!(r#"<way id="{id}">{nds}{tags}</way>"#)
+        };
+        x += &way(1, &lake[..3], "");
+        x += &way(2, &[lake[2], lake[3], lake[0]], "");
+        for (i, r) in [(3, island), (4, away)] {
+            x += &way(i, &[r[0], r[1], r[2], r[3], r[0]], "");
+        }
+        let h = house;
+        x += &way(
+            5,
+            &[h[0], h[1], h[2], h[3], h[0]],
+            r#"<tag k="building" v="yes"/>"#,
+        );
+        x += r#"<relation id="9"><member type="way" ref="1" role="outer"/><member type="way" ref="2" role="outer"/><member type="way" ref="3" role="inner"/><member type="way" ref="4" role="inner"/><tag k="type" v="multipolygon"/><tag k="natural" v="water"/></relation></osm>"#;
+        let water = |half: f64| -> f64 {
+            let (s, _) = crate::build_from_osm(
+                &x,
+                &crate::BuildOptions {
+                    clip: Some(([la0, lo0], half)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            s.parts
+                .iter()
+                .filter(|p| p.name == "ground_water")
+                .flat_map(|p| p.mesh.indices.chunks(3).map(move |t| (p, t)))
+                .map(|(p, t)| {
+                    let v = |i: usize| p.mesh.positions[t[i] as usize].map(f64::from);
+                    let (a, b, c) = (v(0), v(1), v(2));
+                    ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.0
+                })
+                .sum()
+        };
+        let whole = water(200.0);
+        assert!((whole - (40_000.0 - 1_600.0)).abs() < 40.0, "{whole}");
+        // a square of 20 m half size (22 m kept) around 0,0 cuts lake and island: the island
+        // fills its right side from x = 0 up to 20 m above and below
+        let cut = water(20.0);
+        assert!((cut - (44.0 * 44.0 - 22.0 * 40.0)).abs() < 10.0, "{cut}");
+    }
 }
