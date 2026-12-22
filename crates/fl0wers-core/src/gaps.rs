@@ -100,8 +100,8 @@ pub fn let_down(pieces: &[Piece], i: usize, near: &[usize]) -> Option<f64> {
             tops.extend(top);
         }
     }
-    // mostly over open ground (a passage, an overhang), or it rests on something
-    if n == 0 || tops.len() * 10 < n * 6 {
+    // a tenth or more of it is over open ground: a passage, an overhang over a street
+    if n == 0 || tops.len() * 10 < n * 9 {
         return None;
     }
     tops.sort_by(f64::total_cmp);
@@ -167,6 +167,11 @@ mod tests {
         assert_eq!(run(std::slice::from_ref(&up)), None);
         assert_eq!(
             run(&[up.clone(), (sq(-4.5, 0.0, 1.5), 0.0, Some(10.0))]),
+            None
+        );
+        // a quarter of it reaches out over a street
+        assert_eq!(
+            run(&[up.clone(), (sq(6.5, 0.0, 9.0), 0.0, Some(12.0))]),
             None
         );
         // a bridge between two towers, over their low podium
