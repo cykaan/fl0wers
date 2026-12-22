@@ -811,6 +811,77 @@ fn is_worship(t: &Tags) -> bool {
         )
 }
 
+/// The faces of a building part as trusses (lattice.rs), in place of its walls and roof.
+/// Floors, domes and thin masts stay solid. False: nothing of it was a face for bars.
+fn lattice_faces(
+    s: &roof::BuildingShape,
+    used: RoofShape,
+    wall: &mut Mesh,
+    roof: &mut Mesh,
+) -> bool {
+    let n = s.outer.len();
+    let at = |p: P2, z: f64| [p[0], p[1], z];
+    let mut bars = Mesh::default();
+    let mut any = false;
+    // the walls, where the part is a shaft and not a floor
+    let high = s.wall_top - s.min_z;
+    let shaft = high >= 8.0 && used != RoofShape::Skillion;
+    if shaft {
+        for i in 0..n {
+            let (a, b) = (s.outer[i], s.outer[(i + 1) % n]);
+            any |= crate::lattice::face(
+                &[
+                    at(a, s.min_z),
+                    at(b, s.min_z),
+                    at(b, s.wall_top),
+                    at(a, s.wall_top),
+                ],
+                &mut bars,
+            );
+        }
+        if any {
+            *wall = Mesh::default();
+        }
+    }
+    match used {
+        // the roof mesh of a lean-to is its one sloped face, and carries the height at each
+        // corner; its sides stand inside the tower, against the next part
+        RoofShape::Skillion => {
+            let top = |p: P2| {
+                roof.positions
+                    .iter()
+                    .min_by(|a, b| {
+                        let d = |q: &[f32; 3]| (q[0] as f64 - p[0]).hypot(q[1] as f64 - p[1]);
+                        d(a).total_cmp(&d(b))
+                    })
+                    .map_or(s.wall_top, |q| q[2] as f64)
+            };
+            let poly: Vec<[f64; 3]> = s.outer.iter().map(|&p| at(p, top(p))).collect();
+            if crate::lattice::face(&poly, &mut bars) {
+                any = true;
+                *wall = Mesh::default();
+                *roof = Mesh::default();
+            }
+        }
+        RoofShape::Pyramidal if s.roof_h >= 4.0 => {
+            let tip = at(roof::centroid(s.outer), s.wall_top + s.roof_h);
+            let mut sides = false;
+            for i in 0..n {
+                let (a, b) = (s.outer[i], s.outer[(i + 1) % n]);
+                sides |=
+                    crate::lattice::face(&[at(a, s.wall_top), at(b, s.wall_top), tip], &mut bars);
+            }
+            if sides {
+                any = true;
+                *roof = Mesh::default();
+            }
+        }
+        _ => {}
+    }
+    wall.append(&bars);
+    any
+}
+
 /// Where a mosque with no mapped dome gets one, and its radius: over the middle of the hall,
 /// which with a courtyard in the outline is the widest place beside it.
 fn dome_seat(c: &Candidate) -> (P2, f64) {
@@ -2528,6 +2599,23 @@ fn build_map(
         if h.is_some_and(|h| h < 5.0) && mesh::signed_area(&c.outer).abs() >= 200.0 {
             return Err(());
         }
+        // A hut at the foot of a tower: the cell it lies in has measured the tower (the Eiffel
+        // Tower made one 54 m high). Nothing nine metres wide is that tall by itself.
+        let side = mesh::signed_area(&c.outer).abs().sqrt();
+        let slender = h.is_some_and(|h| {
+            h > 5.0 * side
+                || h > 2.5 * side
+                    && cands.iter().any(|o| {
+                        o.bbox[0] < c.bbox[2] + 30.0
+                            && o.bbox[2] > c.bbox[0] - 30.0
+                            && o.bbox[1] < c.bbox[3] + 30.0
+                            && o.bbox[3] > c.bbox[1] - 30.0
+                            && parse_num(&o.tags, "height").is_some_and(|k| k > h)
+                    })
+        });
+        if slender {
+            return Err(());
+        }
         Ok(h)
     };
     // How tall the buildings within 100 m of each one are, measured from above: the median of
@@ -2621,6 +2709,9 @@ fn build_map(
             .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
             .unwrap_or(0.0)
     };
+    let has_lattice = cands
+        .iter()
+        .any(|c| c.tags.get("tower:construction").map(String::as_str) == Some("lattice"));
     let mut under: Vec<Option<(f64, usize)>> = vec![None; cands.len()];
     let mut in_dome = vec![false; cands.len()];
     let mut half_domes: Vec<Option<(f64, usize)>> = vec![None; cands.len()];
@@ -2833,6 +2924,12 @@ fn build_map(
             && parse_num(t, "height").is_none()
             && ds_height.is_none()
             && !c.is_part;
+        // a booth or a shed: nothing six metres square stands three storeys high
+        let def_lv = if !c.is_part && !minaret && area < 40.0 {
+            def_lv.min(1.0)
+        } else {
+            def_lv
+        };
         let def_lv = if town_guess {
             town_storeys(area, ctr, bseed(c, "town_storeys"))
         } else {
@@ -3321,6 +3418,25 @@ fn build_map(
         // seen from below, a part in the air has an underside (engines draw one side of a face)
         if min_z >= 2.0 && under[i].is_none() && !(shp.sheet > 0.0 && used == RoofShape::Skillion) {
             roof::flat_under(&c.outer, &c.holes, min_z, &mut wall_mesh);
+        }
+        // the faces of a steel lattice tower: bars, not plates
+        let lattice = |t: &Tags| t.get("tower:construction").map(String::as_str) == Some("lattice");
+        // (its splayed feet may reach a little out of the outline: by the boxes)
+        let of_one = || {
+            cands.iter().any(|o| {
+                !o.is_part
+                    && lattice(&o.tags)
+                    && c.bbox[0] > o.bbox[0] - 3.0
+                    && c.bbox[1] > o.bbox[1] - 3.0
+                    && c.bbox[2] < o.bbox[2] + 3.0
+                    && c.bbox[3] < o.bbox[3] + 3.0
+            })
+        };
+        if lattice(t) || c.is_part && has_lattice && of_one() {
+            let bars = lattice_faces(&shp, used, &mut wall_mesh, &mut roof_mesh);
+            if bars {
+                *st.features.entry("lattice tower parts".into()).or_default() += 1;
+            }
         }
         if let Some(depth) = c.arena {
             roof_mesh = Mesh::default();
