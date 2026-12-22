@@ -1150,6 +1150,12 @@ pub fn program_of(t: &Tags) -> Option<&'static str> {
 
 /// What kind of place a land-use or site area is, for choosing building styles.
 fn zone_of(t: &Tags) -> Option<&'static str> {
+    let is = |k: &str, v: &str| t.get(k).map(String::as_str) == Some(v);
+    if !t.contains_key("building")
+        && (is("historic", "palace") || is("historic", "castle") && is("castle_type", "palace"))
+    {
+        return Some("palace");
+    }
     match t.get("landuse").map(|s| s.as_str()) {
         Some("industrial") => return Some("industrial"),
         Some("commercial") => return Some("commercial"),

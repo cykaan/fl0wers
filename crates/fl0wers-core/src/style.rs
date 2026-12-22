@@ -808,7 +808,7 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 29] = [
+pub const BUILTIN: [&str; 30] = [
     include_str!("../styles/arab_block.json"),
     include_str!("../styles/arab_house.json"),
     include_str!("../styles/lebanese_house.json"),
@@ -827,6 +827,7 @@ pub const BUILTIN: [&str; 29] = [
     include_str!("../styles/commercial.json"),
     include_str!("../styles/office.json"),
     include_str!("../styles/public.json"),
+    include_str!("../styles/palace.json"),
     include_str!("../styles/ottoman_house.json"),
     include_str!("../styles/kulliye.json"),
     include_str!("../styles/apartment.json"),
@@ -894,7 +895,7 @@ pub struct Facts<'a> {
     pub levels: f64,
     pub levels_known: bool,
     /// The land-use area the building stands in: "industrial", "commercial", "retail",
-    /// "residential", "park", or "grounds" (a school, hospital or university site).
+    /// "residential", "park", "palace", or "grounds" (a school, hospital or university site).
     pub zone: Option<&'a str>,
     /// Buildings within 60 m and the median of their footprint areas (m²).
     pub neighbours: usize,
@@ -1193,13 +1194,40 @@ pub fn windowless_monument(o: &Tags) -> bool {
         && !o.contains_key("building:architecture")
 }
 
+/// Whether a building is a palace by its own tags, how surely, and why.
+fn palace(t: &Tags) -> Option<(f32, &'static str)> {
+    let get = |k: &str| t.get(k).map(String::as_str);
+    let historic = get("historic");
+    if get("building") == Some("palace") {
+        return Some((0.85, "building=palace"));
+    }
+    if historic == Some("palace") || matches!(get("castle_type"), Some("palace" | "stately")) {
+        return Some((0.8, "a palace by its historic tags"));
+    }
+    // by name, where it is a sight too: a courthouse is an "Adalet Sarayı", a hall for
+    // weddings a "Düğün Sarayı"
+    let sight = historic.is_some() || matches!(get("tourism"), Some("museum" | "attraction"));
+    let name = get("name").unwrap_or_default().to_lowercase();
+    let named = [
+        "sarayı",
+        "kasrı",
+        "palacio real",
+        "palazzo reale",
+        "royal palace",
+    ]
+    .iter()
+    .any(|w| name.contains(w));
+    (sight && named && matches!(get("building"), Some("yes" | "museum")))
+        .then_some((0.75, "a palace by its name, and a sight"))
+}
+
 /// The style of a building part from the outline it stands in, where that says what the
 /// building is; None leaves the part to its own rules.
 fn by_outline(set: &StyleSet, f: &Facts, o: &Tags) -> Option<Choice> {
     let get = |k: &str| o.get(k).map(String::as_str);
     let kind = get("building").unwrap_or("yes");
     let named = get("building:architecture").is_some_and(|a| set.find(a).is_some());
-    if !named && !monument_name(o) {
+    if !named && !monument_name(o) && palace(o).is_none() {
         // a tomb, a monument, a museum: its own look, which no style here knows
         let own_look = o.contains_key("historic")
             || o.contains_key("heritage")
@@ -1312,6 +1340,15 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             _ => "tomb or bath house".to_string(),
         };
         return choice("kulliye", 0.8, why);
+    }
+    // 3''. a palace: by its own tags, or a building of no stated type in a palace's grounds
+    // (Istanbul's Topkapı is one area with some forty buildings, each only `building=yes`)
+    let palace = palace(t).or_else(|| {
+        (f.zone == Some("palace") && b == "yes" && !f.is_part && f.area >= 60.0)
+            .then_some((0.7, "a building in a palace's grounds"))
+    });
+    if let Some((sure, why)) = palace.filter(|_| set.styles.contains_key("palace")) {
+        return choice("palace", sure, why.to_string());
     }
     // 3'. a hotel mapped on a plain building outline (tourism=hotel or motel), after the
     // monuments: a restored medrese run as a hotel stays a medrese
@@ -2026,6 +2063,17 @@ mod tests {
             "industrial"
         );
         assert_eq!(d(&[("building", "yes")], Some("grounds"), 900.0), "public");
+        assert_eq!(d(&[("building", "yes")], Some("palace"), 900.0), "palace");
+        assert_eq!(d(&[("building", "palace")], None, 900.0), "palace");
+        let named = |n, k, v| d(&[("building", "yes"), ("name", n), (k, v)], None, 900.0);
+        assert_eq!(named("Beylerbeyi Sarayı", "tourism", "museum"), "palace");
+        assert_ne!(named("Düğün Sarayı", "amenity", "events_venue"), "palace");
+        // a kiosk in the gardens, and what says what it is, are not palaces
+        assert_ne!(d(&[("building", "yes")], Some("palace"), 12.0), "palace");
+        assert_ne!(
+            d(&[("building", "church")], Some("palace"), 900.0),
+            "palace"
+        );
         assert_eq!(
             d(&[("building", "yes")], Some("retail"), 3000.0),
             "commercial"
@@ -2077,7 +2125,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 29);
+        assert_eq!(s.styles.len(), 30);
         assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
         assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
