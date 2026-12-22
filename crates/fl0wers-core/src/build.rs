@@ -1001,6 +1001,8 @@ struct Candidate {
     tags: Tags,
     is_part: bool,
     bbox: [f64; 4],
+    /// How far the seating of an amphitheatre reaches in.
+    arena: Option<f64>,
 }
 
 /// What a building is used for, as far as its interior goes: a ministry or public office,
@@ -1558,6 +1560,7 @@ fn build_map(
                 holes: vec![],
                 is_part: w.tags.contains_key("building:part") && !w.tags.contains_key("building"),
                 tags: w.tags.clone(),
+                arena: None,
             }),
             None => st.skipped_buildings += 1,
         }
@@ -1605,15 +1608,61 @@ fn build_map(
                 holes,
                 is_part: r.tags.contains_key("building:part") && !r.tags.contains_key("building"),
                 tags: r.tags.clone(),
+                arena: None,
             });
         }
     }
 
-    // An amphitheatre is open in the middle, whether or not the map draws its arena.
+    // (an "amphitheatre" is a theatre where it has a stage side)
+    let theatre = |t: &Tags, ring: &[P2]| {
+        crate::theatres::is_theatre(t)
+            && t.get("building").map(String::as_str) != Some("amphitheatre")
+            || style::is_arena(t) && crate::theatres::has_stage(ring)
+    };
+    // Open-air theatres, mapped as buildings or not: seats, in place of a block (theatres.rs).
+    let mut theatres: Vec<(Vec<P2>, Tags)> = Vec::new();
+    cands.retain(|c| {
+        let one = !c.is_part && theatre(&c.tags, &c.outer);
+        if one {
+            theatres.push((c.outer.clone(), c.tags.clone()));
+        }
+        !one
+    });
+    for w in &osm.ways {
+        if is_bld(&w.tags) || !crate::theatres::is_theatre(&w.tags) && !style::is_arena(&w.tags) {
+            continue;
+        }
+        if let Some(r) = clean_ring(&w.refs, true).filter(|r| theatre(&w.tags, r)) {
+            theatres.push((r, w.tags.clone()));
+        }
+    }
+    // The amphitheatre is one outline and the building on it another that says nothing of it
+    // (Pula): the building is the amphitheatre.
+    for w in &osm.ways {
+        if !style::is_arena(&w.tags) || is_bld(&w.tags) {
+            continue;
+        }
+        let Some(r) = clean_ring(&w.refs, true) else {
+            continue;
+        };
+        let (m, area) = (roof::centroid(&r), mesh::signed_area(&r).abs());
+        for c in cands.iter_mut().filter(|c| !c.is_part) {
+            let q = roof::centroid(&c.outer);
+            let size = mesh::signed_area(&c.outer).abs() / area;
+            if (0.6..1.5).contains(&size)
+                && (q[0] - m[0]).hypot(q[1] - m[1]) < 0.1 * area.sqrt()
+                && c.tags.get("building").map(String::as_str) == Some("yes")
+            {
+                c.tags
+                    .insert("archaeological_site".into(), "amphitheatre".into());
+            }
+        }
+    }
+    // An amphitheatre: its seating steps down to an arena, whether or not the map draws that.
+    // The arena is as wide as mapped, else the seating takes two thirds of the shorter
+    // radius all round, as at the Colosseum.
     for c in &mut cands {
-        let oval = c.tags.get("building").map(String::as_str) == Some("amphitheatre")
-            || c.tags.get("archaeological_site").map(String::as_str) == Some("amphitheatre");
-        if !oval || c.is_part || !c.holes.is_empty() {
+        if !style::is_arena(&c.tags) || c.is_part || c.holes.len() > 1 {
             continue;
         }
         let m = roof::centroid(&c.outer);
@@ -1627,21 +1676,50 @@ fn build_map(
         if lo < 12.0 || hi > 1.8 * lo {
             continue;
         }
-        // the seating is as deep all round: about two thirds of the shorter radius, as at
-        // the Colosseum
-        let mut arena: Vec<P2> = c
-            .outer
-            .iter()
-            .map(|p| {
-                let k = 1.0 - 0.65 * lo / far(p);
-                [m[0] + (p[0] - m[0]) * k, m[1] + (p[1] - m[1]) * k]
-            })
-            .collect();
-        arena.reverse();
-        c.holes.push(arena);
+        let depth = c.holes.pop().map_or(0.65 * lo, |h| {
+            h.iter()
+                .map(|p| roof::dist_to_ring(&c.outer, *p))
+                .sum::<f64>()
+                / h.len() as f64
+        });
+        c.arena = Some(depth.clamp(3.0, 0.8 * lo));
         *st.features
-            .entry("amphitheatres, open in the middle".into())
+            .entry("amphitheatres, with seating round the arena".into())
             .or_default() += 1;
+    }
+
+    // One mapped twice, the second time as a solid block over it (the Arena of Verona): the
+    // block goes, and its height, where the arena has none, stays.
+    let arenas: Vec<(usize, P2, f64)> = (0..cands.len())
+        .filter(|&k| cands[k].arena.is_some())
+        .map(|k| {
+            let r = &cands[k].outer;
+            (k, roof::centroid(r), mesh::signed_area(r).abs())
+        })
+        .collect();
+    let mut twice = vec![false; cands.len()];
+    for &(k, m, area) in &arenas {
+        for j in 0..cands.len() {
+            let c = &cands[j];
+            let q = roof::centroid(&c.outer);
+            let size = mesh::signed_area(&c.outer).abs() / area;
+            if j == k
+                || c.is_part
+                || c.arena.is_some()
+                || !(0.7..1.3).contains(&size)
+                || (q[0] - m[0]).hypot(q[1] - m[1]) > 0.1 * area.sqrt()
+            {
+                continue;
+            }
+            twice[j] = true;
+            if let Some(h) = c.tags.get("height").cloned() {
+                cands[k].tags.entry("height".into()).or_insert(h);
+            }
+        }
+    }
+    if !arenas.is_empty() {
+        let mut n = twice.iter();
+        cands.retain(|_| !n.next().unwrap());
     }
 
     // A downloaded area keeps to the square asked for: buildings by their middle, roads cut
@@ -3068,6 +3146,7 @@ fn build_map(
         };
         if stand_tag
             && !c.is_part
+            && c.arena.is_none()
             && c.holes.is_empty()
             && c.outer.len() <= 24
             // the rows are strips cut from the outline: only a convex one cuts cleanly
@@ -3199,6 +3278,10 @@ fn build_map(
             eaves_from: jetty_d,
         };
         let used = roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh);
+        if let Some(depth) = c.arena {
+            roof_mesh = Mesh::default();
+            roof::arena_seats(&c.outer, depth, min_z, wall_top - min_z, &mut wall_mesh);
+        }
         // the body under a part in the air, in the colour of the building it stands on
         if let Some((z, host)) = under[i] {
             let h = &cands[host].tags;
@@ -3336,6 +3419,7 @@ fn build_map(
         if used == RoofShape::Flat
             && !worship
             && !c.is_part
+            && c.arena.is_none()
             && area >= 20.0
             && c.outer.len() <= 64
             && sty.is_none_or(|s| s.roof_domes.is_none() && s.sawtooth.is_none())
@@ -3724,6 +3808,32 @@ fn build_map(
             st.building_parts += 1
         } else {
             st.buildings += 1
+        }
+    }
+
+    let mut bowls: Vec<crate::theatres::Bowl> = Vec::new();
+    for (k, (ring, t)) in theatres.iter().enumerate() {
+        let m = roof::centroid(ring);
+        let out = clip_sq.is_some_and(|q| m[0] < q[0] || m[0] > q[2] || m[1] < q[1] || m[1] > q[3]);
+        // the same one mapped twice, or a building drawn in its place
+        let taken = theatres[..k].iter().any(|(r, _)| roof::contains(r, m))
+            || cands.iter().zip(&drawn_tops).any(|(c, top)| {
+                top.is_some()
+                    && !c.is_part
+                    && roof::contains(&c.outer, m)
+                    && !c.holes.iter().any(|h| roof::contains(h, m))
+            });
+        if out || taken {
+            continue;
+        }
+        if let Some(b) = crate::theatres::Bowl::new(ring, parse_num(t, "height"), &gz) {
+            let mesh = b.mesh(&gz);
+            bowls.push(b);
+            let (name, colour) = crate::theatres::LOOK;
+            bins.get(mat(name, colour, 0.95)).append(&mesh);
+            *st.features
+                .entry(crate::theatres::COUNT.into())
+                .or_default() += 1;
         }
     }
 
@@ -4381,6 +4491,28 @@ fn build_map(
         } else {
             mesh::ground(glo, ghi, 0.0)
         };
+        // the ground, and what lies flat on it, goes under the seats of a theatre
+        if base.is_some() {
+            for b in &bowls {
+                let q = b.bounds();
+                let sheets = scene
+                    .parts
+                    .iter_mut()
+                    .filter(|p| p.name.starts_with("ground_") || p.name.starts_with("roads"))
+                    .map(|p| &mut p.mesh);
+                for m in sheets.chain([&mut g]) {
+                    for p in &mut m.positions {
+                        let at = [p[0] as f64, p[1] as f64];
+                        if at[0] < q[0] || at[0] > q[2] || at[1] < q[1] || at[1] > q[3] {
+                            continue;
+                        }
+                        if let Some(z) = b.at(at) {
+                            p[2] = p[2].min(z as f32 - 0.6);
+                        }
+                    }
+                }
+            }
+        }
         // the sea, on the right of the map's coastline
         let coast: Vec<Vec<P2>> = osm
             .ways

@@ -2,12 +2,15 @@
   "kimlik": "mosque",
   "ad": "Cami (Osmanlı)",
   "takma_adlar": ["ottoman_mosque", "islamic", "place_of_worship", "cami"],
-  "aciklama": "Katsız ibadet salonu: uzun sivri kemerli pencere sırası, yüksek duvarlarda üstte daha küçük kemerli bir sıra, ana duvarda kemerli taçkapı. Balkon ve vitrin yok. Kubbe ve minare ayrıca çizilir.",
+  "aciklama": "Katsız ibadet salonu: uzun sivri kemerli pencere sırası, duvar yükseldikçe üst üste yeni kemerli sıralar, ana duvarda kemerli taçkapı. Balkon ve vitrin yok. Kubbe ve minare ayrıca çizilir.",
   "akslar": {"en_az": 3.6, "en_cok": 3.6, "kenar": 1.0},
   "pencereler": {"bicim": "sivri_kemer", "denizlik": true},
   "siralar": [
     {"z0": 1.0, "z1": 3.2, "width": 0.4, "min_width": 0.8, "max_width": 1.4},
-    {"z0": 4.6, "z1": 6.0, "width": 0.28, "min_width": 0.6, "max_width": 1.0, "min_wall": 7.0}
+    {"z0": 4.6, "z1": 6.0, "width": 0.28, "min_width": 0.6, "max_width": 1.0, "min_wall": 7.0},
+    {"z0": 9.0, "z1": 11.4, "width": 0.36, "min_width": 0.8, "max_width": 1.3, "min_wall": 13.5},
+    {"z0": 14.8, "z1": 17.2, "width": 0.36, "min_width": 0.8, "max_width": 1.3, "min_wall": 20.0},
+    {"z0": 21.0, "z1": 23.0, "width": 0.3, "min_width": 0.7, "max_width": 1.1, "min_wall": 26.0}
   ],
   "zemin": "tackapi",
   "balkonlar": {"olasilik": 0},

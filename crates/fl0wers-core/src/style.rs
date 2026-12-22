@@ -808,7 +808,8 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 30] = [
+pub const BUILTIN: [&str; 31] = [
+    include_str!("../styles/amphitheatre.json"),
     include_str!("../styles/arab_block.json"),
     include_str!("../styles/arab_house.json"),
     include_str!("../styles/lebanese_house.json"),
@@ -1194,6 +1195,13 @@ pub fn windowless_monument(o: &Tags) -> bool {
         && !o.contains_key("building:architecture")
 }
 
+/// Whether these tags are a Roman amphitheatre.
+pub fn is_arena(t: &Tags) -> bool {
+    ["building", "archaeological_site", "historic"]
+        .iter()
+        .any(|k| t.get(*k).map(String::as_str) == Some("amphitheatre"))
+}
+
 /// Whether a building is a palace by its own tags, how surely, and why.
 fn palace(t: &Tags) -> Option<(f32, &'static str)> {
     let get = |k: &str| t.get(k).map(String::as_str);
@@ -1343,6 +1351,9 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         };
         return choice("kulliye", 0.8, why);
     }
+    if is_arena(t) && !f.is_part && set.styles.contains_key("amphitheatre") {
+        return choice("amphitheatre", 0.9, "a Roman amphitheatre");
+    }
     // 3''. a palace: by its own tags, or a building of no stated type in a palace's grounds
     // (Istanbul's Topkapı is one area with some forty buildings, each only `building=yes`)
     let palace = palace(t).or_else(|| {
@@ -1405,6 +1416,9 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     match b {
         "industrial" | "warehouse" | "manufacture" | "factory" => {
             return choice("industrial", 0.85, format!("building={b}"))
+        }
+        "amphitheatre" if set.styles.contains_key("amphitheatre") => {
+            return choice("amphitheatre", 0.9, "building=amphitheatre".to_string())
         }
         "office" => return choice("office", 0.85, "building=office".to_string()),
         "school" | "hospital" | "university" | "college" | "kindergarten" | "government"
@@ -2128,12 +2142,12 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 30);
+        assert_eq!(s.styles.len(), 31);
         assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
         assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
-        assert_eq!(s.get("mosque").rows.len(), 2);
+        assert_eq!(s.get("mosque").rows.len(), 5);
     }
 
     #[test]
