@@ -192,6 +192,81 @@ pub fn short_long(ring: &[P2]) -> (f64, f64) {
     (w.min(h), w.max(h))
 }
 
+/// Default height of a hipped roof on a footprint of any shape: a pitch of 30 degrees from the
+/// walls to the point deepest in, and never higher than an attic of two storeys.
+pub fn hip_height(outer: &[P2], holes: &[Vec<P2>]) -> f64 {
+    let deep = deepest_point(outer, holes).map_or(0.0, |d| d.1);
+    (deep * 0.58).clamp(1.0, 5.5)
+}
+
+/// Whether a hipped roof can be built over this footprint, whatever its shape.
+fn hips(outer: &[P2], holes: &[Vec<P2>]) -> bool {
+    crate::skeleton::roof(outer, holes, f64::MAX).is_some()
+}
+
+/// The hipped roof over any footprint (skeleton.rs), `h` high, with eaves `eaves` wide that
+/// start `from` out from the walls. False: none could be built, nothing is drawn.
+#[allow(clippy::too_many_arguments)]
+fn hipped_any(
+    outer: &[P2],
+    holes: &[Vec<P2>],
+    z: f64,
+    h: f64,
+    eaves: f64,
+    from: f64,
+    roof: &mut Mesh,
+) -> bool {
+    let Some(whole) = crate::skeleton::roof(outer, holes, f64::MAX) else {
+        return false;
+    };
+    // a deep building keeps a fair pitch and gets a flat top instead of a lid
+    let (mut pitch, mut most) = (h / whole.depth.max(0.1), f64::MAX);
+    if pitch < 0.36 {
+        (pitch, most) = (0.5, h / 0.5);
+    }
+    let wide = (eaves > 0.01)
+        .then(|| {
+            let ring = offset_ring(outer, eaves);
+            let courts: Vec<Vec<P2>> = holes.iter().map(|c| offset_ring(c, eaves)).collect();
+            let r = crate::skeleton::roof(&ring, &courts, most + eaves)?;
+            Some((r, ring, courts))
+        })
+        .flatten();
+    let (r, down) = match wide {
+        Some((r, ring, courts)) => {
+            let down = (eaves - from.clamp(0.0, eaves)) * pitch;
+            soffit(outer, &ring, z - down, roof);
+            for (a, b) in holes.iter().zip(&courts) {
+                soffit(a, b, z - down, roof);
+            }
+            (r, down)
+        }
+        None if most == f64::MAX => (whole, 0.0),
+        None => match crate::skeleton::roof(outer, holes, most) {
+            Some(r) => (r, 0.0),
+            None => (whole, 0.0),
+        },
+    };
+    let ze = z - down;
+    for side in &r.sides {
+        let at = |c: &(P2, f64)| p3(c.0, ze + c.1 * pitch);
+        for k in 1..side.len() - 1 {
+            roof.tri(at(&side[0]), at(&side[k]), at(&side[k + 1]));
+        }
+    }
+    let (tops, courts): (Vec<_>, Vec<_>) =
+        r.top.iter().partition(|ring| mesh::signed_area(ring) > 0.0);
+    for t in tops {
+        let within: Vec<Vec<P2>> = courts
+            .iter()
+            .filter(|c| contains(t, c[0]))
+            .map(|c| c.to_vec())
+            .collect();
+        flat_top(t, &within, ze + r.depth * pitch, roof);
+    }
+    true
+}
+
 /// Default roof height for a shape on this footprint when OSM gives none.
 pub fn default_roof_height(shape: RoofShape, ring: &[P2]) -> f64 {
     let (short, _) = short_long(ring);
@@ -734,8 +809,22 @@ pub fn orthogonal_rects(ring: &[P2]) -> Option<Vec<Vec<P2>>> {
 /// The roof shape that [`build_shape`] will actually build on this footprint for a
 /// requested shape: sloped roofs fall back to simpler ones (or flat) where they cannot be
 /// built. Gabled and hipped stay so on right-angled L/T/U shapes (a cross roof).
-pub fn shape_on(outer: &[P2], has_holes: bool, wanted: RoofShape, roof_h: f64) -> RoofShape {
+pub fn shape_on(outer: &[P2], holes: &[Vec<P2>], wanted: RoofShape, roof_h: f64) -> RoofShape {
+    let has_holes = !holes.is_empty();
     let mut used = wanted;
+    // gables and hips on anything but a plain four-sided house
+    let ridged = matches!(
+        used,
+        RoofShape::Gabled | RoofShape::Hipped | RoofShape::Mansard
+    );
+    if ridged && roof_h > 0.01 && (has_holes || !is_quad(outer)) {
+        if used == RoofShape::Gabled && !has_holes && orthogonal_rects(outer).is_some() {
+            return used;
+        }
+        if hips(outer, holes) {
+            return RoofShape::Hipped;
+        }
+    }
     if has_holes && used.is_sloped() {
         used = RoofShape::Flat;
     }
@@ -772,7 +861,17 @@ pub fn shape_on(outer: &[P2], has_holes: bool, wanted: RoofShape, roof_h: f64) -
 /// when a sloped roof cannot be built on this footprint).
 pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofShape {
     let outer = s.outer;
-    let used = shape_on(outer, !s.holes.is_empty(), s.roof, s.roof_h);
+    let used = shape_on(outer, s.holes, s.roof, s.roof_h);
+    if used == RoofShape::Hipped && (!s.holes.is_empty() || !is_quad(outer)) {
+        let z = s.wall_top;
+        if hipped_any(outer, s.holes, z, s.roof_h, s.eaves, s.eaves_from, roof) {
+            walls(outer, s.min_z, &vec![z; outer.len()], wall);
+            for h in s.holes {
+                walls(h, s.min_z, &vec![z; h.len()], wall);
+            }
+            return used;
+        }
+    }
     if matches!(used, RoofShape::Gabled | RoofShape::Hipped) && !is_quad(outer) {
         // right-angled L/T/U shapes: one roof per covering rectangle, meeting as a cross roof
         if let Some(rects) = orthogonal_rects(outer) {
@@ -1110,18 +1209,20 @@ mod tests {
         ];
         let rect = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
         let g = RoofShape::Gabled;
-        assert_eq!(shape_on(&chevron, false, g, 4.0), RoofShape::Flat);
-        assert_eq!(shape_on(&penta, false, g, 4.0), RoofShape::Pyramidal);
+        // hips on every outline, a court in it or not; gables where all walls are square
+        let court = [vec![[8.0, 4.0], [8.0, 6.0], [12.0, 6.0], [12.0, 4.0]]];
+        assert_eq!(shape_on(&chevron, &[], g, 4.0), RoofShape::Hipped);
+        assert_eq!(shape_on(&penta, &[], g, 4.0), RoofShape::Hipped);
         assert_eq!(
-            shape_on(&penta, false, RoofShape::Mansard, 4.0),
-            RoofShape::Pyramidal
+            shape_on(&penta, &[], RoofShape::Mansard, 4.0),
+            RoofShape::Hipped
         );
-        assert_eq!(shape_on(&ell, false, g, 4.0), RoofShape::Gabled);
-        assert_eq!(shape_on(&rect, false, g, 4.0), RoofShape::Gabled);
-        assert_eq!(shape_on(&rect, true, g, 4.0), RoofShape::Flat);
-        assert_eq!(shape_on(&rect, false, g, 0.0), RoofShape::Flat);
+        assert_eq!(shape_on(&ell, &[], g, 4.0), RoofShape::Gabled);
+        assert_eq!(shape_on(&rect, &[], g, 4.0), RoofShape::Gabled);
+        assert_eq!(shape_on(&rect, &court, g, 4.0), RoofShape::Hipped);
+        assert_eq!(shape_on(&rect, &[], g, 0.0), RoofShape::Flat);
         // and build_shape reports the same
-        for (ring, want) in [(&chevron, RoofShape::Flat), (&penta, RoofShape::Pyramidal)] {
+        for (ring, want) in [(&chevron, RoofShape::Hipped), (&penta, RoofShape::Hipped)] {
             let s = BuildingShape {
                 outer: ring,
                 holes: &[],
@@ -1264,7 +1365,7 @@ mod tests {
     }
 
     #[test]
-    fn non_right_angled_concave_hipped_falls_back_flat() {
+    fn a_crooked_house_gets_a_hipped_roof_of_the_height_asked_for() {
         let l = vec![
             [0.0, 0.0],
             [12.0, 0.0],
@@ -1273,7 +1374,15 @@ mod tests {
             [3.0, 14.0],
             [0.0, 14.0],
         ];
-        assert_eq!(run(RoofShape::Hipped, &l).0, RoofShape::Flat);
+        let (used, _, roof) = run(RoofShape::Hipped, &l);
+        assert_eq!(used, RoofShape::Hipped);
+        assert!(
+            roof.normals.iter().all(|n| n[2] > 0.1),
+            "all of it faces up"
+        );
+        // it covers the house, and no more
+        let flat = crate::contour::area(&roof);
+        assert!((flat - mesh::signed_area(&l)).abs() < 0.05, "{flat}");
     }
 
     #[test]

@@ -2321,6 +2321,8 @@ fn build_map(
     // (named Ottoman monuments, historic or heritage objects, notable places of worship, museums).
     let turkey = style::in_turkey(st.centre[0], st.centre[1]);
     let country = style::country(st.centre[0], st.centre[1]);
+    // what roofs houses have here (roofland.rs)
+    let land = crate::roofland::at(st.centre[0], st.centre[1]);
     let mut landmarks: Vec<P2> = Vec::new();
     for nd in osm.nodes.values() {
         if style::is_landmark(&nd.tags) {
@@ -3379,8 +3381,11 @@ fn build_map(
             if approx {
                 st.roofs_simplified += 1;
             }
-        } else if opts.guess_roofs && c.holes.is_empty() {
-            let lv = levels.unwrap_or(def_lv);
+        } else if opts.guess_roofs {
+            let flats = matches!(
+                t.get("building").map(String::as_str),
+                Some("apartments" | "dormitory" | "hotel" | "school")
+            );
             let house_like = matches!(
                 t.get("building")
                     .or(t.get("building:part"))
@@ -3420,15 +3425,31 @@ fn build_map(
                 shape = s_;
                 guessed = s_ != RoofShape::Flat;
             } else if !worship
-                && house_like
-                && lv <= 3.0
-                && area < 300.0
-                && roof::is_quad(&c.outer)
+                && (house_like || flats && land.flats)
+                && lv_est <= land.storeys + 0.01
+                && area < land.area
                 && !c.is_part
+                // works, stores and offices are flat everywhere
+                && choice.as_ref().is_none_or(|ch| {
+                    !matches!(ch.style.as_str(), "industrial" | "commercial" | "office")
+                })
             {
                 shape = RoofShape::Hipped;
                 guessed = true;
             }
+        }
+        // (Naples' central station is a "public" building, but no house to be tiled over)
+        if guessed
+            && !worship
+            && matches!(
+                shape,
+                RoofShape::Hipped | RoofShape::Gabled | RoofShape::Mansard
+            )
+            && !(c.holes.is_empty() && roof::is_quad(&c.outer))
+            && roof::deepest_point(&c.outer, &c.holes)
+                .is_some_and(|d| d.1 > crate::roofland::DEEPEST)
+        {
+            (shape, guessed) = (RoofShape::Flat, false);
         }
         if guessed {
             st.roofs_guessed += 1;
@@ -3436,7 +3457,14 @@ fn build_map(
 
         let mut roof_h = parse_num(t, "roof:height")
             .or_else(|| parse_num(t, "roof:levels").map(|l| l * lh))
-            .unwrap_or_else(|| roof::default_roof_height(shape, &c.outer));
+            .unwrap_or_else(|| {
+                let plain = c.holes.is_empty() && roof::is_quad(&c.outer);
+                if shape == RoofShape::Hipped && !plain {
+                    roof::hip_height(&c.outer, &c.holes)
+                } else {
+                    roof::default_roof_height(shape, &c.outer)
+                }
+            });
         if minaret && t.get("roof:height").is_none() {
             roof_h = roof_h.max(4.0);
         }
@@ -3457,7 +3485,7 @@ fn build_map(
                 // pyramid, two thirds of a dome), at least 1.5 m (parapets, roof clutter),
                 // and round to whole storeys: the walls carry exactly that many floors.
                 // (the shape actually built: a sloped roof may fall back on this footprint)
-                let built = roof::shape_on(&c.outer, !c.holes.is_empty(), shape, roof_h);
+                let built = roof::shape_on(&c.outer, &c.holes, shape, roof_h);
                 let roof_mean = roof_h
                     * match built {
                         RoofShape::Flat => 0.0,
@@ -3926,7 +3954,7 @@ fn build_map(
             _ if minaret => C_LEAD,
             // a great mosque's lead runs from its domes over the slopes beside them
             _ if c.is_part && in_worship[i].is_some_and(|k| leaded[k]) => C_LEAD,
-            _ => C_TILE,
+            _ => land.covers[(bseed(c, "roof-cover") % land.covers.len() as u64) as usize],
         };
         // a half dome is clad like the great dome it leans on
         let clad = half_domes[i].map_or(t, |(_, great)| &cands[great].tags);

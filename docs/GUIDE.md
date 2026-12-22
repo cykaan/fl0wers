@@ -218,6 +218,8 @@ Early (v0.8). This is the first working slice:
 - [x] a great mosque laid out so and mapped with no minaret at all gets a pair at the hall's corners by the court (Fatih, Şehzade, Yeni Cami, Yavuz Selim; a guess, counted; `--no-guessed-minarets`)
 - [x] a map from the fallback server is completed: the missing sides of buildings and waters that reach past the area are asked for, so they are no longer lost (the palace of Versailles)
 - [x] great mosques of the first Ottoman century with no court (Bursa's Ulu Cami, Edirne's Eski Cami) have equal domes in rows instead of one over all (a guess by name or date, west of 33 degrees, counted; `--no-guessed-mosques`); no guessed dome in Turkey is wider than 32 m
+- [x] hipped roofs on footprints of any shape, courtyards included (skeleton.rs, a straight skeleton); before, only four-sided and right-angled houses had them
+- [x] which houses are pitched, and under what (tile, slate, zinc, shingle), goes by where they stand (roofland.rs; part of the roof guess): Tuscany, California, London, Paris; terraces from the Sahara to the Gulf
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
