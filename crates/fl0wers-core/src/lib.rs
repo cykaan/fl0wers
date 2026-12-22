@@ -28,6 +28,7 @@ pub mod heightgrid;
 pub mod interior;
 pub mod landforms;
 pub mod lanes;
+pub mod lattice;
 pub mod mesh;
 pub mod openings;
 pub mod osm;
@@ -1504,6 +1505,45 @@ pub(crate) mod tests {
         // no part of a level is empty, and pure white keeps some shading
         assert!(sc.parts.iter().all(|p| !p.mesh.indices.is_empty()));
         assert!(crate::build::parse_colour("#ffffff").unwrap()[0] < 0.9);
+    }
+
+    #[test]
+    fn a_lattice_tower_is_bars_and_a_booth_is_low() {
+        // a tower of 23 m square: a shaft as a part in its outline; a booth of 5 m beside it
+        let run = |construction: &str| {
+            let osm = format!(
+                r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+                <node id="2" lat="38.0" lon="38.00026"/><node id="3" lat="38.00021" lon="38.00026"/>
+                <node id="4" lat="38.00021" lon="38.0"/><node id="5" lat="38.0005" lon="38.0"/>
+                <node id="6" lat="38.0005" lon="38.00006"/><node id="7" lat="38.00055" lon="38.00006"/>
+                <node id="8" lat="38.00055" lon="38.0"/>
+                <way id="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+                <tag k="building" v="tower"/><tag k="tower:construction" v="{construction}"/></way>
+                <way id="2"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+                <tag k="building:part" v="yes"/><tag k="height" v="60"/></way>
+                <way id="3"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/>
+                <tag k="building" v="yes"/><tag k="building:colour" v="blue"/></way></osm>"#
+            );
+            let (sc, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+            let walls = |booth: bool| {
+                sc.parts
+                    .iter()
+                    .filter(|p| p.name.starts_with("walls_") && (p.name == "walls_40619e") == booth)
+                    .map(|p| (p.mesh.tri_count(), p.mesh.bounds().unwrap().1[2]))
+                    .fold((0, 0.0f32), |a, b| (a.0 + b.0, a.1.max(b.1)))
+            };
+            (
+                st.features.get("lattice tower parts").copied(),
+                walls(false),
+                walls(true).1,
+            )
+        };
+        let (n, bars, booth) = run("lattice");
+        assert_eq!(n, Some(1));
+        assert!(bars.0 > 1000 && (bars.1 - 60.0).abs() < 1.0, "{bars:?}");
+        assert!((2.0..5.0).contains(&booth), "{booth}");
+        let (n, plates, _) = run("concrete");
+        assert!(n.is_none() && plates.0 < 50, "{plates:?}");
     }
 
     #[test]

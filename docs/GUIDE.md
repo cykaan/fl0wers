@@ -203,6 +203,7 @@ Early (v0.8). This is the first working slice:
 - [x] Ground cover in large patches with smooth edges in place of round spots, following slopes and hollows where there is terrain. Woods get trees over all their ground: before, a large one stopped at 600, all on its southern side
 - [x] buildings that are all roof (pyramids, spires, tents: `roof:height` as high as the building) have no walls under it; lean-to `building:part=roof` parts are open below (the arches of the Eiffel Tower); thin masts on towers; undersides of parts in the air; pure white toned down; no empty parts in the .glb
 - [x] high-rises that are sights (Empire State Building, Burj Khalifa) and buildings with glass walls in the map get ribbon windows; a wall behind a lower part of its building, or behind a neighbour 30 m lower, has windows from where that ends (tower shafts over their foot, the drums of mosque domes)
+- [x] lattice towers (`tower:construction=lattice`) drawn by their parts are steel trusses, with a back to their legs: the Eiffel Tower; a hut at the foot of a tower no longer takes the tower's height from the height grid, and a booth under 40 m² with no storeys in the map has one
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
