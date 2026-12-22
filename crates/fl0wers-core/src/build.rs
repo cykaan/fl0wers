@@ -321,6 +321,8 @@ pub struct BuildOptions {
     pub guess_paving: bool,
     /// Ventilation units and skylights on large flat roofs (bigroof.rs).
     pub guess_big_roofs: bool,
+    /// Lean the towers known to lean (leaning.rs).
+    pub known_leans: bool,
     /// On a level without terrain, let open water down below the ground (banks.rs).
     pub sink_water: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
@@ -395,6 +397,7 @@ impl Default for BuildOptions {
             guess_minarets: true,
             guess_paving: true,
             guess_big_roofs: true,
+            known_leans: true,
             sink_water: true,
             canopy: None,
             settled: None,
@@ -605,7 +608,7 @@ fn parse_metres(s: &str) -> Option<f64> {
     t.parse::<f64>().ok().filter(|v| *v >= 0.0 && *v < 1000.0)
 }
 
-fn parse_num(tags: &Tags, k: &str) -> Option<f64> {
+pub(crate) fn parse_num(tags: &Tags, k: &str) -> Option<f64> {
     tags.get(k).and_then(|v| parse_metres(v))
 }
 
@@ -1653,6 +1656,18 @@ fn build_map(
 
     // 1. Collect building candidates from ways and multipolygon relations.
     let mut cands: Vec<Candidate> = Vec::new();
+    // columns and the like, too thin to be buildings (slender.rs)
+    let mut shafts: Vec<crate::slender::Shaft> = Vec::new();
+    let shaft = |ring: Vec<P2>, t: &Tags| {
+        (t.contains_key("building:part")
+            && !t.contains_key("building")
+            && mesh::signed_area(&ring).abs() < crate::slender::SLENDER
+            && crate::slender::span(t).is_some())
+        .then(|| crate::slender::Shaft {
+            ring,
+            tags: t.clone(),
+        })
+    };
     let is_bld = |t: &Tags| {
         (t.contains_key("building") || t.contains_key("building:part")) && !underground(t)
     };
@@ -1677,7 +1692,12 @@ fn build_map(
                 tags: w.tags.clone(),
                 arena: None,
             }),
-            None => st.skipped_buildings += 1,
+            None => match ring_over(&w.refs, true, crate::slender::LEAST)
+                .and_then(|r| shaft(r, &w.tags))
+            {
+                Some(s) => shafts.push(s),
+                None => st.skipped_buildings += 1,
+            },
         }
     }
     for r in &osm.relations {
@@ -1697,14 +1717,24 @@ fn build_map(
                 .filter_map(|m| ways_by_id.get(&m.id).map(|w| w.refs.clone()))
                 .collect()
         };
-        let outers: Vec<Vec<P2>> = assemble_rings(piece("outer"))
-            .iter()
-            .filter_map(|r| clean_ring(r, true))
-            .collect();
+        let mut outers: Vec<Vec<P2>> = Vec::new();
+        let slender = shafts.len();
+        for ring in assemble_rings(piece("outer")) {
+            if let Some(r) = clean_ring(&ring, true) {
+                outers.push(r);
+            } else if let Some(s) =
+                ring_over(&ring, true, crate::slender::LEAST).and_then(|p| shaft(p, &r.tags))
+            {
+                shafts.push(s);
+            }
+        }
         let inners: Vec<Vec<P2>> = assemble_rings(piece("inner"))
             .iter()
             .filter_map(|r| clean_ring(r, false))
             .collect();
+        if outers.is_empty() && shafts.len() > slender {
+            continue;
+        }
         if outers.is_empty() {
             st.skipped_buildings += 1;
             continue;
@@ -4202,6 +4232,42 @@ fn build_map(
         }
     }
 
+    // Columns and other parts too thin to be buildings (slender.rs), in their own colour or
+    // that of the building they stand in.
+    for s in &shafts {
+        let c = roof::centroid(&s.ring);
+        let Some((foot, top)) = crate::slender::span(&s.tags).filter(|_| clip_ok(c)) else {
+            continue;
+        };
+        let host = cands
+            .iter()
+            .filter(|k| {
+                let b = k.bbox;
+                !k.is_part && c[0] > b[0] && c[0] < b[2] && c[1] > b[1] && c[1] < b[3]
+            })
+            .find(|k| roof::contains(&k.outer, c));
+        let said = |t: &Tags| {
+            t.get("building:colour")
+                .or_else(|| t.get("colour"))
+                .and_then(|v| parse_colour(v))
+                .or_else(|| {
+                    t.get("building:material")
+                        .and_then(|m| wall_material_colour(m))
+                })
+        };
+        let colour = said(&s.tags)
+            .or_else(|| host.and_then(|h| said(&h.tags)))
+            .unwrap_or(C_STONE);
+        let z = s
+            .ring
+            .iter()
+            .map(|p| gz(p[0], p[1]))
+            .fold(f64::MAX, f64::min);
+        let m = bins.get(mat(&format!("walls_{}", colour_key(colour)), colour, 0.9));
+        crate::slender::draw(&s.ring, z, foot, top, m);
+        *st.features.entry(crate::slender::COUNT.into()).or_default() += 1;
+    }
+
     // Towers mapped as points or as outlines that are no building (towers.rs).
     let closed = |w: &crate::osm::Way| -> Option<(P2, f64)> {
         let r = clean_ring(&w.refs, true)?;
@@ -4887,6 +4953,21 @@ fn build_map(
         };
         let mname = format!("leaves_{}", &name[6..]);
         push(&name, mat(&mname, c, 0.9), m);
+    }
+    // the leaning tower leans, with all that stands on it (leaning.rs)
+    if opts.known_leans {
+        for c in &cands {
+            if let Some(by) = crate::leaning::of(&c.tags) {
+                let mid = roof::centroid(&c.outer);
+                let r = c
+                    .outer
+                    .iter()
+                    .map(|p| (p[0] - mid[0]).hypot(p[1] - mid[1]))
+                    .fold(0.0, f64::max);
+                crate::leaning::lean(&mut scene, mid, r + 1.0, gz(mid[0], mid[1]), by);
+                *st.features.entry(crate::leaning::COUNT.into()).or_default() += 1;
+            }
+        }
     }
 
     if let Some((lo, hi)) = scene.bounds() {
