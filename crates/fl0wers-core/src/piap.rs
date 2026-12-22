@@ -385,16 +385,15 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         // them is flat, so ruins never cut a road
         "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck"
         | "metal_deck" => "yol".into(),
-        "ground" | "dirt" | "sand" => "zemin".into(),
-        "grass" | "meadow" | "pitch" | "orchard" | "orchard_rows" | "vineyard" | "vine_rows" => {
-            "yesil".into()
-        }
+        "ground" | "dirt" | "sand" | "shore" | "mud" => "zemin".into(),
+        "grass" | "meadow" | "marsh" | "reed" | "pitch" | "orchard" | "orchard_rows"
+        | "vineyard" | "vine_rows" => "yesil".into(),
         "farmland" | "furrows" => "bahce".into(),
-        "water" | "pool_water" => "su".into(),
+        "water" | "pool_water" | "water_mid" | "water_deep" => "su".into(),
         "paving" | "bridge_concrete" | "stairs_concrete" | "concrete" | "kerb" | "pool_coping" => {
             "beton".into()
         }
-        "stone_wall" | "fountain_stone" | "grave_stone" => "tas".into(),
+        "stone_wall" | "fountain_stone" | "grave_stone" | "rock" => "tas".into(),
         "gravel" => "cakil".into(),
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" | "pylon_steel"
         | "wire" | "play_red" => "celik".into(),

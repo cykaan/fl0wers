@@ -1326,6 +1326,33 @@ pub(crate) fn inside(ring: &[P2], p: P2) -> bool {
 /// A ground cover: outline, node, material, colour, lift above ground.
 type Cover = (Vec<P2>, &'static str, &'static str, [f32; 3], f64, Tags);
 
+/// Points in a ring on a jittered grid of `step` metres.
+fn scattered(ring: &[P2], step: f64, what: &str) -> Vec<P2> {
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in ring {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    let mut out = Vec::new();
+    let mut y = lo[1] + step / 2.0;
+    while y < hi[1] {
+        let mut x = lo[0] + step / 2.0;
+        while x < hi[0] {
+            let j = crate::seed::unit(crate::seed::key_xy(x, y), what);
+            let p = [
+                x + (j - 0.5) * step * 0.6,
+                y + ((j * 7.0).fract() - 0.5) * step * 0.6,
+            ];
+            if inside(ring, p) {
+                out.push(p);
+            }
+            x += step;
+        }
+        y += step;
+    }
+    out
+}
+
 struct Bins {
     m: HashMap<&'static str, (&'static str, [f32; 3], f32, Mesh)>,
     order: Vec<&'static str>,
@@ -1364,6 +1391,9 @@ const C_WOOD_GROUND: [f32; 3] = [0.3, 0.45, 0.25];
 pub(crate) const C_WATER: [f32; 3] = [0.3, 0.5, 0.68];
 const C_PAVING: [f32; 3] = [0.78, 0.75, 0.7];
 const C_PARKING: [f32; 3] = [0.42, 0.42, 0.43];
+/// Marsh, mud, sand and rock: just over the sea (0.05), which the coastline lets run under
+/// a beach, as it is the line of high water.
+const SHOAL_Z: f64 = 0.055;
 const C_SAND: [f32; 3] = [0.86, 0.78, 0.6];
 const C_RAIL: [f32; 3] = [0.3, 0.29, 0.28];
 const C_BALLAST: [f32; 3] = [0.5, 0.47, 0.44];
@@ -1774,6 +1804,45 @@ pub fn build(
         let Some(line) = line_of(&w.refs) else {
             continue;
         };
+        if is(t, "natural", &["cliff"]) {
+            for piece in cut(line.clone()) {
+                let m = bins.get("cliffs", "rock", crate::landforms::ROCK, 1.0);
+                crate::landforms::cliff(m, &piece, num(t, "height"), gz);
+            }
+            *f.counts.entry("cliffs").or_default() += 1;
+            continue;
+        }
+        if is(t, "man_made", &["breakwater", "groyne"]) {
+            // drawn as a line, or the line round it (its stones, over the ground inside)
+            let round = w.refs.first() == w.refs.last();
+            let wide = num(t, "width").unwrap_or(if round { 3.0 } else { 6.0 });
+            for piece in cut(line.clone()) {
+                let m = bins.get("breakwaters", "rock", crate::landforms::ROCK, 1.0);
+                crate::landforms::mound(m, &piece, wide.clamp(1.5, 20.0), 1.6, gz);
+            }
+            *f.counts.entry("breakwaters and groynes").or_default() += 1;
+            if !round {
+                continue;
+            }
+        }
+        if is(t, "waterway", &["weir", "dam"]) {
+            for piece in cut(line.clone()) {
+                let m = wall(
+                    &piece,
+                    1.2,
+                    if is(t, "waterway", &["dam"]) {
+                        3.0
+                    } else {
+                        0.7
+                    },
+                    gz,
+                );
+                bins.get("weirs", "concrete", [0.62, 0.61, 0.58], 0.9)
+                    .append(&m);
+            }
+            *f.counts.entry("weirs and dams").or_default() += 1;
+            continue;
+        }
         if let Some(kind) = t.get("barrier") {
             let (bin, matn, col, th, hh, label): (&str, &str, [f32; 3], f64, f64, &str) = match kind
                 .as_str()
@@ -2021,8 +2090,40 @@ pub fn build(
             {
                 return Some(("ground_paving", "paving", C_PAVING, 0.04, "squares"));
             }
+            if is(
+                t,
+                "natural",
+                &["bare_rock", "scree", "shingle", "rock", "stone"],
+            ) || is(t, "man_made", &["breakwater", "groyne"])
+            {
+                return Some((
+                    "ground_outcrop",
+                    "rock",
+                    [0.60, 0.57, 0.51],
+                    SHOAL_Z,
+                    "bare rock",
+                ));
+            }
+            if is(t, "natural", &["mud", "shoal"]) || is(t, "wetland", &["tidalflat", "mud"]) {
+                return Some((
+                    "ground_mud",
+                    "mud",
+                    [0.50, 0.45, 0.36],
+                    SHOAL_Z,
+                    "mud flats",
+                ));
+            }
+            if is(t, "natural", &["wetland"]) {
+                return Some((
+                    "ground_wetland",
+                    "marsh",
+                    [0.40, 0.48, 0.30],
+                    SHOAL_Z,
+                    "wetlands",
+                ));
+            }
             if is(t, "natural", &["beach", "sand"]) {
-                return Some(("ground_sand", "sand", C_SAND, 0.02, "sand"));
+                return Some(("ground_sand", "sand", C_SAND, SHOAL_Z, "sand"));
             }
             None
         };
@@ -2534,31 +2635,28 @@ pub fn build(
                 }
             }
         }
-        if *bin == "ground_woods" {
-            // scatter trees on a jittered grid
-            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-            for p in ring {
-                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
-                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
-            }
-            let step = 9.0;
-            let mut k = 0u64;
-            let mut y = lo[1] + step / 2.0;
-            while y < hi[1] && k < 600 {
-                let mut x = lo[0] + step / 2.0;
-                while x < hi[0] && k < 600 {
-                    let j = crate::seed::unit(crate::seed::key_xy(x, y), "woods");
-                    let p = [
-                        x + (j - 0.5) * step * 0.6,
-                        y + ((j * 7.0).fract() - 0.5) * step * 0.6,
-                    ];
-                    if inside(ring, p) {
-                        f.trees.push((p, ttags.clone()));
-                        k += 1;
-                    }
-                    x += step;
+        // stones on bare rock, reeds in a marsh: on a jittered grid, wider in a large one
+        if *bin == "ground_outcrop" || *bin == "ground_wetland" {
+            let (rock, most) = (*bin == "ground_outcrop", 900.0);
+            let area = mesh::signed_area(ring).abs();
+            let step = (area / most).sqrt().max(if rock { 7.0 } else { 4.0 });
+            for p in scattered(ring, step, "stones") {
+                let z = gz(p[0], p[1]);
+                if rock {
+                    let j = crate::seed::unit(crate::seed::key_xy(p[0], p[1]), "stone.r");
+                    let m = bins.get("boulders", "rock", crate::landforms::ROCK, 1.0);
+                    crate::landforms::boulder(m, p, z, 0.5 + 1.6 * j * j);
+                } else {
+                    let m = bins.get("reeds", "reed", crate::landforms::REED, 1.0);
+                    crate::landforms::reeds(m, p, z);
                 }
-                y += step;
+            }
+        }
+        if *bin == "ground_woods" {
+            // every 9 m, wider in a large wood: about 2400 trees at most, over all of it
+            let area = mesh::signed_area(ring).abs();
+            for p in scattered(ring, (area / 2400.0).sqrt().max(9.0), "woods") {
+                f.trees.push((p, ttags.clone()));
             }
         }
     }

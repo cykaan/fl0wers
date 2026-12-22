@@ -14,6 +14,7 @@
 //! the scene's parts and prop footprints), and are a few cm above the ground, draped on it.
 
 use crate::build::{Part, Scene};
+use crate::contour::{distances, surface, Grid};
 use crate::mesh::Mesh;
 
 type P2 = [f64; 2];
@@ -26,46 +27,134 @@ pub const KINDS: [(&str, &str, [f32; 3]); 3] = [
 ];
 
 /// What the ground at one spot is, from its slope (degrees), how much lower it lies than the
-/// ground around it (m; positive in a hollow), and a noise value in 0..1. `None` leaves the
-/// bare soil.
-pub fn kind_at(slope: f64, hollow: f64, noise: f64, terrain: bool) -> Option<usize> {
-    if terrain && slope > 28.0 {
-        return Some(2);
+/// ground around it (m; positive in a hollow), and a noise value in 0..1. Two values: above
+/// zero where it is bare rock, and how wet it is (0..1), which says grass, dry grass or soil.
+fn nature(slope: f64, hollow: f64, noise: f64, terrain: bool) -> [f64; 2] {
+    if !terrain {
+        return [-1.0, noise];
     }
     // wetness: hollows wetter, ridges drier, the noise in between
-    let wet = if terrain {
-        0.55 * noise + 0.45 * (0.5 + (hollow / 8.0).clamp(-0.5, 0.5))
-    } else {
-        noise
-    };
-    if wet > 0.58 {
-        Some(0)
-    } else if wet > 0.40 {
-        Some(1)
-    } else if terrain && slope > 18.0 && wet < 0.3 {
-        Some(2)
-    } else {
-        None
+    let wet = 0.55 * noise + 0.45 * (0.5 + (hollow / 8.0).clamp(-0.5, 0.5));
+    let rock = (slope - 28.0).max((slope - 18.0).min((0.3 - wet) * 40.0));
+    [rock, wet]
+}
+
+/// Wetter than this is grass, down to the second dry grass, below it bare soil.
+const GRASS: f64 = 0.56;
+const DRY: f64 = 0.42;
+
+/// Smooth value noise in 0..1 with features about `scale` metres across, over one area.
+struct Noise {
+    scale: f64,
+    lo: [i64; 2],
+    nx: usize,
+    v: Vec<f64>,
+}
+
+impl Noise {
+    fn new(scale: f64, lo: P2, hi: P2) -> Noise {
+        let a = lo.map(|x| (x / scale).floor() as i64);
+        let b = hi.map(|x| (x / scale).floor() as i64 + 2);
+        let v = (a[1]..=b[1])
+            .flat_map(|y| (a[0]..=b[0]).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                crate::seed::unit(
+                    crate::seed::key_xy(x as f64 * 997.0, y as f64 * 991.0),
+                    "ground.noise",
+                )
+            })
+            .collect();
+        Noise {
+            scale,
+            lo: a,
+            nx: (b[0] - a[0] + 1) as usize,
+            v,
+        }
+    }
+
+    fn at(&self, x: f64, y: f64) -> f64 {
+        let (fx, fy) = (x / self.scale, y / self.scale);
+        let (tx, ty) = (fx - fx.floor(), fy - fy.floor());
+        let s = |t: f64| t * t * (3.0 - 2.0 * t);
+        let k = (fy.floor() as i64 - self.lo[1]) as usize * self.nx
+            + (fx.floor() as i64 - self.lo[0]) as usize;
+        let (a, b) = (self.v[k], self.v[k + 1]);
+        let (c, d) = (self.v[k + self.nx], self.v[k + self.nx + 1]);
+        let (u, v) = (s(tx), s(ty));
+        a * (1.0 - u) * (1.0 - v) + b * u * (1.0 - v) + c * (1.0 - u) * v + d * u * v
     }
 }
 
-/// Smooth value noise in 0..1 with features about `scale` metres across.
-fn noise(x: f64, y: f64, scale: f64) -> f64 {
-    let (fx, fy) = (x / scale, y / scale);
-    let (ix, iy) = (fx.floor(), fy.floor());
-    let (tx, ty) = (fx - ix, fy - iy);
-    let s = |t: f64| t * t * (3.0 - 2.0 * t);
-    let h = |a: f64, b: f64| {
-        crate::seed::unit(crate::seed::key_xy(a * 997.0, b * 991.0), "ground.noise")
-    };
-    let (a, b, c, d) = (
-        h(ix, iy),
-        h(ix + 1.0, iy),
-        h(ix, iy + 1.0),
-        h(ix + 1.0, iy + 1.0),
-    );
-    let (u, v) = (s(tx), s(ty));
-    a * (1.0 - u) * (1.0 - v) + b * u * (1.0 - v) + c * (1.0 - u) * v + d * u * v
+/// The ground's slope (degrees) and how much lower it lies than what is round it, on an 8 m
+/// grid read between its points: heights are asked once per point.
+struct Shape {
+    lo: P2,
+    nx: usize,
+    v: Vec<[f64; 2]>,
+}
+
+impl Shape {
+    const STEP: f64 = 8.0;
+
+    fn new(lo: P2, hi: P2, gz: &dyn Fn(f64, f64) -> f64) -> Shape {
+        const AROUND: usize = 7; // 56 m
+        let s = Self::STEP;
+        let nx = ((hi[0] - lo[0]) / s).ceil() as usize + 2;
+        let ny = ((hi[1] - lo[1]) / s).ceil() as usize + 2;
+        let wide = nx + 2 * AROUND;
+        let h: Vec<f64> = (0..ny + 2 * AROUND)
+            .flat_map(|j| (0..wide).map(move |i| (i, j)))
+            .map(|(i, j)| {
+                gz(
+                    lo[0] + (i as f64 - AROUND as f64) * s,
+                    lo[1] + (j as f64 - AROUND as f64) * s,
+                )
+            })
+            .collect();
+        let v = (0..ny)
+            .flat_map(|j| (0..nx).map(move |i| (i, j)))
+            .map(|(i, j)| {
+                let at = |dx: i64, dy: i64| {
+                    let (x, y) = ((i + AROUND) as i64 + dx, (j + AROUND) as i64 + dy);
+                    h[y as usize * wide + x as usize]
+                };
+                let slope = ((at(1, 0) - at(-1, 0)) / (2.0 * s))
+                    .hypot((at(0, 1) - at(0, -1)) / (2.0 * s))
+                    .atan()
+                    .to_degrees();
+                let around = [
+                    (7, 0),
+                    (5, 5),
+                    (0, 7),
+                    (-5, 5),
+                    (-7, 0),
+                    (-5, -5),
+                    (0, -7),
+                    (5, -5),
+                ]
+                .iter()
+                .map(|&(x, y)| at(x, y))
+                .sum::<f64>()
+                    / 8.0;
+                [slope, around - at(0, 0)]
+            })
+            .collect();
+        Shape { lo, nx, v }
+    }
+
+    fn at(&self, p: P2) -> [f64; 2] {
+        let (fx, fy) = (
+            (p[0] - self.lo[0]) / Self::STEP,
+            (p[1] - self.lo[1]) / Self::STEP,
+        );
+        let (tx, ty) = (fx - fx.floor(), fy - fy.floor());
+        let k = fy as usize * self.nx + fx as usize;
+        [0, 1].map(|n| {
+            let (a, b) = (self.v[k][n], self.v[k + 1][n]);
+            let (c, d) = (self.v[k + self.nx][n], self.v[k + self.nx + 1][n]);
+            (a * (1.0 - tx) + b * tx) * (1.0 - ty) + (c * (1.0 - tx) + d * tx) * ty
+        })
+    }
 }
 
 /// Which 4 m cells of the area something in the scene already covers.
@@ -222,15 +311,6 @@ impl Taken {
         }
     }
 
-    /// True when no cell under the triangle is taken, and it lies inside the area.
-    fn clear(&self, p: &[P2]) -> bool {
-        p.iter().all(|&q| !self.at(q))
-            && self
-                .cells_under(p)
-                .iter()
-                .all(|&(c, r)| !self.cells[r * self.nx + c])
-    }
-
     fn set(&mut self, q: P2) {
         let (c, r) = (
             ((q[0] - self.lo[0]) / CELL).floor(),
@@ -240,20 +320,9 @@ impl Taken {
             self.cells[r as usize * self.nx + c as usize] = true;
         }
     }
-
-    fn at(&self, q: P2) -> bool {
-        let (c, r) = (
-            ((q[0] - self.lo[0]) / CELL).floor(),
-            ((q[1] - self.lo[1]) / CELL).floor(),
-        );
-        if c < 0.0 || r < 0.0 || (c as usize) >= self.nx || (r as usize) >= self.ny {
-            return true; // outside the area: not ours to cover
-        }
-        self.cells[r as usize * self.nx + c as usize]
-    }
 }
 
-/// What was added, for the report.
+/// What was added, for the report: square metres of each.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 pub struct Counts {
     pub grass: usize,
@@ -261,10 +330,9 @@ pub struct Counts {
     pub rock: usize,
 }
 
-/// Patches of cover on the open ground of `scene` between `lo` and `hi`, on the ground `gz`.
-/// `terrain` says whether `gz` holds real heights. Patches are about every 22 m where the
-/// ground is free, each a hard-edged, wobbly blob roughly 6 to 28 m across (the biggest that
-/// fits). Patches never overlap one another.
+/// Cover on the open ground of `scene` between `lo` and `hi`, on the ground `gz`. `terrain`
+/// says whether `gz` holds real heights. The kinds meet along smooth lines and never overlap,
+/// and keep a couple of metres off everything else.
 pub fn patches(
     scene: &Scene,
     lo: P2,
@@ -272,100 +340,71 @@ pub fn patches(
     gz: &dyn Fn(f64, f64) -> f64,
     terrain: bool,
 ) -> (Vec<Part>, Counts) {
-    // the spot grid (22 m) and the raster (4 m) are anchored to whole multiples of 44 m in the
-    // level's frame, not to the scene's edge: removing a building at the edge must not move
-    // every patch in the level
-    let area_lo = lo;
+    // the raster (4 m) is anchored to whole multiples of 44 m in the level's frame, not to the
+    // scene's edge: removing a building at the edge must not move the cover in the level
+    let (area_lo, area_hi) = (lo, hi);
     let lo = [(lo[0] / 44.0).floor() * 44.0, (lo[1] / 44.0).floor() * 44.0];
     let mut taken = Taken::of(scene, lo, hi);
-    // the strip added below the old edge has no ground under it
-    for r in 0..taken.ny {
-        for c in 0..taken.nx {
-            if lo[0] + (c as f64) * CELL < area_lo[0] || lo[1] + (r as f64) * CELL < area_lo[1] {
-                taken.cells[r * taken.nx + c] = true;
+    let (nx, ny) = (taken.nx, taken.ny);
+    // no ground beyond the edges
+    for r in 0..ny {
+        for c in 0..nx {
+            let (x, y) = (lo[0] + c as f64 * CELL, lo[1] + r as f64 * CELL);
+            if x < area_lo[0] || y < area_lo[1] || x + CELL > area_hi[0] || y + CELL > area_hi[1] {
+                taken.cells[r * nx + c] = true;
             }
         }
     }
-    let mut meshes: [Mesh; 3] = Default::default();
-    let mut counts = Counts::default();
-    let spacing = 22.0;
-    let nx = ((hi[0] - lo[0]) / spacing).ceil() as i64;
-    let ny = ((hi[1] - lo[1]) / spacing).ceil() as i64;
-    for j in 0..ny {
-        for i in 0..nx {
-            // a jittered spot in this 22 m cell
-            let base = [lo[0] + i as f64 * spacing, lo[1] + j as f64 * spacing];
-            let key = crate::seed::key_xy(base[0], base[1]);
-            let c = [
-                base[0] + crate::seed::unit(key, "ground.jx") * spacing,
-                base[1] + crate::seed::unit(key, "ground.jy") * spacing,
-            ];
-            if taken.at(c) {
-                continue;
+    let far = distances(&taken.cells, nx, ny);
+    // a town of many kilometres is drawn from every second or third cell
+    let every = ((nx.max(ny) as f64 / 700.0).ceil() as usize).clamp(1, 3);
+    let g = Grid {
+        lo: [lo[0] + CELL / 2.0, lo[1] + CELL / 2.0],
+        nx: nx.div_ceil(every),
+        ny: ny.div_ceil(every),
+        step: CELL * every as f64,
+    };
+    let shape = terrain.then(|| Shape::new(lo, hi, gz));
+    // large patches with a wavy edge
+    let (broad, fine) = (Noise::new(95.0, lo, hi), Noise::new(27.0, lo, hi));
+    // per point: rock, grass, dry grass (each above zero inside), and room to the nearest thing
+    let v: Vec<[f32; 4]> = (0..g.nx * g.ny)
+        .map(|k| {
+            let (i, j) = (k % g.nx, k / g.nx);
+            // (a taken cell reaches 0.71 of a cell from its middle, and half way between two
+            // points it may be that much nearer)
+            let room = (far[j * every * nx + i * every] - 0.7 - 0.5 * every as f32) * CELL as f32;
+            if room < -(g.step as f32) * 1.5 {
+                return [-1.0, -1.0, -1.0, room];
             }
-            // the ground's shape here
-            let h = gz(c[0], c[1]);
-            let (dx, dy) = (
-                (gz(c[0] + 5.0, c[1]) - gz(c[0] - 5.0, c[1])) / 10.0,
-                (gz(c[0], c[1] + 5.0) - gz(c[0], c[1] - 5.0)) / 10.0,
-            );
-            let slope = (dx * dx + dy * dy).sqrt().atan().to_degrees();
-            let around = (0..8)
-                .map(|k| {
-                    let a = k as f64 * std::f64::consts::FRAC_PI_4;
-                    gz(c[0] + 60.0 * a.cos(), c[1] + 60.0 * a.sin())
-                })
-                .sum::<f64>()
-                / 8.0;
-            let hollow = around - h;
-            let Some(kind) = kind_at(slope, hollow, noise(c[0], c[1], 120.0), terrain) else {
-                continue;
-            };
-            // the biggest blob (about 22, 16, 12 or 8 m across) lying wholly on free ground
-            let n = 12;
-            let wobble: Vec<f64> = (0..n)
-                .map(|k| 0.7 + 0.6 * crate::seed::unit(key, &format!("ground.r{k}")))
-                .collect();
-            let rim_at = |r: f64| -> Vec<P2> {
-                (0..n)
-                    .map(|k| {
-                        let a = k as f64 / n as f64 * std::f64::consts::TAU;
-                        let rr = r * wobble[k];
-                        [c[0] + rr * a.cos(), c[1] + rr * a.sin()]
-                    })
-                    .collect()
-            };
-            let Some(rim) = [11.0, 8.0, 6.0, 4.0]
-                .iter()
-                .map(|&r| rim_at(r))
-                .find(|rim| (0..n).all(|k| taken.clear(&[c, rim[k], rim[(k + 1) % n]])))
-            else {
-                continue;
-            };
-            // a fan from the centre with shared vertices, each on the ground, 4 cm up
-            let m = &mut meshes[kind];
-            let at = |q: P2| [q[0] as f32, q[1] as f32, (gz(q[0], q[1]) + 0.04) as f32];
-            let first = m.positions.len() as u32;
-            m.positions.push(at(c));
-            m.positions.extend(rim.iter().map(|&q| at(q)));
-            m.normals
-                .extend(std::iter::repeat_n([0.0, 0.0, 1.0], n + 1));
-            for k in 0..n as u32 {
-                m.indices
-                    .extend([first, first + 1 + k, first + 1 + (k + 1) % n as u32]);
-            }
-            // the patch now takes its ground, so the next one keeps off it (two at the same
-            // height would flicker where they overlap)
-            for k in 0..n {
-                taken.mark(&[c, rim[k], rim[(k + 1) % n]]);
-            }
-            match kind {
-                0 => counts.grass += 1,
-                1 => counts.dry_grass += 1,
-                _ => counts.rock += 1,
-            }
-        }
-    }
+            let p = g.at(i, j);
+            let n = 0.68 * broad.at(p[0], p[1]) + 0.32 * fine.at(p[0], p[1]);
+            let [slope, hollow] = shape.as_ref().map_or([0.0; 2], |s| s.at(p));
+            let [rock, wet] = nature(slope, hollow, n, terrain);
+            [
+                rock as f32,
+                ((wet - GRASS) * 50.0) as f32,
+                ((wet - DRY) * 50.0) as f32,
+                room,
+            ]
+        })
+        .collect();
+    let run = if terrain { 1 } else { usize::MAX };
+    let z = |x: f64, y: f64| gz(x, y) + 0.04;
+    let pick = |f: &dyn Fn(&[f32; 4]) -> [f32; 4]| -> Mesh {
+        surface(&g, &v.iter().map(f).collect::<Vec<_>>(), run, &z)
+    };
+    let meshes = [
+        pick(&|a| [a[1], -a[0], a[3], 1.0]),
+        pick(&|a| [a[2], -a[1], -a[0], a[3]]),
+        pick(&|a| [a[0], a[3], 1.0, 1.0]),
+    ];
+    let m2 = |k: usize| crate::contour::area(&meshes[k]) as usize;
+    let counts = Counts {
+        grass: m2(0),
+        dry_grass: m2(1),
+        rock: m2(2),
+    };
     let mut parts = Vec::new();
     for (k, m) in meshes.into_iter().enumerate() {
         if m.indices.is_empty() {
@@ -389,13 +428,12 @@ mod tests {
     fn the_ground_shape_decides_the_cover() {
         // steep ground is rock, a hollow with any noise above the middle is grass, a ridge
         // with low noise is bare
-        assert_eq!(kind_at(35.0, 0.0, 0.9, true), Some(2));
-        assert_eq!(kind_at(3.0, 6.0, 0.6, true), Some(0));
-        assert_eq!(kind_at(3.0, -6.0, 0.3, true), None);
+        assert!(nature(35.0, 0.0, 0.9, true)[0] > 0.0);
+        let [rock, wet] = nature(3.0, 6.0, 0.6, true);
+        assert!(rock < 0.0 && wet > GRASS);
+        assert!(nature(3.0, -6.0, 0.3, true)[1] < DRY);
         // the same spot with no terrain: only the noise
-        assert_eq!(kind_at(35.0, 0.0, 0.9, false), Some(0));
-        assert_eq!(kind_at(0.0, 0.0, 0.5, false), Some(1));
-        assert_eq!(kind_at(0.0, 0.0, 0.2, false), None);
+        assert_eq!(nature(35.0, 0.0, 0.9, false), [-1.0, 0.9]);
     }
 
     #[test]
@@ -412,18 +450,19 @@ mod tests {
         };
         t.mark(&footway);
         t.mark(&[[0.0, 2.4], [40.0, 3.8], [0.0, 3.8]]);
-        // a fan triangle reaching over the strip from 10 m away is not clear
-        assert!(!t.clear(&[[10.0, -8.0], [16.0, 12.0], [4.0, 12.0]]));
-        // one beside it is
-        assert!(t.clear(&[[10.0, -8.0], [16.0, -2.0], [4.0, -2.0]]));
+        for c in 5..15 {
+            assert!(t.cells[5 * 20 + c], "column {c}");
+        }
     }
 
     #[test]
-    fn noise_is_smooth_and_repeatable() {
-        let a = noise(100.0, 200.0, 90.0);
-        assert_eq!(a, noise(100.0, 200.0, 90.0));
-        assert!((0.0..=1.0).contains(&a));
-        assert!((noise(100.0, 200.0, 90.0) - noise(101.0, 200.0, 90.0)).abs() < 0.1);
+    fn noise_is_smooth_and_does_not_hang_on_the_area() {
+        let a = Noise::new(90.0, [-50.0, -50.0], [300.0, 300.0]);
+        let b = Noise::new(90.0, [-1000.0, -400.0], [800.0, 900.0]);
+        let v = a.at(100.0, 200.0);
+        assert_eq!(v, b.at(100.0, 200.0));
+        assert!((0.0..=1.0).contains(&v));
+        assert!((v - a.at(101.0, 200.0)).abs() < 0.1);
     }
 }
 

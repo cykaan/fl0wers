@@ -314,6 +314,8 @@ pub struct BuildOptions {
     pub guess_switch_machines: bool,
     /// Let a building part that hangs in the air down onto what is below it (gaps.rs).
     pub close_gaps: bool,
+    /// Take the slim round parts of a mosque that say nothing of themselves for minarets.
+    pub guess_minarets: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -383,6 +385,7 @@ impl Default for BuildOptions {
             guess_substations: true,
             guess_switch_machines: true,
             close_gaps: true,
+            guess_minarets: true,
             canopy: None,
             settled: None,
             props: None,
@@ -2444,6 +2447,43 @@ fn build_map(
         }
         _ => vec![None; cands.len()],
     };
+    // The slim round parts of a mosque that say nothing of their height or kind (Ankara's
+    // Kocatepe has its four minarets so): taken for minarets. Two or more, as a single one
+    // may be a stair or a fountain.
+    let mut slim = vec![false; cands.len()];
+    if opts.guess_minarets {
+        let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (i, c) in cands.iter().enumerate() {
+            let silent = [
+                "height",
+                "building:levels",
+                "min_height",
+                "roof:shape",
+                "man_made",
+            ]
+            .iter()
+            .all(|k| !c.tags.contains_key(*k));
+            if !c.is_part || !silent || is_minaret(&c.tags) {
+                continue;
+            }
+            let Some((m, r)) = crate::gaps::circle(&c.outer) else {
+                continue;
+            };
+            if (1.0..4.5).contains(&r) {
+                if let Some(k) = mosque_by(m) {
+                    of.entry(k).or_default().push(i);
+                }
+            }
+        }
+        for v in of.into_values().filter(|v| (2..=6).contains(&v.len())) {
+            *st.features
+                .entry("minarets, guessed from slim round parts (--no-guessed-minarets)".into())
+                .or_default() += v.len();
+            for i in v {
+                slim[i] = true;
+            }
+        }
+    }
     // Parts in the air over the building below them (gaps.rs): the lower edge of the body put
     // under each and the building it takes after; and how high the half domes beside them rise.
     let lower_edge = |t: &Tags| {
@@ -2533,7 +2573,7 @@ fn build_map(
         }
         let t = &c.tags;
         let worship = is_worship(t) || in_worship[i].is_some();
-        let minaret = is_minaret(t);
+        let minaret = is_minaret(t) || slim[i];
         let min_z = lower_edge(t);
 
         // Roof shape: tag, else guess, else flat.
@@ -2556,7 +2596,8 @@ fn build_map(
         };
         // then the height grid (GEM-15 and the like)
         let mut grid_height = false;
-        if ds_height.is_none() && levels.is_none() && parse_num(t, "height").is_none() {
+        // (its cells are far wider than a minaret)
+        if !minaret && ds_height.is_none() && levels.is_none() && parse_num(t, "height").is_none() {
             match on_grid(c) {
                 Ok(h) => ds_height = h,
                 Err(()) => st.grid_heights_doubted += 1,
@@ -4295,7 +4336,7 @@ fn build_map(
                 [hi[0] as f64 + pad, hi[1] as f64 + pad],
             ),
         };
-        let g = if base.is_some() {
+        let mut g = if base.is_some() {
             // tiles use one fixed step so their edges meet vertex for vertex
             let step = if opts.tile_exact && clip_sq.is_some() {
                 5.0
@@ -4325,7 +4366,7 @@ fn build_map(
             c.restrict(glo, ghi);
             let step = ((ghi[0] - glo[0]).max(ghi[1] - glo[1]) / 300.0).max(4.0);
             let sea = (!c.tells_nothing(glo, ghi))
-                .then(|| crate::sea::surface(&c, glo, ghi, step, &|x, y| gz(x, y) + 0.01))
+                .then(|| crate::sea::surface(&c, glo, ghi, step, &|x, y| gz(x, y) + 0.05))
                 .flatten();
             if let Some((m, area)) = sea {
                 st.sea_m2 = area;
@@ -4336,6 +4377,8 @@ fn build_map(
                 });
             }
         }
+        let depths = crate::water::depths(&scene, glo, ghi, &gz, base.is_some().then_some(&mut g));
+        scene.parts.extend(depths);
         if opts.ground_cover {
             let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
             st.ground_cover = n;
