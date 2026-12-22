@@ -86,6 +86,7 @@ OPTIONS:
                               and the ground between close town buildings bare
       --no-guessed-big-roofs  leave the large flat roofs of malls, works and warehouses
                               without ventilation units and skylights
+      --no-known-leans        stand towers known to lean (Pisa's) upright
       --no-closed-gaps        leave a building part that hangs in the air over the building
                               below it there (otherwise it is let down onto that)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
@@ -725,6 +726,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-minarets" => opts.guess_minarets = false,
             "--no-guessed-paving" => opts.guess_paving = false,
             "--no-guessed-big-roofs" => opts.guess_big_roofs = false,
+            "--no-known-leans" => opts.known_leans = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {
