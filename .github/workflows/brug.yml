@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: cykaan/brug@f8ec7793859c510b6fc55c0ad5c4fb239bce250c  # main, 2026-12-17
+      - uses: cykaan/brug@5378f5a54f6e30997a3be15d615c784654c0c203  # v1, 2026-12-22
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           app-id: 6220148
