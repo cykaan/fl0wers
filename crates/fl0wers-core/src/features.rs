@@ -1566,6 +1566,7 @@ pub fn build(
     }
 
     // ---- bridges, tunnels, railways ------------------------------------------------------
+    let hung = crate::cables::find(osm, proj, &|t| num(t, "height"));
     // node -> (deck height above ground, footbridge?, the bridge way)
     let mut deck_end: HashMap<i64, (f64, bool, usize)> = HashMap::new();
     let mut steps_drawn: HashSet<i64> = HashSet::new();
@@ -1663,6 +1664,9 @@ pub fn build(
                     break;
                 }
                 let (p, dir) = point_at(&d, s);
+                if hung.iter().any(|b| b.hangs(p)) {
+                    continue;
+                }
                 let g = gz(p[0], p[1]);
                 let z = ga + (gb - ga) * s / total + h - DECK;
                 if z - g > 1.0 {
@@ -1697,6 +1701,51 @@ pub fn build(
                 "road bridges"
             })
             .or_default() += 1;
+    }
+
+    // the cables of suspension and cable-stayed bridges, and the towers that are no buildings
+    for b in &hung {
+        let mut m = Mesh::default();
+        if crate::cables::draw(b, &|p| f.deck_top(p), gz, &mut m) > 0 {
+            bins.get("bridge_cables", "steel_cable", [0.62, 0.63, 0.65], 0.5)
+                .append(&m);
+            let mut g = Mesh::default();
+            crate::cables::girder(b, &|p| f.deck_top(p), &mut g);
+            bins.get("bridges", "bridge_concrete", C_CONCRETE, 0.85)
+                .append(&g);
+            *f.counts
+                .entry("bridges hung from cables (how many cables, guessed)")
+                .or_default() += 1;
+        }
+    }
+    for w in &osm.ways {
+        let t = &w.tags;
+        if !t.contains_key("bridge:support")
+            || is_building(t)
+            || t.contains_key("building:part")
+            || w.refs.len() < 4
+            || w.refs.first() != w.refs.last()
+        {
+            continue;
+        }
+        let (Some(h), Some(mut ring)) = (num(t, "height"), line_of(&w.refs[1..])) else {
+            continue;
+        };
+        if ring.iter().any(|p| !in_clip(*p)) {
+            continue;
+        }
+        if mesh::signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
+        let g = ring.iter().map(|p| gz(p[0], p[1])).fold(f64::MAX, f64::min);
+        // one that lies across the deck with no lower edge in the map is the beam between the
+        // legs: from the ground up it would wall off the road
+        let lo = num(t, "min_height")
+            .filter(|z| *z > 0.0 && *z < h)
+            .or_else(|| (h > 20.0 && hung.iter().any(|b| b.across(&ring))).then_some(h - 4.0));
+        let m = bins.get("bridges", "bridge_concrete", C_CONCRETE, 0.85);
+        solid(m, &ring, g + lo.unwrap_or(-0.5), g + h);
+        *f.counts.entry("bridge towers and piers").or_default() += 1;
     }
 
     // What meets each deck end: steps go down as stairs, roads and paths rise as ramps,
@@ -2188,6 +2237,20 @@ pub fn build(
         }
     }
     let way_refs: HashMap<i64, &Vec<i64>> = osm.ways.iter().map(|w| (w.id, &w.refs)).collect();
+    // points on dry land: a corner of every building, and of every street that is no bridge
+    let dry_land: Vec<P2> = osm
+        .ways
+        .iter()
+        .filter(|w| {
+            is_building(&w.tags)
+                || w.tags.contains_key("highway")
+                    && !w.tags.contains_key("bridge")
+                    && !is_tunnel(&w.tags)
+        })
+        .filter_map(|w| osm.nodes.get(w.refs.get(w.refs.len() / 2)?))
+        .map(|n| proj.xy(n.lat, n.lon))
+        .collect();
+    let mut cut_waters: HashSet<Vec<i64>> = HashSet::new();
     for r in &osm.relations {
         if !is(&r.tags, "type", &["multipolygon"]) {
             continue;
@@ -2210,6 +2273,44 @@ pub fn build(
             .filter(|h| h.len() >= 3)
             .collect();
         let mut any = false;
+        // a wide water of which only some shores are in the map (cutwater.rs)
+        let missing = r
+            .members
+            .iter()
+            .any(|m| m.kind == "way" && !way_refs.contains_key(&m.id));
+        if let (true, true, Some(q)) = (missing, is(&r.tags, "natural", &["water"]), clip) {
+            let mut have: Vec<i64> = r
+                .members
+                .iter()
+                .filter(|m| m.kind == "way" && way_refs.contains_key(&m.id))
+                .map(|m| m.id)
+                .collect();
+            have.sort_unstable();
+            // (Sydney's harbour is two relations with the same shores)
+            if !cut_waters.insert(have.clone()) {
+                continue;
+            }
+            let shores: Vec<Vec<P2>> = have.iter().filter_map(|id| line_of(way_refs[id])).collect();
+            let shores = crate::sea::chain_any(shores);
+            if let Some((sides, islands)) = crate::cutwater::close(&shores, q) {
+                if let Some(w) = crate::cutwater::wet(&sides, &dry_land) {
+                    for ring in &sides[w] {
+                        let in_it: Vec<Vec<P2>> = islands
+                            .iter()
+                            .filter(|h| inside(ring, h[0]))
+                            .cloned()
+                            .collect();
+                        let ring = cut_holes(ring.clone(), in_it);
+                        covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
+                    }
+                    *f.counts.entry(label).or_default() += 1;
+                    *f.counts
+                        .entry("waters closed at the edge of the map")
+                        .or_default() += 1;
+                    continue;
+                }
+            }
+        }
         for ring_ids in crate::build::assemble_rings_pub(pieces(false)) {
             let Some(mut ring) = line_of(&ring_ids[..ring_ids.len().saturating_sub(1)]) else {
                 continue;

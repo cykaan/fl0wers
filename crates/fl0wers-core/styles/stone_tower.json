@@ -1,0 +1,44 @@
+{
+  "id": "stone_tower",
+  "name": "Old stone tower",
+  "aliases": [
+    "watch_tower",
+    "kule"
+  ],
+  "about": "Thick stone walls with few and small openings: narrow round-headed windows on every third storey, and a row of them under the roof.",
+  "storey_height": 4.6,
+  "default_storeys": 6,
+  "bays": {
+    "min": 3.0,
+    "max": 3.8,
+    "margin": 0.3
+  },
+  "windows": {
+    "shape": "round_arch",
+    "width": 0.24,
+    "min_width": 0.7,
+    "max_width": 1.1,
+    "sill": 1.3,
+    "head": 3.2
+  },
+  "floors": [
+    {"floors": "last", "repeat": "window"},
+    {"floors": 2, "repeat": "window"},
+    {"floors": 5, "repeat": "window"},
+    {"floors": 8, "repeat": "window"},
+    {"floors": 11, "repeat": "window"},
+    {"floors": "all", "repeat": "wall"}
+  ],
+  "ground": "entrance",
+  "balconies": {
+    "chance": 0
+  },
+  "roof": {
+    "shape": "flat"
+  },
+  "palette": [
+    "#b9ab93",
+    "#c2b49b",
+    "#ada08a"
+  ]
+}
