@@ -1243,6 +1243,15 @@ fn by_outline(set: &StyleSet, f: &Facts, o: &Tags) -> Option<Choice> {
             || o.contains_key("heritage")
             || matches!(get("tourism"), Some("museum" | "attraction"))
             || matches!(kind, "mausoleum" | "tomb" | "monument" | "museum");
+        if let (true, Some(n)) = (own_look, high_rise(o)) {
+            if set.styles.contains_key("office") {
+                return Some(choice(
+                    "office",
+                    0.7,
+                    format!("part of a high-rise: {n} storeys in the map"),
+                ));
+            }
+        }
         if own_look {
             return Some(choice(
                 "plain",
@@ -1268,6 +1277,29 @@ fn by_outline(set: &StyleSet, f: &Facts, o: &Tags) -> Option<Choice> {
         reason: format!("part of a building: {}", c.reason),
         ..c
     })
+}
+
+/// The storeys of a high-rise, where the map gives them: people live or work in it, sight or
+/// not (the Empire State Building is an attraction, a landmark and 102 storeys of offices).
+/// Not a tower to look from or a church, whose storeys are mapped now and then as well.
+fn high_rise(t: &Tags) -> Option<u32> {
+    let kind = t.get("building").map(String::as_str);
+    let other = matches!(
+        kind,
+        Some("tower" | "church" | "cathedral" | "mausoleum" | "tomb" | "monument" | "castle")
+    ) || matches!(
+        t.get("historic").map(String::as_str),
+        Some("tomb" | "monument" | "memorial" | "castle")
+    ) || t.contains_key("man_made");
+    let n = t.get("building:levels")?.trim().parse::<f32>().ok()?;
+    (!other && n >= 10.0).then_some(n as u32)
+}
+
+/// Whether the map says the walls are glass.
+fn glass_walls(t: &Tags) -> bool {
+    ["building:material", "building:facade:material"]
+        .iter()
+        .any(|k| t.get(*k).map(String::as_str) == Some("glass"))
 }
 
 /// A public institution said by a tag other than building=*: the use of a building=yes.
@@ -1311,11 +1343,28 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             return choice(&s.id, 0.95, format!("building:architecture={a}"));
         }
     }
+    // 2-. walls of glass, several storeys high: ribbon windows from floor to floor
+    let glass = glass_walls(t) || f.is_part && f.outline.is_some_and(glass_walls);
+    if glass && b == "yes" && f.levels_known && f.levels >= 4.0 && set.styles.contains_key("office")
+    {
+        return choice("office", 0.8, "glass walls in the map");
+    }
     // 2'. a part that says nothing about itself is of its building's kind: the columns of a
     // mausoleum are not blocks of flats
     if let (true, "yes", Some(o)) = (f.is_part, b, f.outline) {
         if let Some(c) = by_outline(set, f, o) {
             return c;
+        }
+    }
+    // 2''. a sight drawn as one outline that is a high-rise
+    let sight = get("tourism") == Some("attraction") || t.contains_key("heritage");
+    if let (true, "yes", false, Some(n)) = (sight, b, f.is_part, high_rise(t)) {
+        if set.styles.contains_key("office") {
+            return choice(
+                "office",
+                0.7,
+                format!("a sight and a high-rise: {n} storeys in the map"),
+            );
         }
     }
     // 2a. the map says the building is used as offices: building:office=yes, or an office=*
@@ -2199,6 +2248,69 @@ mod tests {
         let bare = tags(&[("building", "yes"), ("amenity", "place_of_worship")]);
         assert_eq!(d(&bare, None, true), "mosque");
         assert_eq!(d(&bare, None, false), "plain");
+    }
+
+    #[test]
+    fn a_high_rise_has_windows_though_it_is_a_sight() {
+        let t = |v: &[(&str, &str)]| -> Tags {
+            v.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        // the Empire State Building
+        let sight = [("building", "yes"), ("tourism", "attraction")];
+        let with = |k: &str, v: &str| t(&[&sight[..], &[(k, v)]].concat());
+        assert_eq!(high_rise(&with("building:levels", "102")), Some(102));
+        // a low sight, one with no storeys in the map, a tower to look from, a church
+        assert_eq!(high_rise(&with("building:levels", "4")), None);
+        assert_eq!(high_rise(&t(&sight)), None);
+        for kind in ["tower", "church", "mausoleum"] {
+            let o = t(&[("building", kind), ("building:levels", "30")]);
+            assert_eq!(high_rise(&o), None, "{kind}");
+        }
+        let radio = t(&[
+            ("building", "yes"),
+            ("building:levels", "12"),
+            ("man_made", "tower"),
+        ]);
+        assert_eq!(high_rise(&radio), None);
+        // the style it gets, drawn as one outline and as a part of it
+        let set = StyleSet::default();
+        let d = |tags: &Tags, outline: Option<&Tags>, levels: f64| {
+            detect(
+                &set,
+                &Facts {
+                    tags,
+                    worship: false,
+                    levels,
+                    levels_known: true,
+                    zone: None,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
+                    turkey: false,
+                    country: None,
+                    landmarks: 0,
+                    area: 2000.0,
+                    is_part: outline.is_some(),
+                    outline,
+                    settled: None,
+                    grid_levels: None,
+                    grid_levels_near: None,
+                    guess: true,
+                    shops_in: 0,
+                },
+            )
+            .style
+        };
+        let empire = with("building:levels", "102");
+        let part = t(&[("building:part", "yes"), ("height", "320")]);
+        assert_eq!(d(&empire, None, 102.0), "office");
+        assert_eq!(d(&part, Some(&empire), 90.0), "office");
+        assert_eq!(d(&part, Some(&t(&sight)), 90.0), "plain");
+        let glass = with("building:material", "glass");
+        assert_eq!(d(&part, Some(&glass), 90.0), "office");
+        assert!(glass_walls(&glass));
+        assert!(!glass_walls(&with("building:material", "stone")));
     }
 
     #[test]

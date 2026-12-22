@@ -3695,7 +3695,32 @@ fn build_map(
                     fronts: &fronts,
                 };
                 let mut fm = FacadeMeshes::default();
-                let fs = facade::build_facade(&inp, &blocked, &mut fm);
+                // A part of a building sees over the lower parts beside it, and so does a tower
+                // over a far lower neighbour; of two houses the taller keeps its blind gable.
+                const FAR_LOWER: f64 = 30.0;
+                let half = min_z + 0.5 * (wall_top - min_z);
+                let cover = |p: P2| -> f64 {
+                    if !blocked(p) {
+                        return 0.0;
+                    }
+                    grid.get(&cell(p[0], p[1])).map_or(0.0, |v| {
+                        v.iter()
+                            .map(|&j| (j, &cands[j]))
+                            .filter(|(j, o)| *j != i && roof::contains(&o.outer, p))
+                            .filter(|(j, _)| podium.is_none_or(|(pj, _)| pj != *j))
+                            .filter(|(_, o)| !o.holes.iter().any(|h| roof::contains(h, p)))
+                            // (what only juts out over the wall leaves it free)
+                            .filter(|(_, o)| lower_edge(&o.tags) < half)
+                            .map(|(j, o)| {
+                                parse_num(&o.tags, "height")
+                                    .or_else(|| drawn_tops[j].map(|h| h - lift as f64))
+                                    .filter(|h| c.is_part && o.is_part || wall_top - h >= FAR_LOWER)
+                                    .unwrap_or(f64::INFINITY)
+                            })
+                            .fold(0.0, f64::max)
+                    })
+                };
+                let fs = facade::build_facade(&inp, &cover, &mut fm);
                 if enter {
                     door_list = fm.doors_at.clone();
                     room_style = ch.style.clone();

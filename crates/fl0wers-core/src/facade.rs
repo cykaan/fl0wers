@@ -382,11 +382,15 @@ fn side_rail(m: &mut Mesh, base: P2, u: P2, n: P2, s: f64, depth: f64, fz: f64, 
     quad_facing(m, q, w);
 }
 
-/// Generate facade details for one building. `blocked(p)` tells whether a point just
-/// outside a wall lies inside another building (then the wall is a party wall).
+/// Generate facade details for one building. A wall with another building just outside it is
+/// a party wall and gets none.
+///
+/// `cover` gives how high what stands at a point reaches (0: nothing there; infinity: a
+/// neighbour that hides the whole wall). A wall behind a lower part of its own building has
+/// windows from where that part ends: the shaft of a tower over its foot.
 pub fn build_facade(
     inp: &FacadeInput,
-    blocked: &dyn Fn(P2) -> bool,
+    cover: &dyn Fn(P2) -> f64,
     out: &mut FacadeMeshes,
 ) -> FacadeStats {
     let mut st = FacadeStats::default();
@@ -404,21 +408,24 @@ pub fn build_facade(
         let (a, b) = (r[i], r[(i + 1) % r.len()]);
         ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
     };
-    let is_blind = |r: &[P2], i: usize| -> bool {
+    // where the free part of a wall begins: its foot, or the top of what stands before it
+    let free_from = |r: &[P2], i: usize| -> f64 {
         let (_, n, l) = outward(r, i);
         let a = r[i];
         let u = outward(r, i).0;
         // probe three points along the wall, 0.6 m outside
-        [0.2, 0.5, 0.8]
-            .iter()
-            .filter(|f| {
-                let s = l * **f;
-                blocked([a[0] + u[0] * s + n[0] * 0.6, a[1] + u[1] * s + n[1] * 0.6])
-            })
-            .count()
-            >= 2
+        let mut z = [0.2, 0.5, 0.8].map(|f| {
+            let s = l * f;
+            cover([a[0] + u[0] * s + n[0] * 0.6, a[1] + u[1] * s + n[1] * 0.6])
+        });
+        z.sort_by(f64::total_cmp);
+        // (two of the three: one alone is a pillar or a corner)
+        z[1].max(inp.min_z)
     };
-    let open_walls: Vec<usize> = (0..outer.len()).filter(|&i| !is_blind(outer, i)).collect();
+    let is_blind = |r: &[P2], i: usize| free_from(r, i) > inp.wall_top - lh;
+    let open_walls: Vec<usize> = (0..outer.len())
+        .filter(|&i| free_from(outer, i) <= inp.min_z + 0.1)
+        .collect();
     // the main wall: the longest wall facing a street, else the longest open wall
     let faces_street = |i: usize| inp.fronts.get(i).copied().unwrap_or(false);
     let main_wall = open_walls
@@ -490,6 +497,11 @@ pub fn build_facade(
                 st.blind_walls += 1;
                 continue;
             }
+            let from = if ri == 0 {
+                free_from(ring, i) - 0.3
+            } else {
+                0.0
+            };
             let base = ring[i];
             if ri == 0 {
                 if let Some(Some(ev)) = inp.evidence.get(i) {
@@ -506,7 +518,7 @@ pub fn build_facade(
                             (zc - hh).max(inp.min_z + 0.3),
                             (zc + hh).min(inp.wall_top - 0.15),
                         );
-                        if z1 - z0 < 0.4 || us.is_empty() {
+                        if z1 - z0 < 0.4 || us.is_empty() || z0 < from {
                             continue;
                         }
                         let raw: Vec<f64> = us.iter().map(|u0| u0 * l).collect();
@@ -556,7 +568,7 @@ pub fn build_facade(
                             (b.w / 2.0).min(l / 2.0 - 0.1),
                             b.z.max(inp.min_z + 1.5),
                         );
-                        if fz + 1.0 > inp.wall_top || s - bhw < 0.0 || s + bhw > l {
+                        if fz + 1.0 > inp.wall_top || s - bhw < 0.0 || s + bhw > l || fz < from {
                             continue;
                         }
                         let dz = relief_at(&blocks, s, fz + 0.5);
@@ -655,7 +667,7 @@ pub fn build_facade(
                         st.balconies_from_photo += 1;
                     }
                     // ground floor: shop fronts if the photo shows them, else keep the entrance rule
-                    if ev.shopfront && inp.min_z < 0.5 {
+                    if ev.shopfront && inp.min_z < 0.5 && from <= inp.min_z {
                         let bays = ((l - 1.0) / 4.0).floor().max(1.0) as usize;
                         let bw = (l - 1.0) / bays as f64;
                         let lowest = ev.storeys.iter().map(|x| x.0).fold(f64::MAX, f64::min);
@@ -880,7 +892,7 @@ pub fn build_facade(
                         let z0 = inp.min_z + row.z0;
                         let z1 =
                             (inp.min_z + row.z1).min(inp.wall_top - arch_rise(shape, hw) - 0.3);
-                        if z1 - z0 < 0.6 {
+                        if z1 - z0 < 0.6 || z0 < from {
                             continue;
                         }
                         window(&mut out.glass, base, u, n, s, hw, z0, z1, shape, 0.04);
@@ -950,7 +962,7 @@ pub fn build_facade(
             for f in 0..storeys {
                 let fz = inp.min_z + f as f64 * lh;
                 let top = (fz + lh).min(inp.wall_top);
-                if top - fz < 2.2 {
+                if top - fz < 2.2 || fz < from {
                     continue;
                 }
                 let ground = f == 0 && inp.min_z < 0.5;
@@ -1207,7 +1219,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        let st = build_facade(&inp, &|_| false, &mut out);
+        let st = build_facade(&inp, &|_| 0.0, &mut out);
         assert_eq!(st.doors, 1);
         assert!(st.balconies >= 3, "{st:?}");
         assert!(st.windows > 10, "{st:?}");
@@ -1266,7 +1278,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        let st = build_facade(&inp, &|_| false, &mut out);
+        let st = build_facade(&inp, &|_| 0.0, &mut out);
         assert_eq!(st.windows_from_photo, 2);
         assert_eq!(st.balconies_from_photo, 2);
         // south wall (y = 0, outward -y): the two photo windows stay in x < 5
@@ -1335,7 +1347,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        build_facade(&inp, &|_| false, &mut out);
+        build_facade(&inp, &|_| 0.0, &mut out);
         assert!(out
             .glass
             .positions
@@ -1361,7 +1373,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        let st = build_facade(&inp, &|_| false, &mut out);
+        let st = build_facade(&inp, &|_| 0.0, &mut out);
         assert_eq!(st.balconies, 0);
         assert_eq!(st.shop_windows, 0);
         assert_eq!(st.doors, 1);
@@ -1395,7 +1407,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        let st = build_facade(&inp, &|_| false, &mut out);
+        let st = build_facade(&inp, &|_| 0.0, &mut out);
         assert_eq!(st.balconies, 0);
         // the jetty: wall volume 0.7 m out from one of the two long walls, from 3 m up to the top
         let (lo, hi) = out.walls.bounds().unwrap();
@@ -1438,7 +1450,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        build_facade(&inp, &|_| false, &mut out);
+        build_facade(&inp, &|_| 0.0, &mut out);
         // dark arched openings on the courtyard walls (the 6..14 m square), none outside it
         let inside = |p: &[f32; 3]| p[0] > 5.9 && p[0] < 14.1 && p[1] > 5.9 && p[1] < 14.1;
         assert!(out.door.positions.iter().filter(|p| inside(p)).count() >= 4 * 3);
@@ -1463,10 +1475,45 @@ mod tests {
         };
         let mut out = FacadeMeshes::default();
         // a neighbour on the east side (x > 10)
-        let st = build_facade(&inp, &|p| p[0] > 10.0, &mut out);
+        let st = build_facade(
+            &inp,
+            &|p| if p[0] > 10.0 { f64::INFINITY } else { 0.0 },
+            &mut out,
+        );
         assert_eq!(st.blind_walls, 1);
         let hi = out.glass.bounds().unwrap().1;
         assert!(hi[0] < 10.0, "no glass on the east wall");
+    }
+
+    #[test]
+    fn a_wall_over_a_lower_part_has_windows_from_there() {
+        let r = rect(10.0, 10.0);
+        let rings: [&[P2]; 1] = [&r];
+        let run = |over: f64| {
+            let inp = FacadeInput {
+                rings: &rings,
+                min_z: 0.0,
+                wall_top: 60.0,
+                level_height: 3.0,
+                levels: 20.0,
+                style: sty("generic", false),
+                seed: 2,
+                detail: Detail::Full,
+                evidence: &[],
+                open_doors: false,
+                fronts: &[],
+            };
+            let mut out = FacadeMeshes::default();
+            // a foot of the tower all round it
+            let st = build_facade(&inp, &|_| over, &mut out);
+            (st, out.glass.bounds().map(|b| b.0[2]))
+        };
+        let (st, low) = run(21.0);
+        assert_eq!((st.blind_walls, st.doors), (0, 0));
+        assert!((21.0..24.0).contains(&low.unwrap()), "{low:?}");
+        // what stands before it is nearly as high: no windows
+        let (st, low) = run(58.5);
+        assert_eq!((st.blind_walls, low), (4, None));
     }
 
     #[test]
@@ -1502,7 +1549,7 @@ mod tests {
             fronts: &[],
         };
         let mut out = FacadeMeshes::default();
-        let st = build_facade(&inp, &|_| false, &mut out);
+        let st = build_facade(&inp, &|_| 0.0, &mut out);
         assert_eq!(st.walls_from_photo, 1);
         assert_eq!(st.windows_from_photo, 16);
         assert!(st.shop_windows >= 4);
@@ -1526,8 +1573,8 @@ mod tests {
             fronts: &[],
         };
         let (mut a, mut b) = (FacadeMeshes::default(), FacadeMeshes::default());
-        build_facade(&inp, &|_| false, &mut a);
-        build_facade(&inp, &|_| false, &mut b);
+        build_facade(&inp, &|_| 0.0, &mut a);
+        build_facade(&inp, &|_| 0.0, &mut b);
         assert_eq!(a.glass.positions, b.glass.positions);
         assert_eq!(a.frame.positions, b.frame.positions);
     }
