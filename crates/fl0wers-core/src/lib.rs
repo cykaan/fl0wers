@@ -25,6 +25,7 @@ pub mod footprints;
 pub mod fuel;
 pub mod gameplay;
 pub mod gaps;
+mod gardens;
 pub mod glb;
 pub mod groundcover;
 pub mod heightgrid;

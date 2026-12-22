@@ -276,7 +276,7 @@ fn strip(line: &[P2], w: f64, zb: &dyn Fn(usize) -> f64, zt: &dyn Fn(usize) -> f
 }
 
 /// A wall, fence or hedge standing on the ground along a line.
-fn wall(line: &[P2], thick: f64, h: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
+pub(crate) fn wall(line: &[P2], thick: f64, h: f64, gz: &dyn Fn(f64, f64) -> f64) -> Mesh {
     let d = mesh::densify_on(line, 4.0, gz);
     let g: Vec<f64> = d.iter().map(|p| gz(p[0], p[1])).collect();
     strip(&d, thick, &|i| g[i] - 0.2, &|i| g[i] + h)
