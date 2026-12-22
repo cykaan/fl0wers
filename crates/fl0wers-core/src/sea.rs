@@ -36,6 +36,38 @@ pub fn chain(mut lines: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
     out
 }
 
+/// As `chain`, for lines that may run either way (the shores of a lake or a river).
+pub fn chain_any(mut lines: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+    let same = |a: P2, b: P2| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6;
+    let mut out: Vec<Vec<P2>> = Vec::new();
+    lines.retain(|l| l.len() >= 2);
+    while let Some(mut cur) = lines.pop() {
+        // to the end, then turned round, to the other end
+        for _ in 0..2 {
+            loop {
+                let end = cur[cur.len() - 1];
+                if same(cur[0], end) && cur.len() > 3 {
+                    break;
+                }
+                let Some(i) = lines
+                    .iter()
+                    .position(|l| same(l[0], end) || same(l[l.len() - 1], end))
+                else {
+                    break;
+                };
+                let mut l = lines.swap_remove(i);
+                if !same(l[0], end) {
+                    l.reverse();
+                }
+                cur.extend_from_slice(&l[1..]);
+            }
+            cur.reverse();
+        }
+        out.push(cur);
+    }
+    out
+}
+
 /// Signed distance from `p` to the coast: below zero in the sea (right of the line).
 pub struct Coast {
     lines: Vec<Vec<P2>>,

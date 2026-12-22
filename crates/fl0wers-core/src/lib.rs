@@ -10,10 +10,12 @@
 pub mod aero;
 pub mod banks;
 pub mod build;
+mod cables;
 pub mod canopy;
 pub mod catenary;
 pub mod contour;
 pub mod crossings;
+mod cutwater;
 pub mod engine;
 pub mod evidence;
 pub mod facade;
@@ -1544,6 +1546,34 @@ pub(crate) mod tests {
         assert!((2.0..5.0).contains(&booth), "{booth}");
         let (n, plates, _) = run("concrete");
         assert!(n.is_none() && plates.0 < 50, "{plates:?}");
+    }
+
+    #[test]
+    fn a_river_with_a_missing_shore_is_drawn() {
+        // two banks of one relation cross the map from west to east, a third is not in it
+        let mut x = String::from(
+            r#"<osm version="0.6"><bounds minlat="38.0" minlon="38.0" maxlat="38.002" maxlon="38.002"/>
+            <node id="1" lat="38.0007" lon="37.999"/><node id="2" lat="38.0007" lon="38.003"/>
+            <node id="3" lat="38.0014" lon="38.003"/><node id="4" lat="38.0014" lon="37.999"/>"#,
+        );
+        for k in 0..8 {
+            // streets on the south bank
+            let (a, b, lo) = (10 + 2 * k, 11 + 2 * k, 38.0002 + 0.0002 * k as f64);
+            x += &format!(
+                r#"<node id="{a}" lat="38.0001" lon="{lo}"/><node id="{b}" lat="38.0004" lon="{lo}"/>
+                <way id="{a}"><nd ref="{a}"/><nd ref="{b}"/><tag k="highway" v="service"/></way>"#
+            );
+        }
+        x += r#"<way id="1"><nd ref="1"/><nd ref="2"/></way><way id="2"><nd ref="3"/><nd ref="4"/></way>
+            <relation id="9"><member type="way" ref="1" role="outer"/>
+            <member type="way" ref="2" role="outer"/><member type="way" ref="3" role="outer"/>
+            <tag k="type" v="multipolygon"/><tag k="natural" v="water"/></relation></osm>"#;
+        let (sc, st) = build_from_osm(&x, &BuildOptions::default()).unwrap();
+        assert_eq!(
+            st.features.get("waters closed at the edge of the map"),
+            Some(&1)
+        );
+        assert!(sc.parts.iter().any(|p| p.name.starts_with("ground_water")));
     }
 
     #[test]

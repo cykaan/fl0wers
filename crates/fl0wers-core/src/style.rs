@@ -808,7 +808,8 @@ Turkish keys and words work too (ASCII or with Turkish letters), e.g.:
   balkon, duvar. See styles/apartment.json, ottoman_house.json, mosque.json."##;
 
 /// The built-in style packs as JSON text (examples for anyone writing a new one).
-pub const BUILTIN: [&str; 31] = [
+pub const BUILTIN: [&str; 32] = [
+    include_str!("../styles/stone_tower.json"),
     include_str!("../styles/amphitheatre.json"),
     include_str!("../styles/arab_block.json"),
     include_str!("../styles/arab_house.json"),
@@ -1202,6 +1203,29 @@ pub fn is_arena(t: &Tags) -> bool {
         .any(|k| t.get(*k).map(String::as_str) == Some("amphitheatre"))
 }
 
+/// Whether these tags are an old tower of stone or brick: to watch, defend or ring bells from.
+pub fn old_tower(t: &Tags) -> bool {
+    let get = |k: &str| t.get(k).map(String::as_str);
+    let tower = get("man_made") == Some("tower")
+        || get("building") == Some("tower")
+        || get("historic") == Some("tower");
+    let stone = ["building:material", "material"].iter().any(|k| {
+        matches!(
+            get(k),
+            Some("stone" | "brick" | "sandstone" | "limestone" | "marble" | "granite" | "masonry")
+        )
+    });
+    tower && (stone || get("historic") == Some("tower")) && get("tower:type") != Some("cooling")
+}
+
+/// Whether the map says there are no windows, or it is an arch to walk through.
+pub fn no_windows(t: &Tags) -> bool {
+    let get = |k: &str| t.get(k).map(String::as_str);
+    get("windows") == Some("no")
+        || get("building:windows") == Some("no")
+        || matches!(get("building"), Some("triumphal_arch" | "arch"))
+}
+
 /// Whether a building is a palace by its own tags, how surely, and why.
 fn palace(t: &Tags) -> Option<(f32, &'static str)> {
     let get = |k: &str| t.get(k).map(String::as_str);
@@ -1237,6 +1261,10 @@ fn by_outline(set: &StyleSet, f: &Facts, o: &Tags) -> Option<Choice> {
     let get = |k: &str| o.get(k).map(String::as_str);
     let kind = get("building").unwrap_or("yes");
     let named = get("building:architecture").is_some_and(|a| set.find(a).is_some());
+    // the ring walls of the Colosseum are parts of an amphitheatre before they are a monument
+    if is_arena(o) && set.styles.contains_key("amphitheatre") {
+        return Some(choice("amphitheatre", 0.8, "part of a Roman amphitheatre"));
+    }
     if !named && !monument_name(o) && palace(o).is_none() {
         // a tomb, a monument, a museum: its own look, which no style here knows
         let own_look = o.contains_key("historic")
@@ -1402,6 +1430,10 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     }
     if is_arena(t) && !f.is_part && set.styles.contains_key("amphitheatre") {
         return choice("amphitheatre", 0.9, "a Roman amphitheatre");
+    }
+    // 3'+. an old stone tower: Galata has a few slits, not nine storeys of flats
+    if old_tower(t) && set.styles.contains_key("stone_tower") {
+        return choice("stone_tower", 0.8, "a stone tower by its tags");
     }
     // 3''. a palace: by its own tags, or a building of no stated type in a palace's grounds
     // (Istanbul's Topkapı is one area with some forty buildings, each only `building=yes`)
@@ -2191,7 +2223,7 @@ mod tests {
     #[test]
     fn builtins_parse_and_resolve_aliases() {
         let s = StyleSet::default();
-        assert_eq!(s.styles.len(), 31);
+        assert_eq!(s.styles.len(), 32);
         assert_eq!(s.find("greek_apartment").unwrap().id, "polykatoikia");
         assert_eq!(s.find("tbilisi_house").unwrap().id, "caucasus_house");
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
@@ -2248,6 +2280,37 @@ mod tests {
         let bare = tags(&[("building", "yes"), ("amenity", "place_of_worship")]);
         assert_eq!(d(&bare, None, true), "mosque");
         assert_eq!(d(&bare, None, false), "plain");
+    }
+
+    #[test]
+    fn old_towers_arches_and_arenas_by_their_tags() {
+        let t = |v: &[(&str, &str)]| -> Tags {
+            v.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        // Galata; a tower of concrete to send from; a stone house
+        let galata = [
+            ("building", "yes"),
+            ("man_made", "tower"),
+            ("material", "stone"),
+        ];
+        assert!(old_tower(&t(&galata)));
+        assert!(!old_tower(&t(&[
+            ("man_made", "tower"),
+            ("material", "concrete")
+        ])));
+        assert!(!old_tower(&t(&[
+            ("building", "yes"),
+            ("material", "stone")
+        ])));
+        assert!(no_windows(&t(&[("building", "triumphal_arch")])));
+        assert!(no_windows(&t(&[
+            ("building:part", "yes"),
+            ("windows", "no")
+        ])));
+        assert!(!no_windows(&t(&[("building", "yes")])));
+        assert!(StyleSet::default().styles.contains_key("stone_tower"));
     }
 
     #[test]

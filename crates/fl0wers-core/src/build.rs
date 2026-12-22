@@ -965,8 +965,11 @@ fn assemble_rings(mut pieces: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
 
 /// Whether this building gets facades at all (sheds, garages, ruins, towers do not).
 fn gets_facade(t: &Tags) -> bool {
-    if is_minaret(t) {
+    if is_minaret(t) || style::no_windows(t) || t.contains_key("bridge:support") {
         return false;
+    }
+    if style::old_tower(t) {
+        return true;
     }
     let b = t
         .get("building")
@@ -1844,6 +1847,20 @@ fn build_map(
         });
     }
 
+    // The beam between the legs of a bridge tower, given with its top and no lower edge: from
+    // the ground up it would wall off the road (the west tower of the Bosphorus Bridge).
+    let hung = crate::cables::find(osm, &proj, &|t| parse_num(t, "height"));
+    for c in cands
+        .iter_mut()
+        .filter(|c| c.tags.contains_key("bridge:support"))
+    {
+        let beam = !c.tags.contains_key("min_height") && hung.iter().any(|h| h.across(&c.outer));
+        if let Some(h) = parse_num(&c.tags, "height").filter(|h| beam && *h > 20.0) {
+            c.tags
+                .insert("min_height".into(), format!("{:.1}", h - 4.0));
+        }
+    }
+
     // 2. Outlines that contain building:parts are drawn by their parts instead (S3DB rule).
     let part_centres: Vec<(P2, usize)> = cands
         .iter()
@@ -1919,7 +1936,19 @@ fn build_map(
             .fold(0.0, f64::max);
         let of_its_top = parse_num(&c.tags, "height")
             .is_some_and(|h| (h - tallest).abs() <= 1.0 && (h > 30.0 || is_worship(&c.tags)));
-        if covered * 2 < n && !of_its_top {
+        // The leaning tower of Pisa: its foot is a part, 13 m of 56, the rest only the outline.
+        let rises = style::old_tower(&c.tags)
+            && tallest > 0.0
+            && parse_num(&c.tags, "height").is_some_and(|h| h > 1.5 * tallest);
+        // what begins in the air is no outline of what stands under it, but a piece on top
+        // (the decks and the mast of Tokyo Tower, each a building of its own)
+        let above = ["min_height", "building:min_level"]
+            .iter()
+            .filter_map(|k| parse_num(&c.tags, k))
+            .any(|z| z >= 5.0);
+        if rises || above {
+            has_parts[i] = false;
+        } else if covered * 2 < n && !of_its_top {
             has_parts[i] = false;
             *st.features
                 .entry("buildings drawn whole, as their parts cover less than half".into())
@@ -2610,6 +2639,16 @@ fn build_map(
             .filter_map(|k| tallest_in.get(&k).copied())
             .max_by(f64::total_cmp)
     };
+    let mut at_cliff = std::collections::HashSet::new();
+    for w in &osm.ways {
+        if w.tags.get("natural").map(String::as_str) != Some("cliff") {
+            continue;
+        }
+        for p in pts_of(&w.refs).unwrap_or_default() {
+            let (x, y) = ((p[0] / 50.0).floor() as i64, (p[1] / 50.0).floor() as i64);
+            at_cliff.extend((-1..=1).flat_map(|i| (-1..=1).map(move |j| (x + i, y + j))));
+        }
+    }
     let on_grid = |c: &Candidate| -> Result<Option<f64>, ()> {
         let Some(g) = opts.height_grid.as_ref() else {
             return Ok(None);
@@ -2625,6 +2664,13 @@ fn build_map(
         let slender =
             h.is_some_and(|h| h > 2.5 * side && tall_near(&c.bbox).is_some_and(|k| k > h));
         if slender {
+            return Err(());
+        }
+        // at the edge of a cliff the cell has measured the drop (the Acropolis: huts of 30 m)
+        let m = roof::centroid(&c.outer);
+        if h.is_some_and(|h| h > 10.0)
+            && at_cliff.contains(&((m[0] / 50.0).floor() as i64, (m[1] / 50.0).floor() as i64))
+        {
             return Err(());
         }
         Ok(h)
@@ -2853,7 +2899,13 @@ fn build_map(
             .unwrap_or(opts.default_levels as f64);
         let known = levels.is_some() || parse_num(t, "height").is_some();
         let (nb_n, nb_a) = neighbours(i);
-        let bare = outline_of[i].is_some_and(|k| style::windowless_monument(&cands[k].tags));
+        let bare = outline_of[i].is_some_and(|k| {
+            style::windowless_monument(&cands[k].tags) || style::no_windows(&cands[k].tags)
+        });
+        let bare = bare
+            || !hung.is_empty()
+                && parse_num(t, "height")
+                    .is_some_and(|h| hung.iter().any(|b| b.is_tower(roof::centroid(&c.outer), h)));
         let choice = (opts.facades && gets_facade(t) && !bare).then(|| {
             let mut ch = style::detect(
                 &opts.styles,
@@ -3171,9 +3223,10 @@ fn build_map(
                 .or_default() += 1;
         }
 
-        // Colours.
+        // Colours. (`colour` alone is said of the whole: the white shells of Sydney's opera)
         let wall_c = t
             .get("building:colour")
+            .or_else(|| t.get("colour"))
             .and_then(|v| parse_colour(v))
             .or_else(|| {
                 t.get("building:material")
@@ -3506,6 +3559,7 @@ fn build_map(
         let clad = half_domes[i].map_or(t, |(_, great)| &cands[great].tags);
         let roof_c = clad
             .get("roof:colour")
+            .or_else(|| clad.get("colour"))
             .and_then(|v| parse_colour(v))
             .or_else(|| {
                 clad.get("roof:material")

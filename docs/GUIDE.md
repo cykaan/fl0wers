@@ -204,6 +204,9 @@ Early (v0.8). This is the first working slice:
 - [x] buildings that are all roof (pyramids, spires, tents: `roof:height` as high as the building) have no walls under it; lean-to `building:part=roof` parts are open below (the arches of the Eiffel Tower); thin masts on towers; undersides of parts in the air; pure white toned down; no empty parts in the .glb
 - [x] high-rises that are sights (Empire State Building, Burj Khalifa) and buildings with glass walls in the map get ribbon windows; a wall behind a lower part of its building, or behind a neighbour 30 m lower, has windows from where that ends (tower shafts over their foot, the drums of mosque domes)
 - [x] lattice towers (`tower:construction=lattice`) drawn by their parts are steel trusses, with a back to their legs: the Eiffel Tower; a hut at the foot of a tower no longer takes the tower's height from the height grid, and a booth under 40 m² with no storeys in the map has one
+- [x] suspension and cable-stayed bridges (`bridge:structure`) with towers in the map get their cables, a girder as wide as the cables stand apart and no pillars under the hung span; bridge towers given only as `bridge:support` are drawn (the Bosphorus, Fatih and Golden Gate bridges, the Haliç metro bridge)
+- [x] rivers and harbours of which only some shores lie in the map area are closed at its edge (the Thames at Tower Bridge, Sydney)
+- [x] landmarks by what the map says of them: `stone_tower` style for old towers (Galata), arches all round the Colosseum's walls, no windows where the map says so (Arc de Triomphe), pieces that begin in the air stay (Tokyo Tower's mast), `colour` on the whole building (Sydney's white shells), no grid heights at the edge of a cliff (the Acropolis)
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
