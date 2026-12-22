@@ -9,6 +9,7 @@
 
 pub mod aero;
 pub mod banks;
+mod bigroof;
 pub mod build;
 mod cables;
 pub mod canopy;
