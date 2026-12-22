@@ -77,8 +77,9 @@ impl Coast {
         self.lines.is_empty()
     }
 
-    pub fn signed(&self, p: P2) -> f64 {
-        // nearest segment (line, index of its first point, parameter along it)
+    /// The coast nearest to `p`: distance, line, index of the segment's first point, and
+    /// where along it.
+    fn nearest(&self, p: P2) -> (f64, usize, usize, f64) {
         let mut best = (f64::MAX, 0usize, 0usize, 0.0f64);
         for &(li, i) in &self.segs {
             let l = &self.lines[li];
@@ -96,7 +97,26 @@ impl Coast {
                 }
             }
         }
-        let (d, li, i, t) = best;
+        best
+    }
+
+    /// Whether the coast says nothing about the area `lo`..`hi`: no piece of it crosses the
+    /// area, and the nearest one to its middle is the loose end of a line whose next piece is
+    /// not in the map. Which side the area lies on is then not known.
+    pub fn tells_nothing(&self, lo: P2, hi: P2) -> bool {
+        let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+        let (d, li, i, t) = self.nearest(c);
+        if d == f64::MAX {
+            return true;
+        }
+        let l = &self.lines[li];
+        let closed = l[0] == l[l.len() - 1];
+        let loose = !closed && (i == 0 && t <= 0.0 || i + 2 == l.len() && t >= 1.0);
+        loose && d > (hi[0] - lo[0]).hypot(hi[1] - lo[1]) / 2.0
+    }
+
+    pub fn signed(&self, p: P2) -> f64 {
+        let (d, li, i, t) = self.nearest(p);
         if d == f64::MAX {
             return f64::MAX;
         }
@@ -231,6 +251,26 @@ fn clip_below(t: &[(P2, f64); 3]) -> Vec<P2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loose_end_far_away_says_nothing() {
+        // the coast runs east and stops 1.5 km west of the area; its next piece is missing
+        let c = Coast::new(vec![vec![[-3000.0, -800.0], [-1500.0, 100.0]]]);
+        assert!(c.tells_nothing([-200.0, -200.0], [200.0, 200.0]));
+        // a piece that passes the area, near or through it, does
+        let c = Coast::new(vec![vec![[-3000.0, 900.0], [3000.0, 900.0]]]);
+        assert!(!c.tells_nothing([-200.0, -200.0], [200.0, 200.0]));
+        let c = Coast::new(vec![vec![[-3000.0, 0.0], [10.0, 0.0]]]);
+        assert!(!c.tells_nothing([-200.0, -200.0], [200.0, 200.0]));
+        // an island far off is a closed line: no loose end
+        let c = Coast::new(vec![vec![
+            [-1500.0, 0.0],
+            [-1600.0, 100.0],
+            [-1600.0, -100.0],
+            [-1500.0, 0.0],
+        ]]);
+        assert!(!c.tells_nothing([-200.0, -200.0], [200.0, 200.0]));
+    }
 
     #[test]
     fn the_sea_is_on_the_right_of_the_coastline() {

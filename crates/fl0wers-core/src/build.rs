@@ -3822,9 +3822,10 @@ fn build_map(
             let mut c = crate::sea::Coast::new(coast);
             c.restrict(glo, ghi);
             let step = ((ghi[0] - glo[0]).max(ghi[1] - glo[1]) / 300.0).max(4.0);
-            if let Some((m, area)) =
-                crate::sea::surface(&c, glo, ghi, step, &|x, y| gz(x, y) + 0.01)
-            {
+            let sea = (!c.tells_nothing(glo, ghi))
+                .then(|| crate::sea::surface(&c, glo, ghi, step, &|x, y| gz(x, y) + 0.01))
+                .flatten();
+            if let Some((m, area)) = sea {
                 st.sea_m2 = area;
                 scene.parts.push(Part {
                     name: "ground_sea".into(),
