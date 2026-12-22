@@ -8,6 +8,7 @@ use crate::mesh::{self, Mesh};
 use crate::osm::{OsmData, Tags};
 use crate::roof::{self, RoofShape, P2};
 use crate::style;
+use crate::towers;
 use std::collections::{BTreeMap, HashMap};
 
 /// Display colour (sRGB, 0..1) plus roughness for one material.
@@ -790,6 +791,47 @@ fn is_worship(t: &Tags) -> bool {
         )
 }
 
+/// Where a mosque with no mapped dome gets one, and its radius: over the middle of the hall,
+/// which with a courtyard in the outline is the widest place beside it.
+fn dome_seat(c: &Candidate) -> (P2, f64) {
+    if c.holes.is_empty() {
+        let (short, _) = roof::short_long(&c.outer);
+        return (roof::centroid(&c.outer), short * 0.36);
+    }
+    const N: usize = 40;
+    let b = c.bbox;
+    let mut best = (roof::centroid(&c.outer), 0.0f64);
+    for k in 0..N * N {
+        let q = [
+            b[0] + (b[2] - b[0]) * ((k % N) as f64 + 0.5) / N as f64,
+            b[1] + (b[3] - b[1]) * ((k / N) as f64 + 0.5) / N as f64,
+        ];
+        if !roof::contains(&c.outer, q) || c.holes.iter().any(|h| roof::contains(h, q)) {
+            continue;
+        }
+        let room = c
+            .holes
+            .iter()
+            .chain([&c.outer])
+            .map(|r| roof::dist_to_ring(r, q))
+            .fold(f64::MAX, f64::min);
+        if room > best.1 + 1e-6 {
+            best = (q, room);
+        }
+    }
+    (best.0, best.1 * 0.72)
+}
+
+/// A part drawn as a dome by its tags, or a wide round one that says nothing of its roof.
+fn is_dome(c: &Candidate) -> bool {
+    match c.tags.get("roof:shape").map(String::as_str) {
+        Some(s) => s == "dome",
+        None => {
+            !is_minaret(&c.tags) && crate::gaps::circle(&c.outer).is_some_and(|(_, r)| r >= 4.5)
+        }
+    }
+}
+
 fn is_minaret(t: &Tags) -> bool {
     t.get("building").map(|v| v == "minaret").unwrap_or(false)
         || t.get("man_made").map(|v| v == "minaret").unwrap_or(false)
@@ -1537,6 +1579,41 @@ fn build_map(
         }
     }
 
+    // An amphitheatre is open in the middle, whether or not the map draws its arena.
+    for c in &mut cands {
+        let oval = c.tags.get("building").map(String::as_str) == Some("amphitheatre")
+            || c.tags.get("archaeological_site").map(String::as_str) == Some("amphitheatre");
+        if !oval || c.is_part || !c.holes.is_empty() {
+            continue;
+        }
+        let m = roof::centroid(&c.outer);
+        let far = |p: &P2| (p[0] - m[0]).hypot(p[1] - m[1]);
+        let (lo, hi) = c
+            .outer
+            .iter()
+            .map(far)
+            .fold((f64::MAX, 0.0f64), |(a, b), d| (a.min(d), b.max(d)));
+        // the whole oval, not half of one round a stage
+        if lo < 12.0 || hi > 1.8 * lo {
+            continue;
+        }
+        // the seating is as deep all round: about two thirds of the shorter radius, as at
+        // the Colosseum
+        let mut arena: Vec<P2> = c
+            .outer
+            .iter()
+            .map(|p| {
+                let k = 1.0 - 0.65 * lo / far(p);
+                [m[0] + (p[0] - m[0]) * k, m[1] + (p[1] - m[1]) * k]
+            })
+            .collect();
+        arena.reverse();
+        c.holes.push(arena);
+        *st.features
+            .entry("amphitheatres, open in the middle".into())
+            .or_default() += 1;
+    }
+
     // A downloaded area keeps to the square asked for: buildings by their middle, roads cut
     // at its edge (map servers return whole streets, often kilometres long).
     // A file cut for an area (its <bounds>) keeps to that area the same way: ferry routes,
@@ -2250,6 +2327,32 @@ fn build_map(
     // wall tops (level heights, terrain lift included) of the buildings drawn so far, for
     // towers standing on them
     let mut drawn_tops: Vec<Option<f64>> = vec![None; cands.len()];
+    // The mosque a minaret belongs to: the one it stands in, or the nearest within 30 m.
+    let mosques: Vec<usize> = (0..cands.len())
+        .filter(|&k| {
+            let t = &cands[k].tags;
+            !cands[k].is_part
+                && is_worship(t)
+                && !is_minaret(t)
+                && (t.get("religion").map(String::as_str) == Some("muslim")
+                    || t.get("building").map(String::as_str) == Some("mosque"))
+        })
+        .collect();
+    let mosque_by = |p: P2| -> Option<usize> {
+        let far = |k: usize| {
+            if roof::contains(&cands[k].outer, p) {
+                0.0
+            } else {
+                roof::dist_to_ring(&cands[k].outer, p)
+            }
+        };
+        mosques
+            .iter()
+            .map(|&k| (k, far(k)))
+            .filter(|x| x.1 <= 30.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|x| x.0)
+    };
     // A building standing wholly inside a larger one (a tower on a podium) is drawn after
     // the others, largest first, so the podium's real wall top is known by then.
     let inside_larger = |i: usize| -> bool {
@@ -2278,6 +2381,8 @@ fn build_map(
             .then(a.cmp(&b))
     });
     order.extend(towers);
+    // domes last: they stand on the roofs drawn before them
+    order.sort_by_key(|&i| cands[i].is_part && is_dome(&cands[i]));
     // A building's height on the height grid. A large footprint the grid puts at ground level
     // was built after the survey (Malatya's post-2023 blocks read 2.5-5 m) or is a hall: not a
     // height to trust, the usual guess is closer (tools/style-eval/gem_levels.md): Err.
@@ -2614,9 +2719,9 @@ fn build_map(
                 guessed = true;
             } else if in_worship[i].is_some_and(|k| {
                 cands[k].tags.get("religion").map(String::as_str) == Some("muslim")
-            }) && crate::gaps::circle(&c.outer).is_some_and(|(_, r)| r >= 3.0)
+            }) && crate::gaps::circle(&c.outer).is_some_and(|(_, r)| r >= 4.5)
             {
-                // a round part of a mosque, wider than a minaret, is a dome on its drum
+                // a round part of a mosque, wider than any minaret, is a dome on its drum
                 shape = RoofShape::Dome;
                 guessed = true;
             } else if let Some((s_, _)) = style_roof {
@@ -2668,7 +2773,34 @@ fn build_map(
                         RoofShape::Dome | RoofShape::Onion | RoofShape::Mansard => 0.67,
                         _ => 0.34,
                     };
-                let storeys = ((h - roof_mean.max(1.5)).max(lh) / lh).round().max(1.0);
+                // The domes on a mosque's flat roof are in the mean as well: the mapped ones,
+                // else the one put on it below (a half ball on a low drum).
+                let on_top = if built == RoofShape::Flat && worship {
+                    let bulk = |r: f64| std::f64::consts::PI * r * r * r * (2.0 / 3.0 + 0.25);
+                    let mapped: f64 = cands
+                        .iter()
+                        .filter(|p| {
+                            p.is_part
+                                && is_dome(p)
+                                && roof::contains(&c.outer, roof::centroid(&p.outer))
+                        })
+                        .filter_map(|p| crate::gaps::circle(&p.outer))
+                        .map(|(_, r)| bulk(r))
+                        .sum();
+                    let own = !c.is_part
+                        && opts.guess_roofs
+                        && choice.as_ref().is_none_or(|ch| ch.style == "mosque");
+                    if mapped == 0.0 && own {
+                        bulk(dome_seat(c).1) / area
+                    } else {
+                        mapped / area
+                    }
+                } else {
+                    0.0
+                };
+                let storeys = ((h - roof_mean.max(1.5) - on_top).max(lh) / lh)
+                    .round()
+                    .max(1.0);
                 (storeys * lh).max(min_z + 0.5)
             } else {
                 if h - roof_h < min_z + 0.5 {
@@ -2702,10 +2834,41 @@ fn build_map(
             }
             if c.is_part && min_z > 0.0 {
                 min_z + 0.5
+            } else if minaret {
+                // by the size of its mosque
+                let host = mosque_by(ctr).map(|k| mesh::signed_area(&cands[k].outer).abs());
+                towers::minaret_height(host) - roof_h
             } else {
                 (def_lv * lh).max(min_z + 0.5)
             }
         };
+        // A dome with no height of its own stands on the roof of the body round it, not in it.
+        let mut wall_top = wall_top;
+        if c.is_part
+            && min_z < 0.5
+            && shape == RoofShape::Dome
+            && tag_h.is_none()
+            && levels.is_none()
+        {
+            let ground = gz(ctr[0], ctr[1]);
+            let roof_under = (0..cands.len())
+                .filter(|&k| k != i && !is_minaret(&cands[k].tags))
+                .filter(|&k| {
+                    let b = cands[k].bbox;
+                    b[0] < ctr[0] && b[2] > ctr[0] && b[1] < ctr[1] && b[3] > ctr[1]
+                })
+                .filter_map(|k| Some((k, drawn_tops[k]?)))
+                .filter(|&(k, _)| {
+                    mesh::signed_area(&cands[k].outer).abs() > 1.3 * area
+                        && roof::contains(&cands[k].outer, ctr)
+                        && !cands[k].holes.iter().any(|h| roof::contains(h, ctr))
+                })
+                .map(|(_, top)| top - ground)
+                .fold(0.0, f64::max);
+            if roof_under > 0.0 {
+                wall_top = wall_top.max(roof_under + 0.1 * (area / std::f64::consts::PI).sqrt());
+            }
+        }
         // a drum inside a dome: its rim would come through the dome's sides
         let wall_top = if in_dome[i] {
             wall_top.min(min_z + 0.2)
@@ -2920,6 +3083,36 @@ fn build_map(
                 }
             }
         }
+        // A minaret drawn by its outline alone gets the foot, balconies and cone of one, in the
+        // height the map gives. Not where those are parts of their own, or it has a colour.
+        let plain_minaret = minaret
+            && min_z < 0.5
+            && !t.contains_key("building:colour")
+            && matches!(shape, RoofShape::Cone | RoofShape::Pyramidal)
+            && !cands.iter().any(|p| {
+                p.is_part
+                    && lower_edge(&p.tags) > 0.5
+                    && p.bbox[0] < c.bbox[2]
+                    && p.bbox[2] > c.bbox[0]
+                    && p.bbox[1] < c.bbox[3]
+                    && p.bbox[3] > c.bbox[1]
+            });
+        if plain_minaret {
+            let r = (area / std::f64::consts::PI).sqrt();
+            let h = wall_top + roof_h;
+            for (name, colour, m) in
+                towers::build(towers::Kind::Minaret, ctr, lift as f64, h, Some(r))
+            {
+                bins.get(mat(name, colour, 0.85)).append(&m);
+            }
+            *st.roofs.entry("cone".into()).or_default() += 1;
+            if c.is_part {
+                st.building_parts += 1
+            } else {
+                st.buildings += 1
+            }
+            continue;
+        }
         let (mut wall_mesh, mut roof_mesh) = (Mesh::default(), Mesh::default());
         let shp = roof::BuildingShape {
             outer: &c.outer,
@@ -2983,6 +3176,7 @@ fn build_map(
         let roof_default = match used {
             RoofShape::Flat => FLAT_TONES[(bseed(c, "flat-roof") % 4) as usize],
             RoofShape::Dome | RoofShape::Onion | RoofShape::Cone => C_LEAD,
+            _ if minaret => C_LEAD,
             _ => C_TILE,
         };
         // a half dome is clad like the great dome it leans on
@@ -3009,14 +3203,12 @@ fn build_map(
             && used == RoofShape::Flat
             && opts.guess_roofs
             && t.get("roof:shape").is_none()
-            && c.holes.is_empty()
         {
-            let ctr = roof::centroid(&c.outer);
-            if roof::contains(&c.outer, ctr) {
-                let (short, _) = roof::short_long(&c.outer);
+            let (ctr, r) = dome_seat(c);
+            if roof::contains(&c.outer, ctr) && r >= 1.0 {
                 let lead = mat(&format!("roofs_{}", colour_key(C_LEAD)), C_LEAD, 0.6);
                 let mut dome = Mesh::default();
-                roof::dome_on_top(ctr, short * 0.36, wall_top, &mut dome);
+                roof::dome_on_top(ctr, r, wall_top, &mut dome);
                 dome.lift(lift);
                 bins.get(lead).append(&dome);
                 st.roofs_guessed += 1;
@@ -3465,6 +3657,62 @@ fn build_map(
         } else {
             st.buildings += 1
         }
+    }
+
+    // Towers mapped as points or as outlines that are no building (towers.rs).
+    let closed = |w: &crate::osm::Way| -> Option<(P2, f64)> {
+        let r = clean_ring(&w.refs, true)?;
+        let a = mesh::signed_area(&r).abs();
+        Some((roof::centroid(&r), (a / std::f64::consts::PI).sqrt()))
+    };
+    let spots = osm
+        .nodes
+        .values()
+        .filter_map(|n| Some((towers::kind(&n.tags)?, &n.tags, proj.xy(n.lat, n.lon), None)))
+        .chain(osm.ways.iter().filter_map(|w| {
+            let k = towers::kind(&w.tags)?;
+            let (p, r) = closed(w)?;
+            Some((k, &w.tags, p, Some(r)))
+        }));
+    for (kind, t, p, size) in spots {
+        if clip_sq.is_some_and(|q| p[0] < q[0] || p[0] > q[2] || p[1] < q[1] || p[1] > q[3]) {
+            continue;
+        }
+        // mapped twice: the outline of the same tower is drawn already
+        let twin = cands.iter().enumerate().any(|(k, c)| {
+            let b = c.bbox;
+            drawn_tops[k].is_some()
+                && (b[2] - b[0]).max(b[3] - b[1]) < 12.0
+                && p[0] > b[0] - 2.0
+                && p[0] < b[2] + 2.0
+                && p[1] > b[1] - 2.0
+                && p[1] < b[3] + 2.0
+                && (kind != towers::Kind::Minaret
+                    || is_minaret(&c.tags)
+                    || parse_num(&c.tags, "height").is_some_and(|h| h > 15.0))
+        });
+        if twin {
+            continue;
+        }
+        let z = gz(p[0], p[1]);
+        let area = |k: usize| mesh::signed_area(&cands[k].outer).abs();
+        let host = if kind == towers::Kind::Minaret {
+            mosque_by(p)
+        } else {
+            (0..cands.len())
+                .filter(|&k| drawn_tops[k].is_some() && !cands[k].is_part)
+                .find(|&k| roof::contains(&cands[k].outer, p))
+        };
+        let host = host.map(|k| (area(k), drawn_tops[k].map_or(0.0, |h| h - z)));
+        let h = parse_num(t, "height")
+            .filter(|h| *h >= 2.0)
+            .unwrap_or_else(|| towers::usual_height(kind, host))
+            .min(400.0);
+        let size = parse_num(t, "diameter").map(|d| d / 2.0).or(size);
+        for (name, colour, m) in towers::build(kind, p, z, h, size) {
+            bins.get(mat(name, colour, 0.85)).append(&m);
+        }
+        *st.features.entry(kind.count().into()).or_default() += 1;
     }
 
     // 4. Everything else on the map (bridges, rails, walls, kiosks, parks...), then roads

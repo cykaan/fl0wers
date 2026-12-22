@@ -2958,7 +2958,8 @@ pub fn build(
     // (spot, away from the road, tags, size, the opening a barrier spans)
     let mut simple: Vec<Simple> = Vec::new();
     for (p0, t, size, osm_id) in points {
-        if !in_clip(p0) || is(t, "power", &["tower"]) {
+        // (minarets, bell towers, chimneys...: towers.rs, once the buildings stand)
+        if !in_clip(p0) || is(t, "power", &["tower"]) || crate::towers::kind(t).is_some() {
             continue;
         }
         // a landmark the map already models in 3D (building parts) is not drawn again
