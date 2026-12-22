@@ -201,6 +201,7 @@ Early (v0.8). This is the first working slice:
 - [x] Landforms from the map (`landforms.rs`): cliffs (high on their left, as OpenStreetMap has it), bare rock and scree with stones, marshes with reeds, mud flats, breakwaters and groynes as mounds of stone, weirs and dams. The stones and reeds are scattered; where they grow or lie is the map's
 - [x] Taking tree tops out of the terrain heights lowers the ground by no more than what stands there (20 m in a wood, a building's height and 10 m under it). Before, a wood over a whole mountain levelled it with its valley: up to 107 m at Uzungöl
 - [x] Ground cover in large patches with smooth edges in place of round spots, following slopes and hollows where there is terrain. Woods get trees over all their ground: before, a large one stopped at 600, all on its southern side
+- [x] buildings that are all roof (pyramids, spires, tents: `roof:height` as high as the building) have no walls under it; lean-to `building:part=roof` parts are open below (the arches of the Eiffel Tower); thin masts on towers; undersides of parts in the air; pure white toned down; no empty parts in the .glb
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
