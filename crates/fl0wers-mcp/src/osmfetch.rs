@@ -153,6 +153,10 @@ pub fn bbox(lat: f64, lon: f64, r: f64) -> [f64; 4] {
     [lat - dlat, lon - dlon, lat + dlat, lon + dlon]
 }
 
+/// Landforms mapped as areas over whole regions, none of them drawn: asked for with the rest,
+/// a street by the Bosphorus brings the outline of the Balkans along (400,000 points, 37 MB).
+const BIG_LANDFORMS: &str = "^(peninsula|strait|bay|gulf|sound|isthmus|cape|archipelago|mountain_range|plateau|desert|valley)$";
+
 pub fn overpass_query(b: [f64; 4]) -> String {
     let bb = format!("{:.7},{:.7},{:.7},{:.7}", b[0], b[1], b[2], b[3]);
     format!(
@@ -161,7 +165,7 @@ pub fn overpass_query(b: [f64; 4]) -> String {
          nwr[\"historic\"]({bb});nwr[\"heritage\"]({bb});nwr[\"tourism\"~\"^(museum|attraction)$\"]({bb});\
          nwr[\"amenity\"]({bb});nwr[\"shop\"=\"kiosk\"]({bb});node[\"highway\"]({bb});way[\"railway\"]({bb});\
          way[\"barrier\"]({bb});node[\"barrier\"=\"bollard\"]({bb});way[\"waterway\"]({bb});\
-         nwr[\"leisure\"]({bb});nwr[\"landuse\"]({bb});nwr[\"natural\"]({bb});nwr[\"water\"]({bb});\
+         nwr[\"leisure\"]({bb});nwr[\"landuse\"]({bb});nwr[\"natural\"][\"natural\"!~\"{BIG_LANDFORMS}\"]({bb});nwr[\"water\"]({bb});\
          nwr[\"man_made\"]({bb});nwr[\"power\"~\"^(pole|tower|transformer)$\"]({bb});nwr[\"advertising\"]({bb});\
          node[\"emergency\"=\"fire_hydrant\"]({bb});nwr[\"place\"=\"square\"]({bb});nwr[\"public_transport\"]({bb});\
          nwr[\"traffic_sign\"]({bb});way[\"area:highway\"]({bb});nwr[\"playground\"]({bb}););(._;>;);out body;"
@@ -383,5 +387,15 @@ mod tests {
     fn query_is_url_safe() {
         let q = enc(&overpass_query(bbox(38.35, 38.32, 100.0)));
         assert!(!q.contains(' ') && !q.contains('"') && !q.contains('['));
+    }
+
+    #[test]
+    fn whole_peninsulas_are_not_asked_for() {
+        let q = overpass_query(bbox(41.0473, 29.027, 200.0));
+        assert!(
+            q.contains(r#"nwr["natural"]["natural"!~"^(peninsula|strait|"#),
+            "{q}"
+        );
+        assert!(!q.contains(r#"nwr["natural"]("#), "{q}");
     }
 }

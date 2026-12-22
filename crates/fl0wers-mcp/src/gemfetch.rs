@@ -239,18 +239,38 @@ pub fn grid_with(bbox: [f64; 4], get: &Ranged) -> Result<HeightGrid, String> {
         (c1 > c0 && r1 > r0).then_some((c0, c1, r0, r1))
     };
     let win = window(&dsm).ok_or("GEM-15: the area is outside the tile")?;
-    if dtm.px != dsm.px || dtm.x0 != dsm.x0 || dtm.y0 != dsm.y0 {
+    // the two may start at different corners (the cell of Istanbul's Bosphorus: the terrain
+    // begins 4,096 rows further north), but on the same pixels: whole cells apart
+    let (dc, dr) = ((dsm.x0 - dtm.x0) / dsm.px, (dtm.y0 - dsm.y0) / dsm.px);
+    let whole = |v: f64| (v - v.round()).abs() < 1e-6;
+    if dtm.px != dsm.px || dtm.epsg != dsm.epsg || !whole(dc) || !whole(dr) {
         return Err("GEM-15: surface and terrain grids differ".into());
     }
+    let (dc, dr) = (dc.round() as i64, dr.round() as i64);
+    // the same window in the terrain's own columns and rows, kept inside it
+    let cut = |v: u64, d: i64, max: u64| (v as i64 + d).clamp(0, max as i64) as u64;
+    let win_t = (
+        cut(win.0, dc, dtm.w),
+        cut(win.1, dc, dtm.w),
+        cut(win.2, dr, dtm.h),
+        cut(win.3, dr, dtm.h),
+    );
+    if win_t.1 <= win_t.0 || win_t.3 <= win_t.2 {
+        return Err("GEM-15: no terrain under the area".into());
+    }
     let top = read_window(&dsm, 3.min(dsm.spp - 1), win, &|o, l| get(&dsm_url, o, l))?;
-    let win_t = (win.0, win.1, win.2, win.3.min(dtm.h));
     let ground = read_window(&dtm, 0, win_t, &|o, l| get(&dtm_url, o, l))?;
     let (w, h) = ((win.1 - win.0) as usize, (win.3 - win.2) as usize);
+    let ground_at = |c: u64, r: u64| -> f32 {
+        let (c, r) = (c as i64 + dc, r as i64 + dr);
+        if c < win_t.0 as i64 || c >= win_t.1 as i64 || r < win_t.2 as i64 || r >= win_t.3 as i64 {
+            return f32::NAN;
+        }
+        let row = (r - win_t.2 as i64) as usize;
+        ground[row * (win_t.1 - win_t.0) as usize + (c - win_t.0 as i64) as usize]
+    };
     let data: Vec<f32> = (0..w * h)
-        .map(|i| {
-            let g = ground.get(i).copied().unwrap_or(f32::NAN);
-            top[i] - g
-        })
+        .map(|i| top[i] - ground_at(win.0 + (i % w) as u64, win.2 + (i / w) as u64))
         .collect();
     Ok(HeightGrid {
         zone,
@@ -264,17 +284,21 @@ pub fn grid_with(bbox: [f64; 4], get: &Ranged) -> Result<HeightGrid, String> {
     })
 }
 
+/// How an error starts when the download itself failed (no network): the callers keep quiet
+/// about it unless the grid was asked for, but not about data they cannot read.
+pub const OFFLINE: &str = "GEM-15 download: ";
+
 fn http_range(url: &str, start: u64, len: u64) -> Result<Vec<u8>, String> {
     let mut resp = crate::osmfetch::agent()
         .get(url)
         .header("Range", &format!("bytes={start}-{}", start + len - 1))
         .call()
-        .map_err(|e| format!("GEM-15: {e}"))?;
+        .map_err(|e| format!("{OFFLINE}{e}"))?;
     resp.body_mut()
         .with_config()
         .limit(256 * 1024 * 1024)
         .read_to_vec()
-        .map_err(|e| format!("GEM-15: {e}"))
+        .map_err(|e| format!("{OFFLINE}{e}"))
 }
 
 /// The height grid over `bbox`, downloading what `cache` does not have.
@@ -310,6 +334,10 @@ mod tests {
     /// A tiny BigTIFF like GEM-15's: 4 x 4 pixels in 2 x 2 tiles of 2 x 2, `spp` bands,
     /// deflate, value = band * 100 + row * 10 + col.
     fn tiny(spp: u64) -> Vec<u8> {
+        tiny_at(spp, 4_331_520.0)
+    }
+
+    fn tiny_at(spp: u64, y0: f64) -> Vec<u8> {
         let mut tiles = Vec::new();
         for ty in 0..2u64 {
             for tx in 0..2u64 {
@@ -359,7 +387,7 @@ mod tests {
             .flat_map(|v| v.to_le_bytes())
             .collect();
         entries.push((33550, 12, 3, sc));
-        let tp: Vec<u8> = [0.0f64, 0.0, 0.0, 399_360.0, 4_331_520.0, 0.0]
+        let tp: Vec<u8> = [0.0f64, 0.0, 0.0, 399_360.0, y0, 0.0]
             .iter()
             .flat_map(|v| v.to_le_bytes())
             .collect();
@@ -403,6 +431,35 @@ mod tests {
         // band 4 (index 3), columns 1..3, rows 1..4: crosses all four tiles
         let v = read_window(&t, 3, (1, 3, 1, 4), &get).unwrap();
         assert_eq!(v, vec![311.0, 312.0, 321.0, 322.0, 331.0, 332.0]);
+    }
+
+    #[test]
+    fn a_terrain_grid_that_starts_elsewhere_is_lined_up() {
+        // the terrain starts `up` cells further north, as in the Bosphorus' cell
+        let grid = |up: f64| {
+            let (dsm, dtm) = (tiny(5), tiny_at(1, 4_331_520.0 + 15.0 * up));
+            let get = |url: &str, o: u64, l: u64| -> Result<Vec<u8>, String> {
+                let f = if url.contains("/dsm/") { &dsm } else { &dtm };
+                Ok(f[o as usize..((o + l) as usize).min(f.len())].to_vec())
+            };
+            // a box around the middle of the 4 x 4 cells
+            let (lat, lon) = (39.126775, 37.836048);
+            grid_with([lat - 1e-5, lon - 1e-5, lat + 1e-5, lon + 1e-5], &get)
+        };
+        let same = grid(0.0).unwrap();
+        // band 3 is 300 more than band 0 at the same cell
+        assert!(same.data.iter().all(|v| *v == 300.0), "{:?}", same.data);
+        // one row further north: the terrain under a surface row r is its row r + 1, 10 more
+        let one = grid(1.0).unwrap();
+        assert_eq!((one.w, one.h, one.y0), (same.w, same.h, same.y0));
+        let known: Vec<f32> = one.data.iter().copied().filter(|v| v.is_finite()).collect();
+        assert!(
+            !known.is_empty() && known.iter().all(|v| *v == 290.0),
+            "{known:?}"
+        );
+        // half a cell apart, or nowhere near: no guess
+        assert!(grid(0.5).unwrap_err().contains("differ"));
+        assert!(grid(100.0).unwrap_err().contains("no terrain"));
     }
 
     #[test]

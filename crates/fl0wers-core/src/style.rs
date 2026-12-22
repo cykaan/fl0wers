@@ -909,6 +909,8 @@ pub struct Facts<'a> {
     /// Footprint area in square metres.
     pub area: f64,
     pub is_part: bool,
+    /// For a part: the tags of the building outline it stands in (see [`says_kind`]).
+    pub outline: Option<&'a Tags>,
     /// The year the spot was first built up (World Settlement Footprint, 1985 = 1985 or
     /// earlier), when known.
     pub settled: Option<u16>,
@@ -1136,6 +1138,110 @@ fn looks_modern(t: &Tags, f: &Facts) -> bool {
         || f.settled.is_some_and(|y| y >= 1950)
 }
 
+enum Faith {
+    Muslim,
+    Christian,
+    Other,
+}
+
+/// Whose place of worship the tags say it is, and why: the religion first (Hagia Sophia is
+/// building=church, religion=muslim), then the kind of building.
+fn faith(t: &Tags) -> Option<(Faith, String)> {
+    if let Some(r) = t.get("religion") {
+        let who = match r.as_str() {
+            "muslim" => Faith::Muslim,
+            "christian" => Faith::Christian,
+            _ => Faith::Other,
+        };
+        return Some((who, format!("place of worship (religion={r})")));
+    }
+    let b = t.get("building")?;
+    let who = match b.as_str() {
+        "mosque" => Faith::Muslim,
+        "church" | "cathedral" | "chapel" => Faith::Christian,
+        "synagogue" | "temple" => Faith::Other,
+        _ => return None,
+    };
+    Some((who, format!("building={b}")))
+}
+
+/// Whether an outline's tags say what kind of building it is (more than building=yes).
+pub fn says_kind(o: &Tags) -> bool {
+    o.get("building").is_some_and(|b| b != "yes")
+        || ["historic", "heritage", "office", "building:architecture"]
+            .iter()
+            .any(|k| o.contains_key(*k))
+        || o.get("tourism").is_some_and(|v| v == "attraction")
+        || public_use(o).is_some()
+        || monument_name(o)
+}
+
+/// Whether an outline is a tomb or a monument with no known style: its parts are columns,
+/// slabs and walls, drawn without windows.
+pub fn windowless_monument(o: &Tags) -> bool {
+    let get = |k: &str| o.get(k).map(String::as_str);
+    (matches!(get("historic"), Some("tomb" | "monument" | "memorial"))
+        || matches!(get("building"), Some("mausoleum" | "tomb" | "monument")))
+        && !monument_name(o)
+        && !o.contains_key("building:architecture")
+}
+
+/// The style of a building part from the outline it stands in, where that says what the
+/// building is; None leaves the part to its own rules.
+fn by_outline(set: &StyleSet, f: &Facts, o: &Tags) -> Option<Choice> {
+    let get = |k: &str| o.get(k).map(String::as_str);
+    let kind = get("building").unwrap_or("yes");
+    let named = get("building:architecture").is_some_and(|a| set.find(a).is_some());
+    if !named && !monument_name(o) {
+        // a tomb, a monument, a museum: its own look, which no style here knows
+        let own_look = o.contains_key("historic")
+            || o.contains_key("heritage")
+            || matches!(get("tourism"), Some("museum" | "attraction"))
+            || matches!(kind, "mausoleum" | "tomb" | "monument" | "museum");
+        if own_look {
+            return Some(choice(
+                "plain",
+                0.7,
+                "part of a monument or museum: drawn plain",
+            ));
+        }
+        if !says_kind(o) {
+            return None;
+        }
+    }
+    let c = detect(
+        set,
+        &Facts {
+            tags: o,
+            is_part: false,
+            outline: None,
+            guess: false,
+            ..*f
+        },
+    );
+    (c.confidence >= 0.6).then(|| Choice {
+        reason: format!("part of a building: {}", c.reason),
+        ..c
+    })
+}
+
+/// A public institution said by a tag other than building=*: the use of a building=yes.
+fn public_use(t: &Tags) -> Option<String> {
+    let get = |k: &str| t.get(k).map(String::as_str);
+    if let Some(
+        a @ ("townhall" | "courthouse" | "library" | "theatre" | "arts_centre" | "police"
+        | "fire_station" | "school" | "kindergarten" | "college" | "university" | "hospital"),
+    ) = get("amenity")
+    {
+        return Some(format!("amenity={a}"));
+    }
+    match (get("tourism"), get("office")) {
+        (Some("museum"), _) => Some("tourism=museum".into()),
+        (_, Some("government")) => Some("office=government".into()),
+        _ => None,
+    }
+}
+
 /// Choose a style for a building that gets facades.
 pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     let t = f.tags;
@@ -1143,20 +1249,28 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     let b = get("building").or(get("building:part")).unwrap_or("yes");
     // 1. places of worship (before the style tag: an Ottoman mosque is not an Ottoman house)
     if f.worship {
-        let what = get("religion")
-            .map(|r| format!("place of worship (religion={r})"))
-            .unwrap_or_else(|| "place of worship".into());
-        let christian =
-            get("religion") == Some("christian") || matches!(b, "church" | "cathedral" | "chapel");
-        if christian && set.styles.contains_key("church") {
-            return choice("church", 0.85, what);
-        }
-        return choice("mosque", 0.85, what);
+        return match faith(t).or_else(|| f.outline.and_then(faith)) {
+            Some((Faith::Christian, why)) if set.styles.contains_key("church") => {
+                choice("church", 0.85, why)
+            }
+            Some((Faith::Muslim, why)) => choice("mosque", 0.85, why),
+            // a synagogue or a temple is no mosque: plain until it has a style
+            Some((_, why)) => choice("plain", 0.7, format!("{why}: no style for it yet")),
+            None if f.turkey => choice("mosque", 0.7, "place of worship in Turkey"),
+            None => choice("plain", 0.6, "place of worship of unknown religion"),
+        };
     }
     // 2. said outright in the map
     if let Some(a) = get("building:architecture") {
         if let Some(s) = set.find(a) {
             return choice(&s.id, 0.95, format!("building:architecture={a}"));
+        }
+    }
+    // 2'. a part that says nothing about itself is of its building's kind: the columns of a
+    // mausoleum are not blocks of flats
+    if let (true, "yes", Some(o)) = (f.is_part, b, f.outline) {
+        if let Some(c) = by_outline(set, f, o) {
+            return c;
         }
     }
     // 2a. the map says the building is used as offices: building:office=yes, or an office=*
@@ -1390,6 +1504,15 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             None => "historic or heritage building: drawn plain until its style is known".into(),
         };
         return choice("plain", 0.6, why);
+    }
+    // 4'. a public institution by its use (a town hall, a ministry, a museum), where the
+    // building itself has no type; a small one in a historic quarter is an old house put to
+    // that use, and is left to the rules below
+    if let (Some(why), "yes", false) = (public_use(t), b, f.is_part) {
+        let old_house = f.landmarks >= HISTORIC_QUARTER && low && f.area < 700.0;
+        if !old_house {
+            return choice("public", 0.7, format!("{why} on the building"));
+        }
     }
     // 4a. the kind of place it stands in, for buildings whose type the map does not give
     let typeless = b == "yes" && !f.is_part;
@@ -1665,6 +1788,7 @@ mod tests {
                     grid_levels: grid,
                     guess: false,
                     shops_in: 0,
+                    outline: None,
                 },
             )
             .style
@@ -1703,6 +1827,7 @@ mod tests {
                     grid_levels: None,
                     guess: true,
                     shops_in,
+                    outline: None,
                 },
             )
         };
@@ -1739,6 +1864,7 @@ mod tests {
                     grid_levels: grid,
                     guess,
                     shops_in: 0,
+                    outline: None,
                 },
             )
         };
@@ -1782,6 +1908,7 @@ mod tests {
                     grid_levels: grid,
                     guess,
                     shops_in: 0,
+                    outline: None,
                 },
             )
         };
@@ -1853,6 +1980,7 @@ mod tests {
                     grid_levels: None,
                     guess: false,
                     shops_in: 0,
+                    outline: None,
                     settled: None,
                 },
             )
@@ -1891,6 +2019,7 @@ mod tests {
             grid_levels: None,
             guess: false,
             shops_in: 0,
+            outline: None,
         };
         assert_eq!(detect(&s, &f).style, "toki_block");
         f.settled = Some(1985); // an old town says nothing
@@ -1918,6 +2047,121 @@ mod tests {
         assert_eq!(s.find("Islamic").unwrap().id, "mosque");
         assert_eq!(s.get("nope").id, "plain");
         assert_eq!(s.get("mosque").rows.len(), 2);
+    }
+
+    #[test]
+    fn places_of_worship_follow_their_religion() {
+        let set = StyleSet::default();
+        let tags = |kv: &[(&str, &str)]| -> Tags {
+            kv.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let d = |t: &Tags, outline: Option<&Tags>, turkey: bool| {
+            detect(
+                &set,
+                &Facts {
+                    tags: t,
+                    worship: true,
+                    levels: 3.0,
+                    levels_known: false,
+                    zone: None,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
+                    turkey,
+                    country: None,
+                    landmarks: 0,
+                    area: 400.0,
+                    is_part: t.contains_key("building:part"),
+                    outline,
+                    settled: None,
+                    grid_levels: None,
+                    guess: true,
+                    shops_in: 0,
+                },
+            )
+            .style
+        };
+        let part = tags(&[("building:part", "yes")]);
+        let duomo = tags(&[("building", "cathedral")]);
+        let mosque = tags(&[("building", "mosque")]);
+        // the parts of Messina's cathedral are a church's, not a mosque's
+        assert_eq!(d(&part, Some(&duomo), false), "church");
+        assert_eq!(d(&part, Some(&mosque), true), "mosque");
+        let sophia = tags(&[("building", "church"), ("religion", "muslim")]);
+        assert_eq!(d(&sophia, None, true), "mosque");
+        assert_eq!(d(&tags(&[("building", "synagogue")]), None, true), "plain");
+        let jewish = tags(&[("building", "yes"), ("religion", "jewish")]);
+        assert_eq!(d(&jewish, None, true), "plain");
+        // nothing said: a mosque in Turkey, no guess elsewhere
+        let bare = tags(&[("building", "yes"), ("amenity", "place_of_worship")]);
+        assert_eq!(d(&bare, None, true), "mosque");
+        assert_eq!(d(&bare, None, false), "plain");
+    }
+
+    #[test]
+    fn parts_follow_their_outline_and_public_uses_are_public() {
+        let set = StyleSet::default();
+        let tags = |kv: &[(&str, &str)]| -> Tags {
+            kv.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let d = |t: &Tags, outline: Option<&Tags>, area: f64, landmarks: usize| {
+            detect(
+                &set,
+                &Facts {
+                    tags: t,
+                    worship: false,
+                    levels: 7.0,
+                    levels_known: true,
+                    zone: None,
+                    neighbours: 3,
+                    neighbour_area: 300.0,
+                    turkey: true,
+                    country: Some("TR"),
+                    landmarks,
+                    area,
+                    is_part: t.contains_key("building:part"),
+                    outline,
+                    settled: None,
+                    grid_levels: None,
+                    guess: true,
+                    shops_in: 0,
+                },
+            )
+            .style
+        };
+        let part = tags(&[("building:part", "yes"), ("height", "22")]);
+        // Anıtkabir: columns of a tomb, not blocks of flats
+        let tomb = tags(&[("building", "yes"), ("historic", "tomb")]);
+        assert!(windowless_monument(&tomb));
+        let turbe = tags(&[
+            ("building", "yes"),
+            ("historic", "tomb"),
+            ("name", "Yeşil Türbe"),
+        ]);
+        assert!(!windowless_monument(&turbe));
+        assert_eq!(d(&part, Some(&tomb), 6.0, 0), "plain");
+        // a part of an office block or a hospital is one too; of an unknown one, as before
+        let office = tags(&[("building", "office")]);
+        assert_eq!(d(&part, Some(&office), 300.0, 0), "office");
+        let hospital = tags(&[("building", "yes"), ("amenity", "hospital")]);
+        assert_eq!(d(&part, Some(&hospital), 300.0, 0), "public");
+        let yes = tags(&[("building", "yes")]);
+        assert_eq!(d(&part, Some(&yes), 300.0, 0), d(&part, None, 300.0, 0));
+        // what the part says itself wins
+        let own = tags(&[("building:part", "industrial")]);
+        assert_ne!(d(&own, Some(&tomb), 300.0, 0), "plain");
+        // a museum or a town hall on a building of no type is no block of flats
+        for (k, v) in [
+            ("tourism", "museum"),
+            ("amenity", "townhall"),
+            ("office", "government"),
+        ] {
+            let t = tags(&[("building", "yes"), (k, v)]);
+            assert_eq!(d(&t, None, 900.0, 0), "public", "{k}={v}");
+        }
     }
 
     #[test]
@@ -1975,6 +2219,7 @@ mod tests {
                     grid_levels: None,
                     guess: false,
                     shops_in: 0,
+                    outline: None,
                     settled: None,
                 },
             )
@@ -2018,6 +2263,7 @@ mod tests {
                     grid_levels: None,
                     guess: false,
                     shops_in: 0,
+                    outline: None,
                     settled: None,
                 },
             )
@@ -2170,6 +2416,7 @@ mod language_tests {
                     grid_levels: None,
                     guess: false,
                     shops_in: 0,
+                    outline: None,
                     settled: None,
                     country: Some("TR"),
                 },
@@ -2252,6 +2499,7 @@ mod language_tests {
                     grid_levels: None,
                     guess: false,
                     shops_in: 0,
+                    outline: None,
                     settled,
                     country: Some("TR"),
                 },

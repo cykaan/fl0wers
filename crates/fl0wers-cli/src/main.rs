@@ -1073,7 +1073,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
         opts.interiors_near = Some((c, r));
     }
     if terrain_auto {
-        let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
+        // the area asked for (not every node: outlines can reach over half a continent)
+        let bbox = match opts.clip {
+            Some((c, r)) => osmfetch::bbox(c[0], c[1], r * 1.1),
+            None => dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?,
+        };
         let cache = std::env::temp_dir().join("fl0wers-dem");
         opts.terrain = Some(std::sync::Arc::new(dem::terrain_for(bbox, 150.0, &cache)?));
     }
@@ -1196,7 +1200,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if let Some(bbox) = bbox {
             match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
                 Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
-                Err(e) if height_grid_asked => {
+                Err(e) if height_grid_asked || !e.starts_with(gemfetch::OFFLINE) => {
                     eprintln!("note: {e}; heights from the map and guesses only")
                 }
                 Err(_) => {}
