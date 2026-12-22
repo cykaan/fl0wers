@@ -1434,7 +1434,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     } else {
         println!(
             "OK [{:.1} ms build, {:.1} ms total] buildings={} roads={} ({:.2} km) trees={} tris={} size={:.0}x{:.0}x{:.0} m",
-            t_build.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, st.buildings, st.roads, st.road_km, st.trees,
+            t_build.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, st.buildings + st.outlines_hidden_by_parts, st.roads, st.road_km, st.trees,
             st.tris, st.size_m[0], st.size_m[1], st.size_m[2]
         );
         if !quiet {

@@ -1694,6 +1694,63 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_church_with_many_towers_keeps_its_body_and_its_colour() {
+        // a church of about 88 x 111 m with fourteen towers 5 m across
+        let church = |kind: &str| {
+            let mut osm = String::from(
+                r##"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+                <node id="2" lat="38.0" lon="38.001"/><node id="3" lat="38.001" lon="38.001"/>
+                <node id="4" lat="38.001" lon="38.0"/>"##,
+            );
+            let mut ways = format!(
+                r##"<way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+                <tag k="building" v="{kind}"/><tag k="roof:colour" v="#d2b48c"/></way>"##
+            );
+            for k in 0..14 {
+                let (lat, lon) = (
+                    38.0002 + 9e-5 * (k / 2) as f64,
+                    38.0003 + 3e-4 * (k % 2) as f64,
+                );
+                let id = 10 + 4 * k;
+                for (j, (a, b)) in [(0., 0.), (0., 6e-5), (4.5e-5, 6e-5), (4.5e-5, 0.)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let (y, x) = (lat + a, lon + b);
+                    osm += &format!(r#"<node id="{}" lat="{y}" lon="{x}"/>"#, id + j);
+                }
+                ways += &format!(
+                    r#"<way id="{}"><nd ref="{id}"/><nd ref="{}"/><nd ref="{}"/><nd ref="{}"/><nd ref="{id}"/>
+                    <tag k="building:part" v="tower"/><tag k="height" v="90"/>
+                    <tag k="roof:shape" v="pyramidal"/><tag k="roof:height" v="30"/></way>"#,
+                    200 + k,
+                    id + 1,
+                    id + 2,
+                    id + 3
+                );
+            }
+            osm += &ways;
+            osm += "</osm>";
+            build_from_osm(&osm, &BuildOptions::default()).unwrap()
+        };
+        let (scene, st) = church("church");
+        assert_eq!((st.outlines_hidden_by_parts, st.building_parts), (0, 14));
+        let roofs: Vec<&str> = scene
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("roofs_"))
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(
+            roofs.len(),
+            1,
+            "the towers' roofs are the church's: {roofs:?}"
+        );
+        // another building with as many parts is drawn by them alone
+        assert_eq!(church("public").1.outlines_hidden_by_parts, 1);
+    }
+
+    #[test]
     fn courtyards_and_parts() {
         let (_, st) = build_from_osm(PARTS_AND_COURTYARD, &BuildOptions::default()).unwrap();
         assert_eq!(st.courtyards, 1);

@@ -1921,13 +1921,18 @@ fn build_map(
     // An outline of which a few parts cover less than half is only begun: Istanbul's
     // Süleymaniye Mosque has one part and its minarets, Venice's Palazzo Bembo a corner. It
     // is drawn as well, or most of the building would be missing. Many parts are a building
-    // drawn in detail, with open space between (the columns of Anıtkabir).
+    // drawn in detail, with open space between (the columns of Anıtkabir), but not in a
+    // church: its outline is roofed over, however many towers it has (the Sagrada Família).
     const FEW: usize = 12;
     for i in 0..cands.len() {
-        if !has_parts[i] || parts_in[i].len() > FEW {
+        let c = &cands[i];
+        let church = matches!(
+            c.tags.get("building").map(String::as_str),
+            Some("church" | "cathedral" | "basilica" | "chapel")
+        );
+        if !has_parts[i] || (parts_in[i].len() > FEW && !church) {
             continue;
         }
-        let c = &cands[i];
         let b = c.bbox;
         const N: usize = 24;
         let (mut n, mut covered) = (0, 0);
@@ -3258,10 +3263,19 @@ fn build_map(
                 .or_default() += 1;
         }
 
+        // a part that says nothing of its own colour has that of the whole building
+        let whole = |key: &str, own: &[&str]| {
+            let silent = c.is_part && own.iter().all(|k| !t.contains_key(*k));
+            in_worship[i]
+                .or(outline_of[i])
+                .filter(|_| silent)
+                .and_then(|k| cands[k].tags.get(key))
+        };
         // Colours. (`colour` alone is said of the whole: the white shells of Sydney's opera)
         let wall_c = t
             .get("building:colour")
             .or_else(|| t.get("colour"))
+            .or_else(|| whole("building:colour", &["building:material"]))
             .and_then(|v| parse_colour(v))
             .or_else(|| {
                 t.get("building:material")
@@ -3595,6 +3609,11 @@ fn build_map(
         let roof_c = clad
             .get("roof:colour")
             .or_else(|| clad.get("colour"))
+            .or_else(|| {
+                // (domes are lead whatever the roofs round them are)
+                whole("roof:colour", &["roof:material"])
+                    .filter(|_| !matches!(used, RoofShape::Dome | RoofShape::Onion))
+            })
             .and_then(|v| parse_colour(v))
             .or_else(|| {
                 clad.get("roof:material")
