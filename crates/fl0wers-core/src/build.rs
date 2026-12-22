@@ -2245,8 +2245,9 @@ fn build_map(
         }
         Ok(h)
     };
-    // How tall the buildings within 100 m of each one are, measured from above: the median
-    // of their storeys on the height grid, the building itself among them. Asked for only where a guess uses it, in Turkey.
+    // How tall the buildings within 100 m of each one are, measured from above: the median of
+    // their storeys on the height grid, the building itself among them. Worked out only where
+    // a guess uses it, in Turkey.
     let grid_near: Vec<Option<f64>> = match opts.height_grid.as_ref() {
         Some(_) if turkey && opts.guess_styles => {
             const R: f64 = 100.0;

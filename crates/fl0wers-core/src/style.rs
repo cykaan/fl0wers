@@ -2175,7 +2175,8 @@ mod tests {
         assert_eq!(d(Some(6.0), Some(3.0), true, 0, false), "ottoman_house");
         assert_eq!(d(Some(3.0), Some(5.5), true, 0, false), "ottoman_house");
         assert_eq!(d(None, None, true, 0, false), "ottoman_house");
-        // switched off; and a timber house by the map stays one
+        // switched off; and a timber house by the map stays one (the rule for timber comes
+        // first: this holds the order of the two)
         assert_eq!(d(Some(6.0), Some(5.5), false, 0, false), "ottoman_house");
         assert_eq!(d(Some(6.0), Some(5.5), true, 0, true), "ottoman_house");
     }
