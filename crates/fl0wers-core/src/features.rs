@@ -1324,6 +1324,86 @@ pub(crate) fn inside(ring: &[P2], p: P2) -> bool {
 }
 
 /// A ground cover: outline, node, material, colour, lift above ground.
+/// What lies on a square comes out on top of it, lawns there get an edging, and paved squares
+/// their bands (paving.rs).
+fn lay_squares(
+    covers: &mut [Cover],
+    guess: bool,
+    gz: &dyn Fn(f64, f64) -> f64,
+    bins: &mut Bins,
+    counts: &mut BTreeMap<&'static str, usize>,
+) {
+    use crate::paving::{self, ON_SQUARE};
+    let beds = paving::beds(
+        &covers
+            .iter()
+            .map(|c| (&c.0[..], paving::paved(c.1)))
+            .collect::<Vec<_>>(),
+    );
+    let mut edging = Mesh::default();
+    for (i, bed) in beds.iter().enumerate() {
+        let Some(j) = *bed else { continue };
+        // a pitch keeps its place for the lines painted on it: the square is cut open there
+        if covers[i].1.starts_with("ground_sport") {
+            let hole = covers[i].0.clone();
+            if hole.iter().all(|p| inside(&covers[j].0, *p)) {
+                covers[j].0 = cut_holes(std::mem::take(&mut covers[j].0), vec![hole]);
+            }
+            continue;
+        }
+        let c = &mut covers[i];
+        c.4 = if paving::paved(c.1) {
+            c.4.max(ON_SQUARE - 0.004)
+        } else {
+            c.4.max(ON_SQUARE)
+        };
+        let soft = matches!(c.1, "ground_green" | "ground_flowers" | "ground_scrub");
+        if soft && mesh::signed_area(&c.0).abs() > 6.0 {
+            let mut ring = c.0.clone();
+            if mesh::signed_area(&ring) < 0.0 {
+                ring.reverse();
+            }
+            let mut m = Mesh::default();
+            crate::roof::parapet(&ring, 0.0, 0.12, 0.15, &mut m);
+            m.drape(gz);
+            edging.append(&m);
+        }
+    }
+    if !edging.indices.is_empty() {
+        bins.get("lawn_edging", "kerb", [0.72, 0.70, 0.66], 0.9)
+            .append(&edging);
+    }
+    if !guess {
+        return;
+    }
+    for j in 0..covers.len() {
+        let stone = matches!(covers[j].1, "ground_paving" | "ground_sett");
+        if !stone || beds[j].is_some_and(|k| covers[k].1 == covers[j].1) {
+            continue;
+        }
+        let on_it: Vec<&[P2]> = covers
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| *i != j && c.4 >= covers[j].4 && beds[j] != Some(*i))
+            // (of two squares of one kind over each other, the larger one has the bands)
+            .filter(|(i, c)| {
+                let size = |k: usize| mesh::signed_area(&covers[k].0).abs();
+                c.1 != covers[j].1 || (size(*i), *i) > (size(j), j)
+            })
+            .map(|(_, c)| &c.0[..])
+            .collect();
+        let mut m = Mesh::default();
+        let z = |p: P2| gz(p[0], p[1]) + ON_SQUARE;
+        let strip =
+            |a: P2, b: P2, w: f64, z: &dyn Fn(P2) -> f64, m: &mut Mesh| row_strip(a, b, w, z, m);
+        if paving::bands(&covers[j].0, &on_it, &z, &strip, &mut m) {
+            bins.get("paving_bands", "paving", [0.88, 0.86, 0.81], 0.9)
+                .append(&m);
+            *counts.entry(paving::BANDS).or_default() += 1;
+        }
+    }
+}
+
 type Cover = (Vec<P2>, &'static str, &'static str, [f32; 3], f64, Tags);
 
 /// Points in a ring on a jittered grid of `step` metres.
@@ -1530,6 +1610,7 @@ fn photo_label(k: &'static str) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     osm: &OsmData,
     proj: &Projection,
@@ -1537,6 +1618,7 @@ pub fn build(
     clip: Option<[f64; 4]>,
     is_building: &dyn Fn(&Tags) -> bool,
     extra: &[([f64; 2], Tags)],
+    guess_paving: bool,
     claim: &mut dyn FnMut(crate::props::Spot) -> bool,
 ) -> Features {
     let mut f = Features::default();
@@ -1892,6 +1974,15 @@ pub fn build(
             *f.counts.entry("weirs and dams").or_default() += 1;
             continue;
         }
+        if is(t, "barrier", &["chain"]) {
+            let mut m = Mesh::default();
+            for piece in cut(line.clone()) {
+                crate::paving::chain(&piece, gz, &mut m);
+            }
+            bins.get("fences", "fence_metal", C_METAL, 0.9).append(&m);
+            *f.counts.entry("chains on posts").or_default() += 1;
+            continue;
+        }
         if let Some(kind) = t.get("barrier") {
             let (bin, matn, col, th, hh, label): (&str, &str, [f32; 3], f64, f64, &str) = match kind
                 .as_str()
@@ -2150,8 +2241,11 @@ pub fn build(
                 || (is(t, "highway", &["pedestrian", "footway"]) && is(t, "area", &["yes"]))
                 || is(t, "amenity", &["marketplace"])
                 || t.contains_key("area:highway")
+                // (a square of several outlines, or with holes, is a relation)
+                || (is(t, "highway", &["pedestrian"]) && is(t, "type", &["multipolygon"]))
             {
-                return Some(("ground_paving", "paving", C_PAVING, 0.04, "squares"));
+                let (bin, mat, col) = crate::paving::surface(t);
+                return Some((bin, mat, col, crate::paving::SQUARE, "squares"));
             }
             if is(
                 t,
@@ -2562,6 +2656,7 @@ pub fn build(
             *f.counts.entry("football pitches marked").or_default() += 1;
         }
     }
+    lay_squares(&mut covers, guess_paving, gz, &mut bins, &mut f.counts);
     // for headstones: every road and path on the ground (their half width, streets with
     // room for a sidewalk) and every building outline, gathered once
     let has_cemetery = covers.iter().any(|c| c.1 == "ground_cemetery");

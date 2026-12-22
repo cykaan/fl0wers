@@ -186,6 +186,153 @@ pub fn guess_side(
     built * 3 >= n && walked * 3 < n
 }
 
+/// Where a sidewalk stops at a junction: which way its road leaves there, the sidewalk's edge
+/// at the kerb and its far edge, and the side it is on, looking away from the junction.
+#[derive(Debug, Clone, Copy)]
+pub struct End {
+    pub at: (i64, i64),
+    pub out: P2,
+    pub inner: P2,
+    pub outer: P2,
+    pub left: bool,
+}
+
+/// The ends of the sidewalk on one side of `line`, at the cuts for the junctions `nodes` (one
+/// for each of `cuts`).
+pub fn ends(
+    line: &[P2],
+    half: f64,
+    width: f64,
+    sign: f64,
+    cuts: &[(f64, f64)],
+    nodes: &[(i64, i64)],
+    out: &mut Vec<End>,
+) {
+    let total = length(line);
+    for (k, (&(c0, c1), &node)) in cuts.iter().zip(nodes).enumerate() {
+        for (s, way) in [(c0, -1.0), (c1, 1.0)] {
+            // off the line's end, or in the next junction's own gap: no sidewalk there
+            let other = |(j, c): (usize, &(f64, f64))| j != k && s > c.0 && s < c.1;
+            if s < 0.3 || s > total - 0.3 || cuts.iter().enumerate().any(other) {
+                continue;
+            }
+            let (p, n) = at(line, s);
+            let edge = |d: f64| [p[0] + n[0] * sign * d, p[1] + n[1] * sign * d];
+            out.push(End {
+                at: node,
+                out: [n[1] * way, -n[0] * way],
+                inner: edge(half),
+                outer: edge(half + width),
+                left: sign * way > 0.0,
+            });
+        }
+    }
+}
+
+/// How far from a junction the sidewalk on one side of an arm (its left, looking away) must
+/// stop so as not to cross the next arm's, where the two leave at a narrow angle. `way` is the
+/// arm's direction, `far` how far its sidewalk's outer edge lies from the middle.
+pub fn clear_of(way: f64, left: bool, arms: &[f64], far: f64) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    arms.iter()
+        .map(|a| if left { a - way } else { way - a }.rem_euclid(TAU))
+        .filter(|t| (0.05..FRAC_PI_2).contains(t))
+        .map(|t| (far / (t / 2.0).tan() + 0.5).min(60.0))
+        .fold(0.0, f64::max)
+}
+
+/// Where two lines, each a point and a direction, cross.
+fn meet(p: P2, d: P2, q: P2, e: P2) -> Option<P2> {
+    let k = d[0] * e[1] - d[1] * e[0];
+    if k.abs() < 0.17 {
+        return None; // within ten degrees of parallel
+    }
+    let t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / k;
+    Some([p[0] + d[0] * t, p[1] + d[1] * t])
+}
+
+/// Take the sidewalks round the corners of junctions, where two neighbouring roads both have
+/// one on the side they share. `arms` are the directions of all the roads at each junction: no
+/// corner reaches over a road between the two. Returns metres drawn.
+pub fn round_corners(
+    ends: &[End],
+    arms: &HashMap<(i64, i64), Vec<f64>>,
+    z: &dyn Fn(f64, f64) -> f64,
+    top: &mut Mesh,
+    kerb: &mut Mesh,
+) -> f64 {
+    use std::f64::consts::TAU;
+    let mut at: std::collections::BTreeMap<(i64, i64), Vec<&End>> = Default::default();
+    for e in ends {
+        at.entry(e.at).or_default().push(e);
+    }
+    let turn = |from: f64, to: f64| (to - from).rem_euclid(TAU);
+    let near = |a: f64, b: f64| turn(a, b).min(turn(b, a));
+    let mut done = 0.0;
+    for (node, here) in at {
+        let Some(arms) = arms.get(&node) else {
+            continue;
+        };
+        // the arm an end belongs to: the one nearest to its own direction
+        let arm = |e: &End| {
+            let a = e.out[1].atan2(e.out[0]);
+            arms.iter()
+                .copied()
+                .min_by(|x, y| near(*x, a).total_cmp(&near(*y, a)))
+                .filter(|x| near(*x, a) < 0.5)
+        };
+        for a in here.iter().filter(|e| e.left) {
+            let Some(from) = arm(a) else { continue };
+            let Some(next) = arms
+                .iter()
+                .copied()
+                .filter(|x| near(*x, from) > 0.05)
+                .min_by(|x, y| turn(from, *x).total_cmp(&turn(from, *y)))
+            else {
+                continue;
+            };
+            let wide = turn(from, next);
+            let Some(b) = here
+                .iter()
+                .find(|e| !e.left && arm(e).is_some_and(|x| near(x, next) < 0.05))
+            else {
+                continue;
+            };
+            if !(0.35..4.0).contains(&wide) {
+                continue;
+            }
+            // each edge bends where the two straight ones would meet
+            let bend = |p: P2, q: P2| -> P2 {
+                let mid = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
+                let gap = (q[0] - p[0]).hypot(q[1] - p[1]);
+                meet(p, a.out, q, b.out)
+                    .filter(|c| (c[0] - mid[0]).hypot(c[1] - mid[1]) < 1.5 * gap)
+                    .unwrap_or(mid)
+            };
+            let (ci, co) = (bend(a.inner, b.inner), bend(a.outer, b.outer));
+            const N: usize = 6;
+            let on = |p: P2, c: P2, q: P2, k: usize| -> P2 {
+                let t = k as f64 / N as f64;
+                let w = [(1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t];
+                [
+                    w[0] * p[0] + w[1] * c[0] + w[2] * q[0],
+                    w[0] * p[1] + w[1] * c[1] + w[2] * q[1],
+                ]
+            };
+            let p = |q: P2, up: f64| [q[0] as f32, q[1] as f32, (z(q[0], q[1]) + up) as f32];
+            for k in 0..N {
+                let (i0, i1) = (on(a.inner, ci, b.inner, k), on(a.inner, ci, b.inner, k + 1));
+                let (o0, o1) = (on(a.outer, co, b.outer, k), on(a.outer, co, b.outer, k + 1));
+                top.quad(p(o0, KERB), p(o1, KERB), p(i1, KERB), p(i0, KERB));
+                kerb.quad(p(i1, 0.0), p(i0, 0.0), p(i0, KERB), p(i1, KERB));
+                kerb.quad(p(o0, -0.05), p(o1, -0.05), p(o1, KERB), p(o0, KERB));
+                done += (i1[0] - i0[0]).hypot(i1[1] - i0[1]);
+            }
+        }
+    }
+    done
+}
+
 /// Draw a sidewalk on one side (`sign` +1 left, -1 right) of the road centre line `line`, the
 /// road `half` wide each side, leaving out the stretches in `cuts`. `z` is the road surface
 /// height. Returns metres drawn.
@@ -199,6 +346,7 @@ pub fn draw(
     z: &dyn Fn(f64, f64) -> f64,
     top: &mut Mesh,
     kerb: &mut Mesh,
+    gutter: &mut Mesh,
 ) -> f64 {
     // a node repeated in place would hide the bend from the mitre and the corner piece
     let mut pts: Vec<P2> = Vec::with_capacity(line.len());
@@ -298,6 +446,13 @@ pub fn draw(
                 };
                 let (i0, i1) = (xy(t0 + si, half), xy(t1 - ei, half));
                 let (o0, o1) = (xy(t0 + so, half + width), xy(t1 - eo, half + width));
+                // the gutter: a strip of concrete on the road along the kerb
+                let (g0, g1) = (xy(t0 + si, half - 0.35), xy(t1 - ei, half - 0.35));
+                if sign > 0.0 {
+                    gutter.quad(p(g0, 0.008), p(g1, 0.008), p(i1, 0.008), p(i0, 0.008));
+                } else {
+                    gutter.quad(p(g1, 0.008), p(g0, 0.008), p(i0, 0.008), p(i1, 0.008));
+                }
                 // top, wound counter-clockwise seen from above on either side
                 if sign > 0.0 {
                     top.quad(p(i0, KERB), p(i1, KERB), p(o1, KERB), p(o0, KERB));
@@ -458,7 +613,17 @@ mod tests {
         // east, then north: the open wedge is on the right (south-east) side
         let line = [[0.0, 0.0], [30.0, 0.0], [30.0, 30.0]];
         let (mut top, mut kerb) = (Mesh::default(), Mesh::default());
-        draw(&line, 4.0, 2.0, -1.0, &[], &|_, _| 0.0, &mut top, &mut kerb);
+        draw(
+            &line,
+            4.0,
+            2.0,
+            -1.0,
+            &[],
+            &|_, _| 0.0,
+            &mut top,
+            &mut kerb,
+            &mut Mesh::default(),
+        );
         // a top vertex on the diagonal, 6 m out from the bend
         let d = 6.0 / 2f64.sqrt();
         assert!(
@@ -470,7 +635,17 @@ mod tests {
         assert!(top.normals.iter().all(|n| n[2] > 0.99));
         // the inside of the bend (left) gets no extra piece
         let (mut t2, mut k2) = (Mesh::default(), Mesh::default());
-        draw(&line, 4.0, 2.0, 1.0, &[], &|_, _| 0.0, &mut t2, &mut k2);
+        draw(
+            &line,
+            4.0,
+            2.0,
+            1.0,
+            &[],
+            &|_, _| 0.0,
+            &mut t2,
+            &mut k2,
+            &mut Mesh::default(),
+        );
         assert_eq!(t2.indices.len(), 2 * 6, "two straight pieces only");
         // and they meet on the bisector, not overlapping: both end at (26, 4) and (24, 6)
         for c in [[26.0f32, 4.0], [24.0, 6.0]] {
@@ -486,14 +661,69 @@ mod tests {
     }
 
     #[test]
+    fn the_sidewalk_turns_the_corner_of_a_crossing() {
+        // roads from the middle to the east and the north, 8 m wide, sidewalks 2 m
+        let mut e = Vec::new();
+        let node = (0, 0);
+        for (line, sign) in [
+            ([[0.0, 0.0], [50.0, 0.0]], 1.0),
+            ([[0.0, 0.0], [0.0, 50.0]], -1.0),
+        ] {
+            ends(&line, 4.0, 2.0, sign, &[(-7.0, 7.0)], &[node], &mut e);
+        }
+        assert_eq!(e.len(), 2);
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let (mut top, mut kerb) = (Mesh::default(), Mesh::default());
+        let mut go = |arms: Vec<f64>| {
+            let arms = [(node, arms)].into_iter().collect();
+            round_corners(&e, &arms, &|_, _| 0.0, &mut top, &mut kerb)
+        };
+        // a road between the two: no corner over it
+        assert_eq!(go(vec![0.0, quarter / 2.0, quarter]), 0.0);
+        assert!(go(vec![0.0, quarter, -quarter]) > 3.0);
+        assert!(top.normals.iter().all(|n| n[2] > 0.99));
+        // it joins both ends and keeps off either road
+        for want in [[7.0f32, 4.0], [7.0, 6.0], [4.0, 7.0], [6.0, 7.0]] {
+            let hit = |p: &[f32; 3]| (p[0] - want[0]).hypot(p[1] - want[1]) < 1e-3;
+            assert!(top.positions.iter().any(hit), "{want:?}");
+        }
+        assert!(top.positions.iter().all(|p| p[0] > 3.99 && p[1] > 3.99));
+        // a narrow fork: the two outer edges (6 m out) are clear of each other
+        let t = 0.4f64;
+        let r = clear_of(0.0, true, &[0.0, t, 3.0], 6.0);
+        assert!(r * (t / 2.0).tan() > 6.0 && r < 60.0);
+        assert_eq!(clear_of(0.0, false, &[0.0, t, 3.0], 6.0), 0.0);
+    }
+
+    #[test]
     fn a_repeated_node_does_not_hide_the_bend() {
         let plain = [[0.0, 0.0], [30.0, 0.0], [30.0, 30.0]];
         let twice = [[0.0, 0.0], [30.0, 0.0], [30.0, 0.0], [30.0, 30.0]];
         for sign in [1.0, -1.0] {
             let (mut a, mut ak) = (Mesh::default(), Mesh::default());
             let (mut b, mut bk) = (Mesh::default(), Mesh::default());
-            draw(&plain, 4.0, 2.0, sign, &[], &|_, _| 0.0, &mut a, &mut ak);
-            draw(&twice, 4.0, 2.0, sign, &[], &|_, _| 0.0, &mut b, &mut bk);
+            draw(
+                &plain,
+                4.0,
+                2.0,
+                sign,
+                &[],
+                &|_, _| 0.0,
+                &mut a,
+                &mut ak,
+                &mut Mesh::default(),
+            );
+            draw(
+                &twice,
+                4.0,
+                2.0,
+                sign,
+                &[],
+                &|_, _| 0.0,
+                &mut b,
+                &mut bk,
+                &mut Mesh::default(),
+            );
             assert_eq!(a.positions, b.positions);
         }
     }
@@ -511,6 +741,7 @@ mod tests {
             &|_, _| 0.0,
             &mut top,
             &mut kerb,
+            &mut Mesh::default(),
         );
         assert!((m - 40.0).abs() < 1e-9);
         // the top faces up and lies on the right (south) side, 4-6 m out, 15 cm up

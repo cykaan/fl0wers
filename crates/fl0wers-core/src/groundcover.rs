@@ -168,15 +168,40 @@ struct Taken {
 const CELL: f64 = 4.0;
 
 impl Taken {
-    fn of(scene: &Scene, lo: P2, hi: P2) -> Taken {
+    fn blank(lo: P2, hi: P2) -> Taken {
         let nx = ((hi[0] - lo[0]) / CELL).ceil().max(1.0) as usize;
         let ny = ((hi[1] - lo[1]) / CELL).ceil().max(1.0) as usize;
-        let mut t = Taken {
+        Taken {
             lo,
             nx,
             ny,
             cells: vec![false; nx * ny],
+        }
+    }
+
+    /// The cells open water lies on.
+    fn by_water(scene: &Scene, lo: P2, hi: P2) -> Taken {
+        let mut t = Taken::blank(lo, hi);
+        for part in &scene.parts {
+            if part.name.starts_with("ground_water") || part.name.starts_with("ground_sea") {
+                t.mark_mesh(&part.mesh);
+            }
+        }
+        t
+    }
+
+    fn mark_mesh(&mut self, m: &Mesh) {
+        let at = |i: u32| {
+            let q = m.positions[i as usize];
+            [q[0] as f64, q[1] as f64]
         };
+        for tri in m.indices.chunks(3).filter(|t| t.len() == 3) {
+            self.mark(&[at(tri[0]), at(tri[1]), at(tri[2])]);
+        }
+    }
+
+    fn of(scene: &Scene, lo: P2, hi: P2) -> Taken {
+        let mut t = Taken::blank(lo, hi);
         for part in &scene.parts {
             // the ground itself, and trees (grass grows under them), do not take ground
             // what never touches the ground (windows, insides, paint on roads already marked,
@@ -203,15 +228,7 @@ impl Taken {
             {
                 continue;
             }
-            let m = &part.mesh;
-            let at = |i: u32| {
-                let q = m.positions[i as usize];
-                [q[0] as f64, q[1] as f64]
-            };
-            for k in (0..m.indices.len() / 3).map(|k| 3 * k) {
-                let tri = &m.indices[k..k + 3];
-                t.mark(&[at(tri[0]), at(tri[1]), at(tri[2])]);
-            }
+            t.mark_mesh(&part.mesh);
         }
         // props (fountains, statues, kiosks) live in their own sets, placed by instance: mark
         // each one's footprint, turned and moved to where it stands
@@ -420,6 +437,128 @@ pub fn patches(
     (parts, counts)
 }
 
+pub const YARDS: &str =
+    "square metres of paved ground between town buildings, guessed (--no-guessed-paving)";
+
+/// The hard ground of a built-up quarter: yards, passages and forecourts, where the map draws
+/// nothing between buildings that stand close together. It lies under every other surface, so
+/// only what is left bare shows it. A guess: a quarter of the ground within 30 m built on, and
+/// four buildings or more within 54 m. Kept off the water. None where nothing is that dense.
+pub fn yards(
+    scene: &Scene,
+    outlines: &[&[P2]],
+    lo: P2,
+    hi: P2,
+    gz: &dyn Fn(f64, f64) -> f64,
+    terrain: bool,
+) -> Option<(Part, usize)> {
+    const REACH: usize = 7; // cells: 30 m each way
+    const BUILT: f32 = 0.24;
+    const WIDER: usize = 13; // for counting them: 54 m
+    const SEVERAL: f32 = 3.5;
+    let (area_lo, area_hi) = (lo, hi);
+    let lo = [(lo[0] / 44.0).floor() * 44.0, (lo[1] / 44.0).floor() * 44.0];
+    let water = Taken::by_water(scene, lo, hi);
+    let (nx, ny) = (water.nx, water.ny);
+    let mut off = water.cells;
+    let (mut built, mut count) = (vec![0f32; nx * ny], vec![0f32; nx * ny]);
+    let mid = |c: usize, r: usize| {
+        [
+            lo[0] + (c as f64 + 0.5) * CELL,
+            lo[1] + (r as f64 + 0.5) * CELL,
+        ]
+    };
+    for r in 0..ny {
+        for c in 0..nx {
+            let p = mid(c, r);
+            if (0..2).any(|k| p[k] - CELL / 2.0 < area_lo[k] || p[k] + CELL / 2.0 > area_hi[k]) {
+                off[r * nx + c] = true;
+            }
+        }
+    }
+    for ring in outlines.iter().filter(|r| r.len() > 2) {
+        let (mut a, mut b) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in ring.iter() {
+            for k in 0..2 {
+                a[k] = a[k].min(p[k]);
+                b[k] = b[k].max(p[k]);
+            }
+        }
+        let cell = |v: f64, k: usize, n: usize| {
+            (((v - lo[k]) / CELL).floor().max(0.0) as usize).min(n.saturating_sub(1))
+        };
+        if b[0] < lo[0] || b[1] < lo[1] || a[0] > area_hi[0] || a[1] > area_hi[1] {
+            continue;
+        }
+        for r in cell(a[1], 1, ny)..=cell(b[1], 1, ny) {
+            for c in cell(a[0], 0, nx)..=cell(b[0], 0, nx) {
+                if crate::roof::contains(ring, mid(c, r)) {
+                    built[r * nx + c] = 1.0;
+                }
+            }
+        }
+        // (sheds and kiosks do not make a town)
+        if crate::mesh::signed_area(ring).abs() > 40.0 {
+            let (x, y) = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+            count[cell(y, 1, ny) * nx + cell(x, 0, nx)] += 1.0;
+        }
+    }
+    let share = around(&built, nx, ny, REACH);
+    let several = around(&count, nx, ny, WIDER);
+    let side = (2 * REACH + 1) as f32;
+    let far = distances(&off, nx, ny);
+    let v: Vec<[f32; 4]> = (0..nx * ny)
+        .map(|k| {
+            [
+                (share[k] / (side * side) - BUILT) * 100.0,
+                (several[k] - SEVERAL) * 4.0,
+                (far[k] - 0.7) * CELL as f32,
+                1.0,
+            ]
+        })
+        .collect();
+    let g = Grid {
+        lo: mid(0, 0),
+        nx,
+        ny,
+        step: CELL,
+    };
+    let lift = if terrain { 0.03 } else { 0.012 };
+    let run = if terrain { 1 } else { usize::MAX };
+    let mesh = surface(&g, &v, run, &|x, y| gz(x, y) + lift);
+    let m2 = crate::contour::area(&mesh) as usize;
+    (m2 > 0).then(|| {
+        let part = Part {
+            name: "ground_yards".into(),
+            material: crate::build::material("yard", [0.60, 0.58, 0.53], 1.0),
+            mesh,
+        };
+        (part, m2)
+    })
+}
+
+/// The sum of `v` over the square of cells `reach` each way round every cell.
+fn around(v: &[f32], nx: usize, ny: usize, reach: usize) -> Vec<f32> {
+    let pass = |v: &[f32], n: usize, lines: usize, at: &dyn Fn(usize, usize) -> usize| {
+        let mut out = vec![0f32; v.len()];
+        for l in 0..lines {
+            let mut sum: f32 = (0..reach.min(n)).map(|i| v[at(i, l)]).sum();
+            for i in 0..n {
+                if i + reach < n {
+                    sum += v[at(i + reach, l)];
+                }
+                if i > reach {
+                    sum -= v[at(i - reach - 1, l)];
+                }
+                out[at(i, l)] = sum;
+            }
+        }
+        out
+    };
+    let h = pass(v, nx, ny, &|i, l| l * nx + i);
+    pass(&h, ny, nx, &|i, l| i * nx + l)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,6 +573,34 @@ mod tests {
         assert!(nature(3.0, -6.0, 0.3, true)[1] < DRY);
         // the same spot with no terrain: only the noise
         assert_eq!(nature(35.0, 0.0, 0.9, false), [-1.0, 0.9]);
+    }
+
+    #[test]
+    fn close_buildings_have_hard_ground_between_them() {
+        let scene = Scene::default();
+        let block =
+            |x: f64, y: f64| vec![[x, y], [x + 16.0, y], [x + 16.0, y + 16.0], [x, y + 16.0]];
+        let grid = |apart: f64, n: usize| -> Vec<Vec<P2>> {
+            (0..n * n)
+                .map(|k| block((k % n) as f64 * apart, (k / n) as f64 * apart))
+                .collect()
+        };
+        let m2 = |b: &[Vec<P2>]| {
+            let b: Vec<&[P2]> = b.iter().map(|r| &r[..]).collect();
+            yards(&scene, &b, [-60.0; 2], [200.0; 2], &|_, _| 0.0, false).map_or(0, |y| y.1)
+        };
+        assert!(m2(&grid(24.0, 6)) > 5000, "{}", m2(&grid(24.0, 6)));
+        // villas far apart, and one great hall on its own, stand on open ground
+        assert_eq!(m2(&grid(50.0, 4)), 0);
+        assert_eq!(
+            m2(&[vec![[0.0; 2], [90.0, 0.0], [90.0; 2], [0.0, 90.0]]]),
+            0
+        );
+        // the running sum is the plain one
+        let v: Vec<f32> = (0..35).map(|k| (k % 4) as f32).collect();
+        let s = around(&v, 7, 5, 2);
+        let plain: f32 = (0..=3).flat_map(|r| &v[r * 7 + 1..r * 7 + 6]).sum();
+        assert_eq!(s[7 + 3], plain);
     }
 
     #[test]

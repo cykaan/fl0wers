@@ -34,6 +34,7 @@ pub mod lattice;
 pub mod mesh;
 pub mod openings;
 pub mod osm;
+mod paving;
 pub mod piap;
 pub mod pier;
 pub mod play;
