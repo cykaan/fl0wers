@@ -1478,7 +1478,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     _ => "",
                 };
                 println!(
-                    "  guessed: {}; --no-guessed-styles leaves them out (plain, or old houses in a historic quarter)",
+                    "  guessed: {}; --no-guessed-styles draws them plain (or as old houses in a historic quarter)",
                     guessed
                         .iter()
                         .map(|(s, n)| format!("{n} {s} ({})", what(s)))
