@@ -472,21 +472,21 @@ Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road spl
 
 ### The README demo GIF (docs/fl0wers_demo.gif)
 
-Rendered on 22 Dec 2026 with v0.11.1 from live OpenStreetMap data, one preview per place (the
+Rendered on 22 Dec 2026 with v0.11.2 from live OpenStreetMap data, one preview per place (the
 Sultanahmet orbit is 60 previews, `iso:150` to `iso:268` in 2-degree steps, with
-`--radius 300 --focus 41.0054,28.9768,200`). Times are the best of three runs of
+`--radius 300 --focus 41.0054,28.9768,200`). Times are the best of ten runs of
 `build --at ... --radius ... -o level.glb` once the map and heights were cached, on 2 cores:
 
 | Place | Command (plus `--size 1080 -p frame.png`) | Buildings | Time |
 | --- | --- | --- | --- |
-| Sultanahmet | `build --at 41.0054,28.9768 --radius 225 --focus 41.0054,28.9768,150 --view iso:200` | 234 | 0.27 s |
-| Hagia Sophia | `build --at 41.0086,28.9802 --radius 210 --focus 41.0086,28.9802,140 --view iso:150` | 130 | 0.20 s |
-| Galata | `build --at 41.0256,28.9742 --radius 210 --focus 41.0256,28.9742,140 --view iso:160` | 439 | 0.23 s |
-| Kadıköy | `build --at 40.9905,29.0255 --radius 225 --focus 40.9905,29.0255,150 --view iso:200` | 727 | 0.30 s |
-| Ortaköy | `build --at 41.0473,29.0270 --radius 195 --focus 41.0473,29.0270,130 --view iso:300` | 86 | 0.11 s |
-| Levent | `build --at 41.0790,29.0110 --radius 330 --focus 41.0790,29.0110,220 --view iso:30` | 281 | 0.25 s |
-| Kızılay | `build --at 39.9208,32.8541 --radius 240 --focus 39.9208,32.8541,160 --view iso:40 --season autumn` | 196 | 0.18 s |
-| Venice | `build --at 45.4343,12.3395 --radius 195 --focus 45.4343,12.3395,130 --view iso:300` | 173 | 0.39 s |
+| Sultanahmet | `build --at 41.0054,28.9768 --radius 225 --focus 41.0054,28.9768,150 --view iso:200` | 234 | 0.17 s |
+| Hagia Sophia | `build --at 41.0086,28.9802 --radius 210 --focus 41.0086,28.9802,140 --view iso:150` | 132 | 0.16 s |
+| Galata | `build --at 41.0256,28.9742 --radius 210 --focus 41.0256,28.9742,140 --view iso:160` | 439 | 0.29 s |
+| Kadıköy | `build --at 40.9905,29.0255 --radius 225 --focus 40.9905,29.0255,150 --view iso:200` | 729 | 0.35 s |
+| Ortaköy | `build --at 41.0473,29.0270 --radius 195 --focus 41.0473,29.0270,130 --view iso:300` | 86 | 0.08 s |
+| Levent | `build --at 41.0790,29.0110 --radius 330 --focus 41.0790,29.0110,220 --view iso:30` | 283 | 0.24 s |
+| Kızılay | `build --at 39.9208,32.8541 --radius 240 --focus 39.9208,32.8541,160 --view iso:40 --season autumn` | 196 | 0.16 s |
+| Venice | `build --at 45.4343,12.3395 --radius 195 --focus 45.4343,12.3395,130 --view iso:300` | 214 | 0.41 s |
 
 Two frames were taken from a wider level, so the sea and the streets behind fill the picture:
 Ortaköy with `--radius 450`, Levent with `--radius 700 --focus 41.0795,29.0112,260`. The first
