@@ -715,7 +715,9 @@ impl Server {
                     build::Projection::new(lv.stats.centre[0], lv.stats.centre[1]).xy(lat, lon);
                 Some(([xy[0] as f32, xy[1] as f32], r as f32))
             }
-            _ => None,
+            None => None,
+            Some(f) if f.is_null() => None,
+            Some(_) => return Err("focus is an object: {\"lat\", \"lon\", \"radius_m\"}".into()),
         };
         let png = render::to_png(
             &render::render_focus(&lv.scene, view, size, focus),
@@ -914,9 +916,9 @@ fn size_of(a: &Value) -> Result<u32, String> {
 
 fn report(st: &Stats) -> String {
     let mut s = format!(
-        "{} buildings ({} parts, {} courtyards), {} roads ({:.2} km), {} trees; {} triangles; level size {:.0} x {:.0} x {:.0} m.\nHeights: {} from height tag, {} from building:levels, {} from another dataset, {} guessed by footprint (town blocks), {} default.\nRoofs: {}.",
+        "{} buildings ({} parts, {} courtyards), {} roads ({:.2} km), {} trees; {} triangles; level size {:.0} x {:.0} x {:.0} m.\nHeights: {} from height tag, {} from building:levels, {} from another dataset, {} measured from above (height grid), {} guessed by footprint (town blocks), {} default.\nRoofs: {}.",
         st.buildings, st.building_parts, st.courtyards, st.roads, st.road_km, st.trees, st.tris,
-        st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_from_dataset, st.heights_town_guessed, st.heights_default,
+        st.size_m[0], st.size_m[1], st.size_m[2], st.heights_from_tag, st.heights_from_levels, st.heights_from_dataset, st.heights_from_grid, st.heights_town_guessed, st.heights_default,
         st.roofs.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
     );
     if let Some(r) = &st.ruin {
@@ -1370,6 +1372,13 @@ mod tests {
         assert!(dir.join("t1.glb").exists() && dir.join("t1.png").exists());
         let r = s.handle(&call("render_level", json!({"name": "t1", "view": "top", "size": 128, "focus": {"lat": 38.3501, "lon": 38.3101}}))).unwrap();
         assert_eq!(r["result"]["isError"], false, "{r}");
+        let r = s
+            .handle(&call(
+                "render_level",
+                json!({"name": "t1", "focus": "38.3501,38.3101,40"}),
+            ))
+            .unwrap();
+        assert_eq!(r["result"]["isError"], true, "a focus it cannot read");
         let r = s
             .handle(&call("render_level", json!({"name": "nope"})))
             .unwrap();

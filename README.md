@@ -24,7 +24,7 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
   <sub>Sultanahmet, Hagia Sophia, Galata, Kadıköy, Ortaköy and Levent in Istanbul, Kızılay in Ankara with autumn trees (<code>--season autumn</code>), and Venice. Each was built in 0.1-0.4 s once its map is downloaded. Map data © OpenStreetMap contributors.</sub>
 </p>
 
-> **Status: complete.** v0.11.1 is the finished version of Fl0wers. It is kept working (fixes and
+> **Status: complete.** v0.11.2 is the finished version of Fl0wers. It is kept working (fixes and
 > security updates), but its maintainer adds no new features. The open work in
 > [ROADMAP.md](ROADMAP.md) (Turkey's modern styles, learning style from street photos) is left to
 > other contributors: pick it up, pull requests are welcome. Replies may take a while.

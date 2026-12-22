@@ -1,6 +1,6 @@
 # Fl0wers roadmap: draw every kind of building in its own style
 
-> **Open to contributors.** Fl0wers is complete as of v0.11.1 and its maintainer adds no new
+> **Open to contributors.** Fl0wers is complete as of v0.11.2 and its maintainer adds no new
 > features. The phases below that are still open (Phase 3, Turkey's modern range, and Phase 5,
 > learning style from photos, beyond its first step) are left for other contributors to take on;
 > their gates and measures stay as written. Open an issue saying which part you take, then a pull
