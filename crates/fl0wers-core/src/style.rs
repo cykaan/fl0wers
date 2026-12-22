@@ -1201,7 +1201,7 @@ fn palace(t: &Tags) -> Option<(f32, &'static str)> {
     if get("building") == Some("palace") {
         return Some((0.85, "building=palace"));
     }
-    if historic == Some("palace") || matches!(get("castle_type"), Some("palace" | "stately")) {
+    if historic == Some("palace") || get("castle_type") == Some("palace") {
         return Some((0.8, "a palace by its historic tags"));
     }
     // by name, where it is a sight too: a courthouse is an "Adalet Sarayı", a hall for
@@ -1210,6 +1210,8 @@ fn palace(t: &Tags) -> Option<(f32, &'static str)> {
     let name = get("name").unwrap_or_default().to_lowercase();
     let named = [
         "sarayı",
+        "sarayi", // (from capitals: I is lowered to i)
+        "kasri",
         "kasrı",
         "palacio real",
         "palazzo reale",
@@ -2067,6 +2069,7 @@ mod tests {
         assert_eq!(d(&[("building", "palace")], None, 900.0), "palace");
         let named = |n, k, v| d(&[("building", "yes"), ("name", n), (k, v)], None, 900.0);
         assert_eq!(named("Beylerbeyi Sarayı", "tourism", "museum"), "palace");
+        assert_eq!(named("TOPKAPI SARAYI", "historic", "yes"), "palace");
         assert_ne!(named("Düğün Sarayı", "amenity", "events_venue"), "palace");
         // a kiosk in the gardens, and what says what it is, are not palaces
         assert_ne!(d(&[("building", "yes")], Some("palace"), 12.0), "palace");
