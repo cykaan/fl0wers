@@ -81,7 +81,8 @@ OPTIONS:
       --flat-water           keep water at street level (without terrain it otherwise lies
                              0.9 m lower, between quays and banks)
       --no-guessed-minarets   leave the slim round parts of a mosque that say nothing of
-                              themselves as plain towers (otherwise they are minarets)
+                              themselves as plain towers (otherwise they are minarets),
+                              and give great mosques mapped with no minaret none
       --no-guessed-paving     leave paved squares without bands of another stone,
                               and the ground between close town buildings bare
       --no-guessed-big-roofs  leave the large flat roofs of malls, works and warehouses

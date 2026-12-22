@@ -1756,6 +1756,17 @@ pub(crate) mod tests {
         let laid = |st: &Stats| st.features.get(ottoman::COUNT).copied();
         let (_, st) = build_from_osm(&osm(41.0), &BuildOptions::default()).unwrap();
         assert_eq!((laid(&st), st.outlines_hidden_by_parts), (Some(1), 1));
+        // with none in the map, two are given; not where they are switched off
+        let given = |st: &Stats| st.features.get(ottoman::MINARETS).copied();
+        assert_eq!(given(&st), None);
+        let none = osm(41.0).replace(r#"<tag k="tower:type" v="minaret"/>"#, "");
+        let (_, two) = build_from_osm(&none, &BuildOptions::default()).unwrap();
+        assert_eq!((given(&two), two.roofs["cone"]), (Some(2), 2));
+        let without = BuildOptions {
+            guess_minarets: false,
+            ..Default::default()
+        };
+        assert_eq!(given(&build_from_osm(&none, &without).unwrap().1), None);
         // the fountain house in the court stays
         let bare = osm(41.0).replace(r#"<tag k="building:part" v="yes"/>"#, "");
         let (_, without) = build_from_osm(&bare, &BuildOptions::default()).unwrap();
