@@ -19,12 +19,12 @@ const MID_FROM: f32 = 6.0;
 const DEEP_FROM: f32 = 20.0;
 
 /// The parts that are open water.
-fn is_water(name: &str) -> bool {
+pub fn is_water(name: &str) -> bool {
     name == "ground_water" || name == "ground_sea"
 }
 
 /// Marsh, mud, sand and rock lie over the sea where the tide covers them: no open water.
-fn is_shoal(name: &str) -> bool {
+pub fn is_shoal(name: &str) -> bool {
     matches!(
         name,
         "ground_wetland" | "ground_mud" | "ground_sand" | "ground_outcrop"
@@ -40,8 +40,12 @@ pub fn depths(
     hi: P2,
     gz: &dyn Fn(f64, f64) -> f64,
     terrain: Option<&mut Mesh>,
+    plan: Option<&crate::banks::Plan>,
 ) -> Vec<Part> {
     let flat = terrain.is_none();
+    if let Some(p) = plan {
+        return on_plan(p);
+    }
     let step = ((hi[0] - lo[0]).max(hi[1] - lo[1]) / 900.0).max(2.0);
     // anchored to whole steps of the level's frame, not to its edge
     let lo = [(lo[0] / step).floor() * step, (lo[1] / step).floor() * step];
@@ -149,6 +153,61 @@ pub fn depths(
     out
 }
 
+/// The same over water that lies below the ground (banks.rs), from its plan. The shore is
+/// left to the banks; past the end of the map data the water itself is added.
+fn on_plan(p: &crate::banks::Plan) -> Vec<Part> {
+    use crate::features::C_WATER;
+    let z = 0.05 - crate::banks::SINK;
+    let c = p.clip;
+    let past = |k: usize| {
+        let q = p.g.at(k % p.g.nx, k / p.g.nx);
+        (c[0] - q[0])
+            .max(c[1] - q[1])
+            .max(q[0] - c[2])
+            .max(q[1] - c[3]) as f32
+    };
+    let band =
+        |from: f32, to: f32| -> Vec<[f32; 2]> { p.d.iter().map(|d| [d - from, to - d]).collect() };
+    let beyond = (0..p.d.len())
+        .map(|k| [p.d[k] + 0.6, past(k) + 0.5])
+        .collect();
+    [
+        // under the bank's line, which the water's own outline meets only roughly
+        (
+            "ground_water_edge",
+            "water",
+            C_WATER,
+            band(-0.6, 0.8),
+            -0.02,
+        ),
+        ("ground_water_past", "water", C_WATER, beyond, -0.02),
+        (
+            "ground_water_mid",
+            "water_mid",
+            MID,
+            band(MID_FROM, DEEP_FROM),
+            0.03,
+        ),
+        (
+            "ground_water_deep",
+            "water_deep",
+            DEEP,
+            band(DEEP_FROM, 1e9),
+            0.03,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, mat, col, v, up): (_, _, _, Vec<[f32; 2]>, f64)| {
+        let mesh = surface(&p.g, &v, usize::MAX, &|_, _| z + up);
+        (!mesh.indices.is_empty()).then(|| Part {
+            name: name.into(),
+            material: crate::build::material(mat, col, 0.1),
+            mesh,
+        })
+    })
+    .collect()
+}
+
 /// Set the cells whose middle lies in the triangle (in cells, middles on whole numbers) to its
 /// height there; the higher one where two meet.
 fn mark(cells: &mut [f32], nx: usize, ny: usize, p: &[[f64; 3]; 3]) -> bool {
@@ -226,7 +285,14 @@ mod tests {
             }],
             ..Default::default()
         };
-        let parts = depths(&scene, [-100.0, -100.0], [100.0, 100.0], &|_, _| 0.0, None);
+        let parts = depths(
+            &scene,
+            [-100.0, -100.0],
+            [100.0, 100.0],
+            &|_, _| 0.0,
+            None,
+            None,
+        );
         let size = |n: &str| {
             let p = parts.iter().find(|p| p.name == n).unwrap();
             let (lo, hi) = p.mesh.bounds().unwrap();
@@ -239,7 +305,14 @@ mod tests {
         assert!(near(size("ground_shore"), (125.0, 85.0)));
         // a bed that reaches through the water is let down under it, and only there
         let mut bed = crate::mesh::ground_grid([-90.0; 2], [90.0; 2], 10.0, |_, _| 0.3);
-        depths(&scene, [-100.0; 2], [100.0; 2], &|_, _| 0.3, Some(&mut bed));
+        depths(
+            &scene,
+            [-100.0; 2],
+            [100.0; 2],
+            &|_, _| 0.3,
+            Some(&mut bed),
+            None,
+        );
         for q in &bed.positions {
             let inside = q[0].abs() < 58.0 && q[1].abs() < 38.0;
             let outside = q[0].abs() > 62.0 || q[1].abs() > 42.0;
@@ -247,6 +320,14 @@ mod tests {
             assert!(!outside || q[2] == 0.3, "{q:?}");
         }
         // no water, nothing
-        assert!(depths(&Scene::default(), [0.0; 2], [50.0; 2], &|_, _| 0.0, None).is_empty());
+        assert!(depths(
+            &Scene::default(),
+            [0.0; 2],
+            [50.0; 2],
+            &|_, _| 0.0,
+            None,
+            None
+        )
+        .is_empty());
     }
 }

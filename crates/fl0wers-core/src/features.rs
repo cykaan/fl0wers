@@ -1921,7 +1921,19 @@ pub fn build(
                 let dense = mesh::densify_on(&piece, 3.0, gz);
                 let mut m = mesh::ribbon(&dense, wd, 0.06);
                 m.drape(gz);
-                bins.get("ground_water", "water", C_WATER, 0.1).append(&m);
+                // on a slope the ground's facets would cut through it: higher where it is steep
+                m.drape(|x, y| {
+                    let dx = gz(x + 5.0, y) - gz(x - 5.0, y);
+                    let dy = gz(x, y + 5.0) - gz(x, y - 5.0);
+                    (0.06 * dx.hypot(dy)).min(0.45)
+                });
+                // (a stream too narrow for a bank of its own)
+                let bin = if wd < 3.0 {
+                    "ground_stream"
+                } else {
+                    "ground_water"
+                };
+                bins.get(bin, "water", C_WATER, 0.1).append(&m);
                 if lined && dense.len() >= 2 {
                     let wall = (wd * 0.06).clamp(0.15, 0.4);
                     let kerb = bins.get("canal_sides", "concrete", [0.62, 0.61, 0.58], 0.9);
@@ -1981,11 +1993,13 @@ pub fn build(
                     "swimming pools",
                 ));
             }
+            if is(t, "amenity", &["fountain"]) {
+                return Some(("ground_basin", "water", C_WATER, 0.05, "water areas"));
+            }
             if is(t, "natural", &["water"])
                 || t.contains_key("water")
                 || is(t, "landuse", &["reservoir", "basin"])
                 || is(t, "leisure", &["swimming_pool"])
-                || is(t, "amenity", &["fountain"])
             {
                 return Some(("ground_water", "water", C_WATER, 0.05, "water areas"));
             }
@@ -3281,7 +3295,7 @@ pub fn build(
                 g + 0.6,
             );
             solid(
-                put!("ground_water", "water", C_WATER),
+                put!("ground_basin", "water", C_WATER),
                 &ngon(p[0], p[1], r - 0.3, 12),
                 g + 0.6,
                 g + 0.62,
