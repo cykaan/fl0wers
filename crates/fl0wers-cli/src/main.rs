@@ -88,7 +88,7 @@ OPTIONS:
       --no-guessed-big-roofs  leave the large flat roofs of malls, works and warehouses
                               without ventilation units and skylights
       --no-guessed-gardens    leave the ground round detached houses without lawns,
-                              driveways, hedges and fences
+                              driveways, hedges, fences, trees and bushes
       --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
                               block (otherwise: arcaded court, stepped hall, half domes;
                               rows of domes on the oldest)
