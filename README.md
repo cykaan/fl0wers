@@ -160,7 +160,8 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
   to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
   `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
   `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`,
-  `--no-guessed-substations`, `--no-guessed-switch-machines`).
+  `--no-guessed-substations`, `--no-guessed-switch-machines`,
+  `--no-closed-gaps`).
 - **Heights it can't see, it measures from above.** Where the map gives a building no height,
   Google's GEM-15 grid (15 m, satellite surface minus terrain, CC BY 4.0) does: on by default,
   credited in the output, `--height-grid off` to leave it out. With no network, the map's
