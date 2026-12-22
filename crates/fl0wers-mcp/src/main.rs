@@ -545,7 +545,10 @@ impl Server {
             }
         }
         if a["terrain"].as_str() == Some("auto") || a["terrain"].as_bool() == Some(true) {
-            let bbox = dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?;
+            let bbox = match o.clip {
+                Some((c, r)) => osmfetch::bbox(c[0], c[1], r * 1.1),
+                None => dem::osm_bbox(&xml).ok_or("terrain: the map has no nodes")?,
+            };
             let t = dem::terrain_for(bbox, 150.0, &out_dir.join("dem"))?;
             o.terrain = Some(Arc::new(t));
         } else if let Some(p) = a["terrain_path"].as_str() {

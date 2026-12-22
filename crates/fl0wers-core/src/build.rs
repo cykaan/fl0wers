@@ -526,6 +526,32 @@ pub struct Stats {
     pub centre: [f64; 2],
 }
 
+/// The 0,0 point of a file with no bounds: `mean`, the average of its nodes, unless that lies
+/// outside the box its buildings fill (a coastline or a region's outline in the file pulls it
+/// away, up to another country); then the average of the buildings' own nodes.
+fn middle_of_buildings(osm: &OsmData, mean: [f64; 2]) -> [f64; 2] {
+    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let (mut sum, mut n) = ([0.0, 0.0], 0usize);
+    for w in osm.ways.iter().filter(|w| w.tags.contains_key("building")) {
+        for nd in w.refs.iter().filter_map(|r| osm.nodes.get(r)) {
+            b = [
+                b[0].min(nd.lat),
+                b[1].min(nd.lon),
+                b[2].max(nd.lat),
+                b[3].max(nd.lon),
+            ];
+            sum = [sum[0] + nd.lat, sum[1] + nd.lon];
+            n += 1;
+        }
+    }
+    let inside = mean[0] >= b[0] && mean[0] <= b[2] && mean[1] >= b[1] && mean[1] <= b[3];
+    if n == 0 || inside {
+        mean
+    } else {
+        [sum[0] / n as f64, sum[1] / n as f64]
+    }
+}
+
 /// Local equirectangular projection around a centre point (good to a few km).
 pub struct Projection {
     lat0: f64,
@@ -1337,10 +1363,13 @@ fn build_map(
     let bounds_cut = osm
         .bounds
         .filter(|_| opts.clip.is_none() && !opts.whole_file);
-    st.centre = match (opts.origin, bounds_cut) {
-        (Some((o, _)), _) => o,
-        (None, Some(b)) => [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
-        (None, None) => [lat_s / n, lon_s / n],
+    st.centre = match (opts.origin, opts.clip, bounds_cut) {
+        (Some((o, _)), _, _) => o,
+        // an area asked for by its middle is centred there: the map comes with whole streets
+        // and outlines that reach far past it, and their average can lie in another country
+        (None, Some((c, _)), _) => c,
+        (None, None, Some(b)) => [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
+        (None, None, None) => middle_of_buildings(osm, [lat_s / n, lon_s / n]),
     };
     let proj = Projection::new(st.centre[0], st.centre[1]);
     let _anchor = proj.anchor();
@@ -1541,7 +1570,10 @@ fn build_map(
     let mut has_parts = vec![false; cands.len()];
     // Parts of a mosque or church outline are parts of a place of worship too: the
     // courtyard arcade of a mosque must not get apartment windows and balconies.
-    let mut in_worship = vec![false; cands.len()];
+    let mut in_worship: Vec<Option<usize>> = vec![None; cands.len()];
+    // The outline each part stands in, where it says what the building is: the smallest
+    // such one (Anıtkabir's columns stand in two, and the inner one is only building=yes).
+    let mut outline_of: Vec<Option<usize>> = vec![None; cands.len()];
     for (i, c) in cands.iter().enumerate() {
         if c.is_part {
             continue;
@@ -1556,8 +1588,12 @@ fn build_map(
                 && roof::contains(&c.outer, *p)
             {
                 has_parts[i] = true;
+                let area = |k: usize| mesh::signed_area(&cands[k].outer).abs();
+                if style::says_kind(&c.tags) && outline_of[*j].is_none_or(|k| area(i) < area(k)) {
+                    outline_of[*j] = Some(i);
+                }
                 if worship_outline {
-                    in_worship[*j] = true;
+                    in_worship[*j] = Some(i);
                 }
             }
         }
@@ -2202,7 +2238,7 @@ fn build_map(
             continue;
         }
         let t = &c.tags;
-        let worship = is_worship(t) || in_worship[i];
+        let worship = is_worship(t) || in_worship[i].is_some();
         let minaret = is_minaret(t);
         let min_z = parse_num(t, "min_height")
             .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
@@ -2260,7 +2296,8 @@ fn build_map(
             .unwrap_or(opts.default_levels as f64);
         let known = levels.is_some() || parse_num(t, "height").is_some();
         let (nb_n, nb_a) = neighbours(i);
-        let choice = (opts.facades && gets_facade(t)).then(|| {
+        let bare = outline_of[i].is_some_and(|k| style::windowless_monument(&cands[k].tags));
+        let choice = (opts.facades && gets_facade(t) && !bare).then(|| {
             let mut ch = style::detect(
                 &opts.styles,
                 &style::Facts {
@@ -2280,6 +2317,7 @@ fn build_map(
                     landmarks: near,
                     area,
                     is_part: c.is_part,
+                    outline: in_worship[i].or(outline_of[i]).map(|k| &cands[k].tags),
                     grid_levels: ds_height.filter(|_| grid_height).map(|h| h / lh),
                     guess: opts.guess_styles,
                     shops_in: shops_inside(&shop_points, &c.outer, c.bbox),

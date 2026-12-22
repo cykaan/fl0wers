@@ -1448,4 +1448,50 @@ pub(crate) mod tests {
         let b = glb::write(&build_from_osm(SAMPLE, &BuildOptions::default()).unwrap().0);
         assert_eq!(a, b);
     }
+
+    /// A town with a coastline that runs on to another country: the level stays at the town.
+    #[test]
+    fn a_far_outline_does_not_move_the_middle() {
+        let mut x = String::from("<osm>");
+        for (i, (la, lo)) in [(0.0, 0.0), (0.0, 1e-4), (1e-4, 1e-4), (1e-4, 0.0)]
+            .iter()
+            .enumerate()
+        {
+            x += &format!(
+                r#"<node id="{}" lat="{}" lon="{}"/>"#,
+                i + 1,
+                41.0473 + la,
+                29.027 + lo
+            );
+        }
+        let mut refs = String::new();
+        for i in 0..400 {
+            x += &format!(
+                r#"<node id="{}" lat="{}" lon="{}"/>"#,
+                100 + i,
+                41.0 - 0.01 * i as f64,
+                29.0 - 0.03 * i as f64
+            );
+            refs += &format!(r#"<nd ref="{}"/>"#, 100 + i);
+        }
+        x += r#"<way id="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="building" v="yes"/></way>"#;
+        x += &format!(r#"<way id="2">{refs}<tag k="natural" v="peninsula"/></way></osm>"#);
+        // asked for by its middle, and as a file
+        for clip in [Some(([41.0473, 29.027], 200.0)), None] {
+            let (_, st) = crate::build_from_osm(
+                &x,
+                &crate::BuildOptions {
+                    clip,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(
+                (st.centre[0] - 41.0473).abs() < 1e-3 && (st.centre[1] - 29.027).abs() < 1e-3,
+                "{clip:?}: {:?}",
+                st.centre
+            );
+            assert_eq!(st.buildings, 1);
+        }
+    }
 }
