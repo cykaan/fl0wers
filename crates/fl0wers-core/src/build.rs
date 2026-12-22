@@ -1108,7 +1108,7 @@ fn zone_of(t: &Tags) -> Option<&'static str> {
     }
     match t.get("amenity").map(|s| s.as_str()) {
         Some("school" | "hospital" | "university" | "college" | "kindergarten") => Some("grounds"),
-        _ => None,
+        _ => (t.get("leisure").map(String::as_str) == Some("park")).then_some("park"),
     }
 }
 

@@ -894,7 +894,7 @@ pub struct Facts<'a> {
     pub levels: f64,
     pub levels_known: bool,
     /// The land-use area the building stands in: "industrial", "commercial", "retail",
-    /// "residential", or "grounds" (a school, hospital or university site).
+    /// "residential", "park", or "grounds" (a school, hospital or university site).
     pub zone: Option<&'a str>,
     /// Buildings within 60 m and the median of their footprint areas (m²).
     pub neighbours: usize,
@@ -1517,6 +1517,10 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
     // 4a. the kind of place it stands in, for buildings whose type the map does not give
     let typeless = b == "yes" && !f.is_part;
     match f.zone {
+        // the galleries round a memorial's court, a park's pavilions: no blocks of flats
+        Some("park") if typeless => {
+            return choice("plain", 0.6, "of unknown type, inside a park: drawn plain")
+        }
         Some("grounds") if typeless => {
             return choice(
                 "public",
@@ -2097,6 +2101,50 @@ mod tests {
         let bare = tags(&[("building", "yes"), ("amenity", "place_of_worship")]);
         assert_eq!(d(&bare, None, true), "mosque");
         assert_eq!(d(&bare, None, false), "plain");
+    }
+
+    #[test]
+    fn an_unknown_building_in_a_park_is_drawn_plain() {
+        let set = StyleSet::default();
+        let d = |kv: &[(&str, &str)], zone: Option<&str>| {
+            let t: Tags = kv
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            detect(
+                &set,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: 3.0,
+                    levels_known: true,
+                    zone,
+                    neighbours: 2,
+                    neighbour_area: 800.0,
+                    turkey: true,
+                    country: Some("TR"),
+                    landmarks: 1,
+                    area: 1500.0,
+                    is_part: false,
+                    outline: None,
+                    settled: None,
+                    grid_levels: None,
+                    guess: true,
+                    shops_in: 0,
+                },
+            )
+            .style
+        };
+        let yes = [("building", "yes"), ("height", "9.5")];
+        // the galleries round Anıtkabir's court
+        assert_eq!(d(&yes, Some("park")), "plain");
+        assert_eq!(d(&yes, None), "apartment");
+        // what the map says still counts
+        assert_eq!(d(&[("building", "apartments")], Some("park")), "apartment");
+        assert_eq!(
+            d(&[("building", "yes"), ("tourism", "museum")], Some("park")),
+            "public"
+        );
     }
 
     #[test]
