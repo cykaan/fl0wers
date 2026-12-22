@@ -319,6 +319,8 @@ pub struct BuildOptions {
     /// Bands of another stone across paved squares (paving.rs), hard ground between close
     /// town buildings (groundcover.rs).
     pub guess_paving: bool,
+    /// Ventilation units and skylights on large flat roofs (bigroof.rs).
+    pub guess_big_roofs: bool,
     /// On a level without terrain, let open water down below the ground (banks.rs).
     pub sink_water: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
@@ -392,6 +394,7 @@ impl Default for BuildOptions {
             close_gaps: true,
             guess_minarets: true,
             guess_paving: true,
+            guess_big_roofs: true,
             sink_water: true,
             canopy: None,
             settled: None,
@@ -2133,6 +2136,24 @@ fn build_map(
         .collect();
     // each enterable building's insides, kept apart so a game can load them one by one
     let mut insides: Vec<(i64, [Mesh; 4])> = Vec::new();
+    // landing places, some of them on roofs
+    let helipads: Vec<(P2, f64)> = osm
+        .ways
+        .iter()
+        .filter(|w| w.tags.get("aeroway").map(String::as_str) == Some("helipad"))
+        .filter_map(|w| pts_of(&w.refs))
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let n = l.len() as f64;
+            let sum = l.iter().fold([0.0; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
+            let mid = [sum[0] / n, sum[1] / n];
+            let r = l
+                .iter()
+                .map(|p| (p[0] - mid[0]).hypot(p[1] - mid[1]))
+                .fold(8.0, f64::max);
+            (mid, r)
+        })
+        .collect();
     let (mut rooftop_glass, mut rooftop_metal, mut rooftop_tanks) =
         (Mesh::default(), Mesh::default(), Mesh::default());
 
@@ -3733,6 +3754,65 @@ fn build_map(
                 st.rooftop[0] += n.heaters;
                 st.rooftop[1] += n.tanks;
                 st.rooftop[2] += n.antennas;
+            }
+        }
+        // the great flat roof of a mall or a hall: machines and skylights (guessed, bigroof.rs)
+        let style_name = choice.as_ref().map(|ch| ch.style.as_str());
+        if opts.guess_big_roofs
+            && used == RoofShape::Flat
+            && area >= crate::bigroof::LARGE
+            && wall_top - min_z <= 40.0
+            && !worship
+            && c.arena.is_none()
+            && sty.is_none_or(|s| s.roof_domes.is_none() && s.sawtooth.is_none())
+            && crate::bigroof::suits(style_name, t)
+        {
+            // smaller buildings and parts on this one, whatever their height
+            let on_it: Vec<&[P2]> = cands
+                .iter()
+                .enumerate()
+                .filter(|(j, o)| {
+                    *j != i
+                        && o.bbox[0] < c.bbox[2]
+                        && o.bbox[2] > c.bbox[0]
+                        && o.bbox[1] < c.bbox[3]
+                        && o.bbox[3] > c.bbox[1]
+                        && mesh::signed_area(&o.outer).abs() < 0.95 * area
+                })
+                .map(|(_, o)| &o.outer[..])
+                .collect();
+            let mut avoid = helipads.clone();
+            if let Some((p, _)) = roof::deepest_point(&c.outer, &c.holes) {
+                avoid.push((p, 2.4)); // the stairwell head
+            }
+            let mut d = crate::bigroof::Dress::default();
+            let (units, lights) = crate::bigroof::dress(
+                &c.outer,
+                &c.holes,
+                &on_it,
+                &avoid,
+                wall_top,
+                style_name == Some("industrial"),
+                bseed(c, "bigroof"),
+                &mut d,
+            );
+            for (name, colour, rough, mut m) in [
+                ("rooftop_units", [0.74, 0.75, 0.75], 0.5, d.metal),
+                ("rooftop_fans", [0.20, 0.21, 0.22], 0.7, d.fans),
+                ("rooftop_skylights", [0.62, 0.74, 0.80], 0.2, d.glass),
+            ] {
+                if !m.indices.is_empty() {
+                    m.lift(lift);
+                    bins.get(mat(name, colour, rough)).append(&m);
+                }
+            }
+            for (what, n) in [
+                (crate::bigroof::UNITS, units),
+                (crate::bigroof::SKYLIGHTS, lights),
+            ] {
+                if n > 0 {
+                    *st.features.entry(what.into()).or_default() += n;
+                }
             }
         }
         *st.roofs.entry(used.name().into()).or_default() += 1;
