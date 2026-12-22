@@ -1356,6 +1356,17 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
             return c;
         }
     }
+    // 2''. a sight drawn as one outline that is a high-rise
+    let sight = get("tourism") == Some("attraction") || t.contains_key("heritage");
+    if let (true, "yes", false, Some(n)) = (sight, b, f.is_part, high_rise(t)) {
+        if set.styles.contains_key("office") {
+            return choice(
+                "office",
+                0.7,
+                format!("a sight and a high-rise: {n} storeys in the map"),
+            );
+        }
+    }
     // 2a. the map says the building is used as offices: building:office=yes, or an office=*
     // tag on the building outline itself (a government office is left to the public rules)
     if set.styles.contains_key("office") && b == "yes" && !f.is_part {
@@ -2263,7 +2274,42 @@ mod tests {
             ("man_made", "tower"),
         ]);
         assert_eq!(high_rise(&radio), None);
-        assert!(glass_walls(&with("building:material", "glass")));
+        // the style it gets, drawn as one outline and as a part of it
+        let set = StyleSet::default();
+        let d = |tags: &Tags, outline: Option<&Tags>, levels: f64| {
+            detect(
+                &set,
+                &Facts {
+                    tags,
+                    worship: false,
+                    levels,
+                    levels_known: true,
+                    zone: None,
+                    neighbours: 0,
+                    neighbour_area: 0.0,
+                    turkey: false,
+                    country: None,
+                    landmarks: 0,
+                    area: 2000.0,
+                    is_part: outline.is_some(),
+                    outline,
+                    settled: None,
+                    grid_levels: None,
+                    grid_levels_near: None,
+                    guess: true,
+                    shops_in: 0,
+                },
+            )
+            .style
+        };
+        let empire = with("building:levels", "102");
+        let part = t(&[("building:part", "yes"), ("height", "320")]);
+        assert_eq!(d(&empire, None, 102.0), "office");
+        assert_eq!(d(&part, Some(&empire), 90.0), "office");
+        assert_eq!(d(&part, Some(&t(&sight)), 90.0), "plain");
+        let glass = with("building:material", "glass");
+        assert_eq!(d(&part, Some(&glass), 90.0), "office");
+        assert!(glass_walls(&glass));
         assert!(!glass_walls(&with("building:material", "stone")));
     }
 
