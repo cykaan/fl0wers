@@ -25,6 +25,8 @@ pub struct Merge {
     pub on_map: usize,
     /// Too small, too big or broken outlines.
     pub dropped: usize,
+    /// Bridges over water, taken for buildings by the source.
+    pub bridges: usize,
 }
 
 /// Tag value of `fl0wers:footprint` on added ways.
@@ -65,6 +67,166 @@ fn centroid(poly: &[P]) -> P {
         poly.iter().map(|p| p[0]).sum::<f64>() / n,
         poly.iter().map(|p| p[1]).sum::<f64>() / n,
     ]
+}
+
+type Boxed = ([f64; 4], Vec<(P, P)>);
+
+/// Pieces of an outline with the box round them.
+fn boxed(s: Vec<(P, P)>) -> Boxed {
+    let b = s.iter().flat_map(|(a, b)| [a, b]).fold(
+        [f64::MAX, f64::MAX, f64::MIN, f64::MIN],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        },
+    );
+    (b, s)
+}
+
+/// The map's bridges and what they may cross, for outlines a satellite saw on a bridge.
+#[derive(Default)]
+struct Crossings {
+    /// Middle line piece and half width.
+    decks: Vec<(P, P, f64)>,
+    /// Decks mapped as an outline (`man_made=bridge`).
+    slabs: Vec<Vec<P>>,
+    /// Water areas: their box and the pieces of their shores, islands' included.
+    lakes: Vec<Boxed>,
+    /// Rivers and canals as a line, with half their width.
+    streams: Vec<(P, P, f64)>,
+    coast: Option<crate::sea::Coast>,
+    /// The 50 m squares with a bridge in them, for a quick no.
+    near: std::collections::HashSet<(i64, i64)>,
+}
+
+fn square(p: P) -> (i64, i64) {
+    ((p[0] / 50.0).floor() as i64, (p[1] / 50.0).floor() as i64)
+}
+
+impl Crossings {
+    fn new(osm: &OsmData, ways: &HashMap<i64, &Way>, xy: &dyn Fn([f64; 2]) -> P) -> Crossings {
+        let mut c = Crossings::default();
+        let line = |refs: &[i64]| -> Vec<P> {
+            refs.iter()
+                .filter_map(|r| osm.nodes.get(r).map(|n| xy([n.lat, n.lon])))
+                .collect()
+        };
+        let num = |t: &Tags, k: &str| t.get(k).and_then(|v| v.trim().parse::<f64>().ok());
+        let pieces = |l: &[P]| l.windows(2).map(|s| (s[0], s[1])).collect::<Vec<_>>();
+        let is = |t: &Tags, k: &str, v: &str| t.get(k).is_some_and(|x| x == v);
+        let lake = |t: &Tags| {
+            is(t, "natural", "water") || is(t, "waterway", "riverbank") || is(t, "waterway", "dock")
+        };
+        let mut coast = Vec::new();
+        for w in &osm.ways {
+            let t = &w.tags;
+            let on_bridge = t.get("bridge").is_some_and(|v| v != "no")
+                && (t.contains_key("highway") || t.contains_key("railway"));
+            if is(t, "man_made", "bridge") && w.refs.first() == w.refs.last() {
+                c.slabs.push(line(&w.refs));
+            } else if on_bridge {
+                let lanes = num(t, "lanes").map(|n| n * 3.5);
+                let wide = num(t, "width").or(lanes).unwrap_or(8.0).clamp(3.0, 60.0);
+                for (a, b) in pieces(&line(&w.refs)) {
+                    // (a pavement each side, and the outline is a few metres off at best)
+                    c.decks.push((a, b, wide / 2.0 + 4.0));
+                }
+            } else if lake(t) && w.refs.first() == w.refs.last() {
+                c.lakes.push(boxed(pieces(&line(&w.refs))));
+            } else if is(t, "natural", "coastline") {
+                coast.push(line(&w.refs));
+            } else if let Some(d) = match t.get("waterway").map(String::as_str) {
+                Some("river") => Some(12.0),
+                Some("canal") => Some(6.0),
+                Some("stream" | "drain" | "ditch") => Some(2.0),
+                _ => None,
+            } {
+                let half = num(t, "width").unwrap_or(d) / 2.0;
+                for (a, b) in pieces(&line(&w.refs)) {
+                    c.streams.push((a, b, half));
+                }
+            }
+        }
+        if c.decks.is_empty() && c.slabs.is_empty() {
+            return Crossings::default();
+        }
+        for r in osm.relations.iter().filter(|r| lake(&r.tags)) {
+            let s: Vec<(P, P)> = r
+                .members
+                .iter()
+                .filter(|m| m.kind == "way")
+                .filter_map(|m| ways.get(&m.id))
+                .flat_map(|w| pieces(&line(&w.refs)))
+                .collect();
+            c.lakes.push(boxed(s));
+        }
+        let boxes = c
+            .decks
+            .iter()
+            .map(|(a, b, half)| (boxed(vec![(*a, *b)]).0, *half))
+            .chain(c.slabs.iter().map(|s| (boxed(pieces(s)).0, 0.0)));
+        for (b, half) in boxes {
+            let (p, q) = (
+                square([b[0] - half, b[1] - half]),
+                square([b[2] + half, b[3] + half]),
+            );
+            c.near
+                .extend((p.0..=q.0).flat_map(|x| (p.1..=q.1).map(move |y| (x, y))));
+        }
+        c.coast = (!coast.is_empty()).then(|| crate::sea::Coast::new(coast));
+        c
+    }
+
+    fn wet(&self, p: P) -> bool {
+        self.lakes.iter().any(|(b, s)| {
+            p[0] >= b[0]
+                && p[0] <= b[2]
+                && p[1] >= b[1]
+                && p[1] <= b[3]
+                && s.iter()
+                    .filter(|(a, b)| {
+                        (a[1] > p[1]) != (b[1] > p[1])
+                            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+                    })
+                    .count()
+                    % 2
+                    == 1
+        }) || self
+            .streams
+            .iter()
+            .any(|(a, b, half)| crate::build::seg_dist(*a, *b, p) < *half)
+            || self.coast.as_ref().is_some_and(|c| c.signed(p) < 0.0)
+    }
+
+    /// Whether the outline `ring` (inner points `probes`) is a bridge over water: most of it
+    /// lies on a deck, and some of it over water. A house under a viaduct has no water.
+    fn takes(&self, ring: &[P], probes: &[P]) -> bool {
+        if !probes.iter().any(|p| self.near.contains(&square(*p))) {
+            return false;
+        }
+        let on = |p: &P| {
+            self.decks
+                .iter()
+                .any(|(a, b, half)| crate::build::seg_dist(*a, *b, *p) < *half)
+                || self.slabs.iter().any(|s| s.len() > 2 && inside(*p, s))
+        };
+        probes.iter().filter(|p| on(p)).count() * 2 > probes.len() && {
+            // along the sides too: a long outline has its corners ashore
+            let n = ring.len();
+            let sides = (0..n).flat_map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                (0..8).map(move |k| {
+                    let t = k as f64 / 8.0;
+                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+                })
+            });
+            probes.iter().copied().chain(sides).any(|p| self.wet(p))
+        }
+    }
 }
 
 /// Add the footprints the map lacks to `osm`. `label` goes into the source tags
@@ -148,6 +310,7 @@ pub fn merge(osm: &mut OsmData, extra: &[Footprint], label: &str) -> Merge {
         }
     }
 
+    let crossings = Crossings::new(osm, &ways, &xy);
     let mut next_node = osm.nodes.keys().next().copied().unwrap_or(0).min(0) - 1_000_000;
     let mut next_way = osm.ways.iter().map(|w| w.id).min().unwrap_or(0).min(0) - 1_000_000;
     for f in extra {
@@ -188,6 +351,10 @@ pub fn merge(osm: &mut OsmData, extra: &[Footprint], label: &str) -> Merge {
         });
         if taken {
             st.on_map += 1;
+            continue;
+        }
+        if crossings.takes(&ring, &probes) {
+            st.bridges += 1;
             continue;
         }
         // keep it: as nodes + a closed way
@@ -307,7 +474,30 @@ mod tests {
         crate::osm::parse(xml).unwrap()
     }
 
-    fn square(lat: f64, lon: f64, m: f64) -> Footprint {
+    #[test]
+    fn a_bridge_over_water_is_no_building() {
+        // a road bridge running east over a river, and the same road's viaduct on dry land
+        let mut osm = crate::osm::parse(
+            r#"<osm>
+<node id="1" lat="39.9200" lon="32.8500"/><node id="2" lat="39.9200" lon="32.8512"/>
+<node id="3" lat="39.9200" lon="32.8530"/><node id="4" lat="39.9200" lon="32.8542"/>
+<node id="5" lat="39.9150" lon="32.8506"/><node id="6" lat="39.9250" lon="32.8506"/>
+<way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="secondary"/><tag k="bridge" v="yes"/></way>
+<way id="11"><nd ref="3"/><nd ref="4"/><tag k="highway" v="secondary"/><tag k="bridge" v="viaduct"/></way>
+<way id="12"><nd ref="5"/><nd ref="6"/><tag k="waterway" v="river"/></way>
+</osm>"#,
+        )
+        .unwrap();
+        let extra = [
+            outline(39.91996, 32.8506, 9.0), // on the bridge, over the river
+            outline(39.91996, 32.8536, 9.0), // on the viaduct, no water
+            outline(39.92060, 32.8506, 9.0), // by the river, no bridge
+        ];
+        let st = merge(&mut osm, &extra, "microsoft");
+        assert_eq!((st.added, st.bridges), (2, 1));
+    }
+
+    fn outline(lat: f64, lon: f64, m: f64) -> Footprint {
         let dla = m / 111_195.0;
         let dlo = m / (111_195.0 * lat.to_radians().cos());
         Footprint {
@@ -327,11 +517,11 @@ mod tests {
         let mut osm = osm_with_building();
         let extra = vec![
             // the same building, slightly shifted (as a satellite outline would be)
-            square(39.92002, 32.85002, 19.0),
+            outline(39.92002, 32.85002, 19.0),
             // a building 100 m east that the map lacks
-            square(39.92000, 32.85120, 12.0),
+            outline(39.92000, 32.85120, 12.0),
             // a sliver
-            square(39.92050, 32.85050, 2.0),
+            outline(39.92050, 32.85050, 2.0),
         ];
         let st = merge(&mut osm, &extra, "microsoft");
         assert_eq!(
@@ -339,7 +529,8 @@ mod tests {
             Merge {
                 added: 1,
                 on_map: 1,
-                dropped: 1
+                dropped: 1,
+                bridges: 0
             }
         );
         let added: Vec<&Way> = osm
@@ -365,7 +556,7 @@ mod tests {
     #[test]
     fn small_mapped_building_inside_a_big_outline_also_counts_as_mapped() {
         let mut osm = osm_with_building();
-        let st = merge(&mut osm, &[square(39.91990, 32.84990, 45.0)], "microsoft");
+        let st = merge(&mut osm, &[outline(39.91990, 32.84990, 45.0)], "microsoft");
         assert_eq!(st.on_map, 1);
     }
 

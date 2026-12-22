@@ -149,6 +149,8 @@ OPTIONS:
                              settings, and war damage (fighting points, front lines,
                              barricades, protected buildings); --piap-no-damage leaves
                              every building intact
+      --low-bridges          bridge decks at street level instead of 5 m and more above it,
+                             for games that walk on one level (no ramps or stairs)
       --footprints auto|<file>
                              add the buildings the map lacks from satellite footprints:
                              auto = Microsoft Global ML Building Footprints (ODbL, cached),
@@ -732,6 +734,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-minarets" => opts.guess_minarets = false,
             "--no-guessed-paving" => opts.guess_paving = false,
             "--no-guessed-big-roofs" => opts.guess_big_roofs = false,
+            "--low-bridges" => opts.low_bridges = true,
             "--no-known-leans" => opts.known_leans = false,
             "--no-guessed-mosques" => opts.guess_mosques = false,
             "--no-guessed-gardens" => opts.guess_gardens = false,
@@ -1153,6 +1156,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             opts.origin = Some(([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], None));
         }
         opts.pcg = true;
+        opts.cover = Some(b);
         if !piap_facades {
             opts.facades = false;
         }
@@ -1246,7 +1250,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 );
                 [c[0] - dla, c[1] - dlo, c[0] + dla, c[1] + dlo]
             }
-            None => dem::osm_bbox(&xml).ok_or("canopy: the map has no nodes")?,
+            // (a PIAP scene knows its own box: the map file often reaches far past it)
+            None => match piap_area {
+                Some(b) => b,
+                None => dem::osm_bbox(&xml).ok_or("canopy: the map has no nodes")?,
+            },
         };
         let cache = std::env::temp_dir().join("fl0wers-chm");
         match chmfetch::canopy_for(bbox, 20.0, &cache) {
@@ -1533,8 +1541,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             if let Some(f) = st.footprints {
                 println!(
-                    "footprints: {} buildings added from satellite outlines ({} already on the map, {} unusable)",
-                    f.added, f.on_map, f.dropped
+                    "footprints: {} buildings added from satellite outlines ({} already on the map, {} unusable, {} bridges over water)",
+                    f.added, f.on_map, f.dropped, f.bridges
                 );
             }
             if st.trees_from_canopy + st.tree_heights_from_canopy > 0 {
