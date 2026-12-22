@@ -186,7 +186,6 @@ pub fn plan(
     let lift = if terrain { 0.03 } else { 0.012 };
     let run = if terrain { 1 } else { usize::MAX };
     out.lawn = crate::contour::surface(&g, &v, run, &|x, y| gz(x, y) + lift);
-    out.lawn_m2 = crate::contour::area(&out.lawn) as usize;
 
     let field = &out.field;
     let green = |p: P2| cell(p).is_some_and(|k| field[k] > 0.0 && !covers.cells[k]);
@@ -201,6 +200,26 @@ pub fn plan(
             i == but || !roof::contains(r, p) && roof::dist_to_ring(r, p) > d
         })
     };
+    // the grass one sees: not what lies under houses, roads or the map's own surfaces
+    const EACH: f64 = CELL / 2.0;
+    out.lawn_m2 = (0..4 * nx * ny)
+        .map(|k| {
+            let (c, r) = (k % (2 * nx), k / (2 * nx));
+            [
+                lo[0] + (c as f64 + 0.5) * EACH,
+                lo[1] + (r as f64 + 0.5) * EACH,
+            ]
+        })
+        .filter(|&p| {
+            green(p)
+                && open(p, 0.0, usize::MAX)
+                && roads.at(p, 14.0).into_iter().all(|w| {
+                    let w = &site.ways[w];
+                    dist(w.a, w.b, p).0 > w.half
+                })
+        })
+        .count()
+        * (EACH * EACH) as usize;
     let mids: Vec<P2> = site.outlines.iter().map(|r| roof::centroid(r)).collect();
 
     // driveways: from a wall that faces a street, straight to it
@@ -385,6 +404,8 @@ mod tests {
     fn counts(lat: f64, lon: f64, tag: &str, on: bool) -> [usize; 3] {
         let o = crate::BuildOptions {
             guess_gardens: on,
+            // (its own switch, not the wild cover's)
+            ground_cover: false,
             ..Default::default()
         };
         let (_, st) = crate::build_from_osm(&street(lat, lon, tag), &o).unwrap();
@@ -395,7 +416,8 @@ mod tests {
     #[test]
     fn houses_on_a_street_get_lawn_driveway_and_fences() {
         let [lawn, drives, fences] = counts(41.0, -87.9, "house", true);
-        assert!(lawn > 3000, "{lawn}");
+        // about 190 x 68 m, less 1,900 m² of houses and the road
+        assert!((3000..10_000).contains(&lawn), "{lawn}");
         assert_eq!(drives, 16);
         // seven gaps on each side of the street
         assert!((14 * 10..14 * 36).contains(&fences), "{fences}");

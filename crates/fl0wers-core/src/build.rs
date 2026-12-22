@@ -5455,104 +5455,104 @@ fn build_map(
         let depths = crate::water::depths(&scene, glo, ghi, &gz, terrain, banks.as_ref());
         scene.parts.extend(walls.into_iter().flatten());
         scene.parts.extend(depths);
-        if opts.ground_cover {
-            // gardens first: the wild cover keeps off them (gardens.rs)
-            let outlines: Vec<&[P2]> = cands.iter().map(|c| &c.outer[..]).collect();
-            let mut field = Vec::new();
-            if opts.guess_gardens && land.garden != crate::roofland::Garden::None {
-                let mut ways = Vec::new();
-                let (mut drives, mut barriers) = (Vec::new(), Vec::new());
-                for w in &osm.ways {
-                    let road = road_width(&w.tags).filter(|_| !w.tags.contains_key("area"));
-                    let barrier = w.tags.contains_key("barrier");
-                    if road.is_none() && !barrier || is_bld(&w.tags) {
-                        continue;
-                    }
-                    let Some(line) = pts_of(&w.refs) else {
-                        continue;
-                    };
-                    let drive = w.tags.get("service").is_some_and(|s| s == "driveway");
-                    // (not off a motorway, nor along a back lane)
-                    let street = matches!(
-                        w.tags.get("highway").map(String::as_str),
-                        Some(
-                            "residential"
-                                | "living_street"
-                                | "unclassified"
-                                | "tertiary"
-                                | "secondary"
-                                | "road"
-                                | "service"
-                        )
-                    ) && !w.tags.contains_key("service");
-                    for s in line.windows(2) {
-                        if let Some(width) = road {
-                            ways.push(crate::gardens::Way {
-                                a: s[0],
-                                b: s[1],
-                                half: width / 2.0,
-                                cars: street,
-                            });
-                        }
-                        if drive {
-                            drives.push((s[0], s[1]));
-                        }
-                        if barrier {
-                            barriers.push((s[0], s[1]));
-                        }
-                    }
+        // gardens first: the wild cover keeps off them (gardens.rs)
+        let outlines: Vec<&[P2]> = cands.iter().map(|c| &c.outer[..]).collect();
+        let mut field = Vec::new();
+        if opts.guess_gardens && land.garden != crate::roofland::Garden::None {
+            let mut ways = Vec::new();
+            let (mut drives, mut barriers) = (Vec::new(), Vec::new());
+            for w in &osm.ways {
+                let road = road_width(&w.tags).filter(|_| !w.tags.contains_key("area"));
+                let barrier = w.tags.contains_key("barrier");
+                if road.is_none() && !barrier || is_bld(&w.tags) {
+                    continue;
                 }
-                let (off, covers) = crate::groundcover::plots(&scene, glo, ghi);
-                let site = crate::gardens::Site {
-                    outlines: &outlines,
-                    house: &small_house,
-                    ways: &ways,
-                    drives: &drives,
-                    barriers: &barriers,
-                    kind: land.garden,
+                let Some(line) = pts_of(&w.refs) else {
+                    continue;
                 };
-                let g = crate::gardens::plan(&site, &off, &covers, &gz, base.is_some());
-                for (what, n) in [
-                    (crate::gardens::LAWN, g.lawn_m2),
-                    (crate::gardens::DRIVES, g.drive_count),
-                    (crate::gardens::FENCES, g.fence_m.round() as usize),
-                ] {
-                    if n > 0 {
-                        st.features.insert(what.into(), n);
-                    }
-                }
-                for (name, m, mesh) in [
-                    (
-                        "ground_gardens",
-                        mat("grass", [0.44, 0.57, 0.31], 1.0),
-                        g.lawn,
-                    ),
-                    (
-                        "driveways",
-                        mat("concrete", [0.62, 0.61, 0.58], 0.9),
-                        g.drives,
-                    ),
-                    (
-                        "garden_hedges",
-                        mat("hedge", [0.24, 0.42, 0.2], 0.9),
-                        g.hedges,
-                    ),
-                    (
-                        "garden_fences",
-                        mat("fence_wood", [0.55, 0.44, 0.32], 0.9),
-                        g.boards,
-                    ),
-                ] {
-                    if !mesh.indices.is_empty() {
-                        scene.parts.push(Part {
-                            name: name.into(),
-                            material: m,
-                            mesh,
+                let drive = w.tags.get("service").is_some_and(|s| s == "driveway");
+                // (not off a motorway, nor along a back lane)
+                let street = matches!(
+                    w.tags.get("highway").map(String::as_str),
+                    Some(
+                        "residential"
+                            | "living_street"
+                            | "unclassified"
+                            | "tertiary"
+                            | "secondary"
+                            | "road"
+                            | "service"
+                    )
+                ) && !w.tags.contains_key("service");
+                for s in line.windows(2) {
+                    if let Some(width) = road {
+                        ways.push(crate::gardens::Way {
+                            a: s[0],
+                            b: s[1],
+                            half: width / 2.0,
+                            cars: street,
                         });
                     }
+                    if drive {
+                        drives.push((s[0], s[1]));
+                    }
+                    if barrier {
+                        barriers.push((s[0], s[1]));
+                    }
                 }
-                field = g.field;
             }
+            let (off, covers) = crate::groundcover::plots(&scene, glo, ghi);
+            let site = crate::gardens::Site {
+                outlines: &outlines,
+                house: &small_house,
+                ways: &ways,
+                drives: &drives,
+                barriers: &barriers,
+                kind: land.garden,
+            };
+            let g = crate::gardens::plan(&site, &off, &covers, &gz, base.is_some());
+            for (what, n) in [
+                (crate::gardens::LAWN, g.lawn_m2),
+                (crate::gardens::DRIVES, g.drive_count),
+                (crate::gardens::FENCES, g.fence_m.round() as usize),
+            ] {
+                if n > 0 {
+                    st.features.insert(what.into(), n);
+                }
+            }
+            for (name, m, mesh) in [
+                (
+                    "ground_gardens",
+                    mat("grass", [0.44, 0.57, 0.31], 1.0),
+                    g.lawn,
+                ),
+                (
+                    "driveways",
+                    mat("concrete", [0.62, 0.61, 0.58], 0.9),
+                    g.drives,
+                ),
+                (
+                    "garden_hedges",
+                    mat("hedge", [0.24, 0.42, 0.2], 0.9),
+                    g.hedges,
+                ),
+                (
+                    "garden_fences",
+                    mat("fence_wood", [0.55, 0.44, 0.32], 0.9),
+                    g.boards,
+                ),
+            ] {
+                if !mesh.indices.is_empty() {
+                    scene.parts.push(Part {
+                        name: name.into(),
+                        material: m,
+                        mesh,
+                    });
+                }
+            }
+            field = g.field;
+        }
+        if opts.ground_cover {
             let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
             st.ground_cover = n;
             scene.parts.extend(cover);
