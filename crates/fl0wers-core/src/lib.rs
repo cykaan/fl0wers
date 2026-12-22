@@ -1792,6 +1792,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_early_great_mosque_gets_rows_of_domes_and_two_minarets() {
+        let osm = |name: &str, minaret: &str| {
+            let (a, b) = (40.0 + 61.0 / 111_320.0, 29.0 + 70.0 / 85_280.0);
+            format!(
+                r#"<osm version="0.6"><node id="1" lat="40.0" lon="29.0"/>
+                <node id="2" lat="40.0" lon="{b}"/><node id="3" lat="{a}" lon="{b}"/>
+                <node id="4" lat="{a}" lon="29.0"/><node id="5" lat="{a}" lon="29.0">{minaret}</node>
+                <way id="9"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+                <tag k="building" v="mosque"/><tag k="name" v="{name}"/></way></osm>"#
+            )
+        };
+        let count = |osm: &str| {
+            let (_, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+            let n = |k: &str| st.features.get(k).copied().unwrap_or(0);
+            (st.roofs["dome"], n(ottoman::MANY), n(ottoman::MINARETS))
+        };
+        assert_eq!(count(&osm("Ulu Cami", "")), (20, 20, 2));
+        let one = r#"<tag k="man_made" v="minaret"/>"#;
+        assert_eq!(count(&osm("Ulu Cami", one)), (20, 20, 0));
+        assert_eq!(count(&osm("Merkez Camii", "")), (1, 0, 0));
+    }
+
+    #[test]
     fn a_river_with_a_width_is_no_road_and_colours_have_names() {
         let osm = r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
             <node id="2" lat="38.0" lon="38.002"/><node id="3" lat="38.001" lon="38.0"/>

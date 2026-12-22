@@ -351,6 +351,103 @@ pub fn plan(
     })
 }
 
+pub const MANY: &str = "domes in rows on old great mosques, guessed (--no-guessed-mosques)";
+
+/// No dome in Turkey is wider than some 32 m (Selimiye's is 31): the most a guessed one gets.
+pub const WIDEST: f64 = 16.0;
+
+/// Whether the map says this is a great mosque of the first Ottoman century, before one dome
+/// could span the hall: by its date, or by the names such mosques go by. The kind stands in the
+/// lands the Ottomans held then, west of 33 degrees; the older great mosques further east
+/// (Erzurum, Sivas) have flat roofs.
+pub fn early(t: &Tags, lon: f64) -> bool {
+    if lon > 33.0 {
+        return false;
+    }
+    let year = t
+        .get("start_date")
+        .and_then(|d| d.get(..4)?.parse::<i32>().ok());
+    if let Some(y) = year {
+        return (1300..1500).contains(&y);
+    }
+    let name = t.get("name").map(|n| n.to_lowercase()).unwrap_or_default();
+    [
+        "ulu cami",
+        "ulucami",
+        "eski cami",
+        "cami-i kebir",
+        "camii kebir",
+    ]
+    .iter()
+    .any(|k| name.starts_with(k) || name.contains(&format!(" {k}")))
+}
+
+/// Equal domes in rows over the plain block `outer`, one to each bay of some 15 m: middle and
+/// radius. Bursa's Ulu Cami has five by four. Empty where the block is too small or no
+/// rectangle.
+pub fn many(outer: &[P2]) -> Vec<(P2, f64)> {
+    const BAY: f64 = 15.0;
+    let area = mesh::signed_area(outer).abs();
+    let Some((a, b)) = (0..outer.len())
+        .map(|i| (outer[i], outer[(i + 1) % outer.len()]))
+        .max_by(|x, y| {
+            let l = |s: &(P2, P2)| (s.1[0] - s.0[0]).hypot(s.1[1] - s.0[1]);
+            l(x).total_cmp(&l(y))
+        })
+    else {
+        return Vec::new();
+    };
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in outer {
+        let d = [p[0] - a[0], p[1] - a[1]];
+        let q = [d[0] * u[0] + d[1] * u[1], d[1] * u[0] - d[0] * u[1]];
+        for k in 0..2 {
+            lo[k] = lo[k].min(q[k]);
+            hi[k] = hi[k].max(q[k]);
+        }
+    }
+    let size = [hi[0] - lo[0], hi[1] - lo[1]];
+    let n = size.map(|s| (s / BAY).round() as usize);
+    if area < LEAST || area < 0.88 * size[0] * size[1] || n[0] < 2 || n[1] < 2 {
+        return Vec::new();
+    }
+    let bay = [size[0] / n[0] as f64, size[1] / n[1] as f64];
+    let r = 0.40 * bay[0].min(bay[1]);
+    (0..n[0] * n[1])
+        .map(|k| {
+            let s = lo[0] + ((k % n[0]) as f64 + 0.5) * bay[0];
+            let t = lo[1] + ((k / n[0]) as f64 + 0.5) * bay[1];
+            [a[0] + u[0] * s - u[1] * t, a[1] + u[1] * s + u[0] * t]
+        })
+        .filter(|p| roof::contains(outer, *p) && roof::dist_to_ring(outer, *p) > r)
+        .map(|p| (p, r))
+        .collect()
+}
+
+/// The corners of a mosque's entrance front, for a pair of minarets: the two farthest from
+/// Mecca, as the prayer wall is on that side.
+pub fn front(outer: &[P2], lat: f64, lon: f64) -> Option<[P2; 2]> {
+    let (dy, dx) = (
+        21.4225 - lat,
+        (39.8262 - lon) * ((lat + 21.4225) / 2.0).to_radians().cos(),
+    );
+    let mut v = outer.to_vec();
+    v.sort_by(|p, q| (p[0] * dx + p[1] * dy).total_cmp(&(q[0] * dx + q[1] * dy)));
+    let a = *v.first()?;
+    // (a corner of its own, not a second node at the first)
+    let b = v[1..]
+        .iter()
+        .find(|p| (p[0] - a[0]).hypot(p[1] - a[1]) > 15.0)?;
+    let c = roof::centroid(outer);
+    Some([a, *b].map(|p| {
+        let l = (c[0] - p[0]).hypot(c[1] - p[1]).max(1e-9);
+        let k = 1.5 * SHAFT / l;
+        [p[0] + (c[0] - p[0]) * k, p[1] + (c[1] - p[1]) * k]
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -429,6 +526,45 @@ mod tests {
             None
         )
         .is_none());
+    }
+
+    #[test]
+    fn an_early_great_mosque_has_its_domes_in_rows() {
+        // Bursa's outline, 70 x 61 m
+        let d = many(&rect(0.0, 0.0, 70.0, 61.0));
+        assert_eq!(d.len(), 20);
+        for (i, (p, r)) in d.iter().enumerate() {
+            assert!(p[0] - r > 0.0 && p[0] + r < 70.0 && p[1] - r > 0.0 && p[1] + r < 61.0);
+            assert!(d[..i]
+                .iter()
+                .all(|(q, _)| (p[0] - q[0]).hypot(p[1] - q[1]) > 2.0 * r));
+        }
+        // its minarets on the north side, away from Mecca
+        let f = front(&rect(0.0, 0.0, 70.0, 61.0), 40.18, 29.06).unwrap();
+        assert!(f.iter().all(|p| p[1] > 55.0) && (f[0][0] - f[1][0]).abs() > 55.0);
+        // a hall one dome spans, and a block that is no rectangle
+        assert!(many(&rect(0.0, 0.0, 30.0, 30.0)).is_empty());
+        let l = [
+            [0.0, 0.0],
+            [80.0, 0.0],
+            [80.0, 30.0],
+            [40.0, 30.0],
+            [40.0, 80.0],
+            [0.0, 80.0],
+        ];
+        assert!(many(&l).is_empty());
+        let t = |v: &[(&str, &str)]| -> Tags {
+            v.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        assert!(early(&t(&[("name", "Ulu Cami")]), 29.06));
+        assert!(!early(&t(&[("name", "Ulu Cami")]), 41.28));
+        assert!(!early(
+            &t(&[("name", "Ulu Cami"), ("start_date", "1987")]),
+            29.0
+        ));
+        assert!(!early(&t(&[("name", "Mevlana Camii")]), 29.0));
     }
 
     #[test]
