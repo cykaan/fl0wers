@@ -323,6 +323,12 @@ pub struct BuildOptions {
     pub guess_big_roofs: bool,
     /// Lean the towers known to lean (leaning.rs).
     pub known_leans: bool,
+    /// Bridge decks lie at street level instead of 5 m and more above it, for games that walk
+    /// on one level: no ramps, no stairs, and no railing across a street that passes below.
+    pub low_bridges: bool,
+    /// Ground, and sea where the coastline says so, at least over this area (south, west,
+    /// north, east), however little the map has there.
+    pub cover: Option<[f64; 4]>,
     /// Lay out great Turkish mosques the map gives only the outline of (ottoman.rs).
     pub guess_mosques: bool,
     /// Lawns, driveways and fences round detached houses (gardens.rs).
@@ -402,6 +408,8 @@ impl Default for BuildOptions {
             guess_paving: true,
             guess_big_roofs: true,
             known_leans: true,
+            low_bridges: false,
+            cover: None,
             guess_mosques: true,
             guess_gardens: true,
             sink_water: true,
@@ -1122,6 +1130,64 @@ fn gets_facade(t: &Tags) -> bool {
     )
 }
 
+/// Not a house of any kind: castles, town walls, towers, silos, tanks. A game that dresses the
+/// buildings from a kit of house fronts must leave these as they are drawn.
+fn no_kit(t: &Tags) -> bool {
+    let is = |k: &str, v: &[&str]| t.get(k).is_some_and(|x| v.contains(&x.as_str()));
+    // (a palace or a manor is a house, whatever the map files it under)
+    let lived_in = is(
+        "castle_type",
+        &["palace", "stately", "manor", "burg;schloss", "residenz"],
+    );
+    let kinds = [
+        "castle",
+        "fort",
+        "fortress",
+        "citadel",
+        "citywalls",
+        "city_wall",
+        "city_gate",
+        "wall",
+        "tower",
+        "bell_tower",
+        "clock_tower",
+        "watchtower",
+        "water_tower",
+        "cooling_tower",
+        "communications_tower",
+        "triumphal_arch",
+        "lighthouse",
+        "windmill",
+        "chimney",
+        "silo",
+        "storage_tank",
+        "tank",
+        "gasometer",
+        "digester",
+        "bunker",
+        "pagoda",
+    ];
+    !lived_in
+        && (is("building", &kinds)
+            || is("building:part", &kinds)
+            || is("historic", &kinds)
+            || is("man_made", &kinds)
+            || is("barrier", &["wall", "city_wall"])
+            || is("military", &["bunker"])
+            || is(
+                "tower:type",
+                &[
+                    "defensive",
+                    "bell_tower",
+                    "watchtower",
+                    "observation",
+                    "communication",
+                    "cooling",
+                    "lighting",
+                ],
+            ))
+}
+
 fn point_in_ring(ring: &[P2], p: P2) -> bool {
     let mut c = false;
     let n = ring.len();
@@ -1170,7 +1236,7 @@ fn shops_inside(
     n
 }
 
-fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
+pub(crate) fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
     let t = if l2 > 0.0 {
@@ -2325,6 +2391,12 @@ fn build_map(
     let turkey = style::in_turkey(st.centre[0], st.centre[1]);
     let country = style::country(st.centre[0], st.centre[1]);
     let mut small_house = vec![false; cands.len()];
+    // castles and the like, for the parts that stand on them
+    let forts: Vec<Vec<P2>> = cands
+        .iter()
+        .filter(|c| opts.pcg && !c.is_part && no_kit(&c.tags))
+        .map(|c| c.outer.clone())
+        .collect();
     // what roofs houses have here (roofland.rs)
     let land = crate::roofland::at(st.centre[0], st.centre[1]);
     let mut landmarks: Vec<P2> = Vec::new();
@@ -2510,7 +2582,17 @@ fn build_map(
                 b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
             }
         }
-        (b[0] < b[2]).then_some([b[0] - 30.0, b[1] - 30.0, b[2] + 30.0, b[3] + 30.0])
+        b = [b[0] - 30.0, b[1] - 30.0, b[2] + 30.0, b[3] + 30.0];
+        if let Some(q) = opts.cover {
+            let (p, q) = (proj.xy(q[0], q[1]), proj.xy(q[2], q[3]));
+            b = [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(q[0]),
+                b[3].max(q[1]),
+            ];
+        }
+        (b[0] < b[2]).then_some(b)
     });
     // On real terrain the ground grid is coarse, so lay covers a little higher (roads: 0.25).
     let fz = |x: f64, y: f64| gz(x, y) + if base.is_some() { 0.15 } else { 0.0 };
@@ -2528,6 +2610,9 @@ fn build_map(
         &is_bld,
         &opts.street_objects,
         opts.guess_paving,
+        // (just over the roads, which lie at 0.06 m, 0.25 m on terrain)
+        opts.low_bridges
+            .then_some(if base.is_some() { 0.27 } else { 0.08 }),
         &mut claim,
     );
     let (prop_sets, prop_report) = match placer {
@@ -3707,6 +3792,9 @@ fn build_map(
                 "wall_colour": [wall_c[0], wall_c[1], wall_c[2]],
                 "worship": worship,
                 "minaret": minaret,
+                "no_kit": no_kit(t) || forts.iter().any(|r| {
+                    c.is_part && point_in_ring(r, roof::centroid(&c.outer))
+                }),
                 "historic": t.contains_key("historic") || t.contains_key("heritage"),
                 "name": t.get("name").cloned(),
                 "footprint_source": t.get(crate::footprints::SOURCE_TAG).cloned(),
@@ -5204,8 +5292,19 @@ fn build_map(
     }
     // trees the map lacks, from the canopy height map; never where a map tree already stands
     if let Some(can) = opts.canopy.as_ref() {
+        // buildings by the 32 m squares they reach into: a city has too many to ask them all
+        let square = |v: f64| (v / 32.0).floor() as i64;
+        let mut near: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (i, c) in cands.iter().enumerate() {
+            for gx in square(c.bbox[0] - 1.0)..=square(c.bbox[2] + 1.0) {
+                for gy in square(c.bbox[1] - 1.0)..=square(c.bbox[3] + 1.0) {
+                    near.entry((gx, gy)).or_default().push(i);
+                }
+            }
+        }
         let in_building = |x: f64, y: f64| {
-            cands.iter().any(|c| {
+            let here = near.get(&(square(x), square(y)));
+            here.into_iter().flatten().map(|&i| &cands[i]).any(|c| {
                 x >= c.bbox[0] - 1.0
                     && x <= c.bbox[2] + 1.0
                     && y >= c.bbox[1] - 1.0
@@ -5216,18 +5315,34 @@ fn build_map(
                     })
             })
         };
-        let found = can.trees(&|la, lo| proj.xy(la, lo), &in_building, 0.5, 30_000);
+        let found = can.trees(&|la, lo| proj.xy(la, lo), &in_building, 0.5, {
+            // as many a square kilometre for a city as for a quarter
+            30_000 * (can.w * can.h).div_ceil(64_000_000).max(1)
+        });
+        let mut standing: HashMap<(i64, i64), Vec<P2>> = HashMap::new();
+        let cell = |p: P2| ((p[0] / 8.0).floor() as i64, (p[1] / 8.0).floor() as i64);
+        for p in &placed {
+            standing.entry(cell(*p)).or_default().push(*p);
+        }
         let none = Tags::new();
         for t in found {
             if clip_sq.is_some_and(|q| t.x < q[0] || t.x > q[2] || t.y < q[1] || t.y > q[3]) {
                 continue;
             }
-            if placed
-                .iter()
+            // (a crown reaches at most 5 m)
+            let (cx, cy) = cell([t.x, t.y]);
+            if (cx - 1..=cx + 1)
+                .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+                .filter_map(|k| standing.get(&k))
+                .flatten()
                 .any(|p| (p[0] - t.x).hypot(p[1] - t.y) < t.radius.max(3.0))
             {
                 continue;
             }
+            standing
+                .entry(cell([t.x, t.y]))
+                .or_default()
+                .push([t.x, t.y]);
             add_tree(t.x, t.y, &none, Some(t.height), &mut st);
             placed.push([t.x, t.y]);
             st.trees_from_canopy += 1;
@@ -5380,6 +5495,30 @@ fn build_map(
                 [lo[0] as f64 - pad, lo[1] as f64 - pad],
                 [hi[0] as f64 + pad, hi[1] as f64 + pad],
             ),
+        };
+        // on a coast nothing may stand on the sea side: the level still goes to the edge of
+        // the area asked for, not to the last thing drawn
+        let is_coast = |t: &Tags| t.get("natural").is_some_and(|v| v == "coastline");
+        let asked = match (opts.cover, opts.clip, bounds_cut) {
+            _ if opts.tile_exact => None,
+            (Some(b), ..) => Some(b),
+            _ if !osm.ways.iter().any(|w| is_coast(&w.tags)) => None,
+            (_, Some((c, r)), _) => {
+                let [x, y] = proj.xy(c[0], c[1]);
+                let (a, b) = (proj.latlon(x - r, y - r), proj.latlon(x + r, y + r));
+                Some([a[0], a[1], b[0], b[1]])
+            }
+            (.., b) => b,
+        };
+        let (glo, ghi) = match asked {
+            Some(b) => {
+                let (p, q) = (proj.xy(b[0], b[1]), proj.xy(b[2], b[3]));
+                (
+                    [glo[0].min(p[0]), glo[1].min(p[1])],
+                    [ghi[0].max(q[0]), ghi[1].max(q[1])],
+                )
+            }
+            None => (glo, ghi),
         };
         let mut g = if base.is_some() {
             // tiles use one fixed step so their edges meet vertex for vertex

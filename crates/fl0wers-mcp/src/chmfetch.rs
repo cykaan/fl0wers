@@ -119,6 +119,19 @@ fn read_tile(quad: &str, r0: usize, r1: usize, c0: usize, c1: usize) -> Result<V
     Ok(out)
 }
 
+/// Rows `r0`..=`r1` in bands of `BAND`.
+fn bands(r0: usize, r1: usize) -> impl Iterator<Item = (usize, usize)> {
+    const BAND: usize = 2048;
+    (r0..=r1)
+        .step_by(BAND)
+        .map(move |a| (a, (a + BAND - 1).min(r1)))
+}
+
+/// One band; a request that fails is tried once more (a city takes many).
+fn read_band(quad: &str, a: usize, b: usize, c0: usize, c1: usize) -> Result<Vec<u8>, String> {
+    read_tile(quad, a, b, c0, c1).or_else(|_| read_tile(quad, a, b, c0, c1))
+}
+
 /// Canopy heights for a box (south, west, north, east) plus a margin, cached in `cache`.
 pub fn canopy_for(bbox: [f64; 4], margin_m: f64, cache: &Path) -> Result<Canopy, String> {
     let k = margin_m / 111_195.0;
@@ -134,8 +147,9 @@ pub fn canopy_for(bbox: [f64; 4], margin_m: f64, cache: &Path) -> Result<Canopy,
     let gr0 = ((world_top - y1) / px).floor() as u64;
     let gr1 = ((world_top - y0) / px).floor() as u64;
     let (w, h) = ((gc1 - gc0 + 1) as usize, (gr1 - gr0 + 1) as usize);
-    if w * h > 64_000_000 {
-        return Err("canopy map: area too large".into());
+    // (one byte a pixel: 1.5 GB, about 35 km each way at 40 degrees)
+    if w.saturating_mul(h) > 1_500_000_000 {
+        return Err("canopy map: area too large (over about 35 x 35 km)".into());
     }
     std::fs::create_dir_all(cache).ok();
     let file = cache.join(format!("chm_{gc0}_{gr0}_{w}_{h}.bin"));
@@ -150,19 +164,17 @@ pub fn canopy_for(bbox: [f64; 4], margin_m: f64, cache: &Path) -> Result<Canopy,
                     let r1 = gr1.min(ty * n + n - 1) - ty * n;
                     let c0 = gc0.max(tx * n) - tx * n;
                     let c1 = gc1.min(tx * n + n - 1) - tx * n;
-                    let part = read_tile(
-                        &quadkey(tx as u32, ty as u32, 9),
-                        r0 as usize,
-                        r1 as usize,
-                        c0 as usize,
-                        c1 as usize,
-                    )?;
+                    let quad = quadkey(tx as u32, ty as u32, 9);
                     let pw = (c1 - c0 + 1) as usize;
-                    for r in 0..=(r1 - r0) as usize {
-                        let gy = (ty * n + r0) as usize + r - gr0 as usize;
-                        let gx = (tx * n + c0) as usize - gc0 as usize;
-                        data[gy * w + gx..gy * w + gx + pw]
-                            .copy_from_slice(&part[r * pw..(r + 1) * pw]);
+                    // a band of rows at a time: each row in the file is 78 km long, so a
+                    // whole city's rows are more than one request should bring
+                    for (a, b) in bands(r0 as usize, r1 as usize) {
+                        let part = read_band(&quad, a, b, c0 as usize, c1 as usize)?;
+                        for (k, row) in part.chunks_exact(pw).enumerate() {
+                            let gy = ty as usize * N + a + k - gr0 as usize;
+                            let gx = (tx * n + c0) as usize - gc0 as usize;
+                            data[gy * w + gx..gy * w + gx + pw].copy_from_slice(row);
+                        }
                     }
                 }
             }
@@ -183,6 +195,13 @@ pub fn canopy_for(bbox: [f64; 4], margin_m: f64, cache: &Path) -> Result<Canopy,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bands_cover_every_row_once() {
+        let v: Vec<_> = super::bands(100, 5000).collect();
+        assert_eq!(v, [(100, 2147), (2148, 4195), (4196, 5000)]);
+        assert_eq!(super::bands(7, 7).collect::<Vec<_>>(), [(7, 7)]);
+    }
+
     #[test]
     fn quadkey_matches_bing() {
         // Kızılay, Ankara at zoom 9

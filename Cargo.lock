@@ -183,6 +183,7 @@ dependencies = [
  "sys-locale",
  "tiff",
  "ureq",
+ "weezl",
  "zune-jpeg",
 ]
 
@@ -207,6 +208,7 @@ dependencies = [
  "serde_json",
  "tiff",
  "ureq",
+ "weezl",
 ]
 
 [[package]]

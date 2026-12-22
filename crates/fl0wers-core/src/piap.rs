@@ -383,8 +383,8 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         // road surfaces become sections the game textures (Asfalt for "yol", Beton for
         // stone-paved footways, Toprak for earth tracks, Cakil for gravel); every one of
         // them is flat, so ruins never cut a road
-        "asphalt" | "parking_asphalt" | "road_marking" | "cobblestone" | "wood_deck"
-        | "metal_deck" => "yol".into(),
+        "asphalt" | "asphalt_bridge" | "parking_asphalt" | "road_marking" | "cobblestone"
+        | "wood_deck" | "metal_deck" => "yol".into(),
         "ground" | "dirt" | "sand" | "shore" | "mud" => "zemin".into(),
         "grass" | "meadow" | "marsh" | "reed" | "pitch" | "orchard" | "orchard_rows"
         | "vineyard" | "vine_rows" => "yesil".into(),
@@ -401,6 +401,14 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "sign_paint" | "kiosk_paint" => "pano".into(),
         _ => m.to_string(),
     }
+}
+
+/// The family a section's texture is picked by, where many sections share one: their colours
+/// tell them apart, so two of one family and one colour are the same section.
+fn family(section: &str) -> Option<&'static str> {
+    ["cati_", "prop_", "duvar_walls"]
+        .into_iter()
+        .find(|f| section.starts_with(f) && section != "duvar_walls_ruin")
 }
 
 /// The game's own colour for a section, from the settings' `renkler` (walls and flat
@@ -724,14 +732,28 @@ pub fn export(
                 | "moloz"
                 | "duvar_walls_ruin"
         );
-        let si = *sec_index.entry(name.clone()).or_insert_with(|| {
-            let turn = sections
-                .iter()
-                .filter(|(n, _)| n.starts_with(&name[..4.min(name.len())]))
-                .count();
-            sections.push((name.clone(), colour_for(&name, colour, renk, turn)));
-            sections.len() - 1
-        });
+        let si = match sec_index.get(&name) {
+            Some(&i) => i,
+            None => {
+                let kind = &name[..4.min(name.len())];
+                let turn = sec_index.keys().filter(|n| n.starts_with(kind)).count();
+                let c = colour_for(&name, colour, renk, turn);
+                // the same colour to the eye: within the steps of an 8-bit one
+                let same = |o: &[f64; 3]| (0..3).all(|k| (o[k] - c[k]).abs() < 1.0 / 255.0);
+                let i = family(&name)
+                    .and_then(|f| {
+                        sections
+                            .iter()
+                            .position(|(n, o)| family(n) == Some(f) && same(o))
+                    })
+                    .unwrap_or_else(|| {
+                        sections.push((name.clone(), c));
+                        sections.len() - 1
+                    });
+                sec_index.insert(name.clone(), i);
+                i
+            }
+        };
         // big triangles (flat ground, squares) are split until they fit a tile cell and can
         // be cut at the area's edge
         let mut stack: Vec<(usize, Tri)> = Vec::new();
@@ -1014,8 +1036,13 @@ pub fn export(
             (b["top_z"].as_f64().unwrap_or(6.0) - b["ground_z"].as_f64().unwrap_or(0.0)).max(2.5);
         let name = b["name"].as_str().unwrap_or("").to_string();
         placed.push((c, ring.clone(), h, st, name));
-        // worship and minarets keep their own shapes; ruined shells are mesh only
-        if b["worship"].as_bool() == Some(true) || b["minaret"].as_bool() == Some(true) || st == 2 {
+        // worship, minarets, castles, towers and silos keep their own shapes; ruined shells are
+        // mesh only
+        if b["no_kit"].as_bool() == Some(true)
+            || b["worship"].as_bool() == Some(true)
+            || b["minaret"].as_bool() == Some(true)
+            || st == 2
+        {
             continue;
         }
         let roof = match b["roof"].as_str() {
@@ -1069,41 +1096,44 @@ pub fn export(
             window_candidates.push((c, h));
         }
     }
-    // water: from the level's water surfaces
-    for part in scene
-        .parts
-        .iter()
-        .filter(|p| matches!(p.material.name.as_str(), "water" | "pool_water"))
-    {
-        let m = &part.mesh;
+    // water: from the level's water surfaces, but for the roads and decks that cross it (the
+    // game walks on one level, so a bridge is open wherever its road is)
+    let cells_of = |m: &crate::mesh::Mesh, mark: &mut dyn FnMut(usize)| {
         for t in m.indices.as_chunks::<3>().0 {
-            let tri: Vec<P> = t
-                .iter()
-                .map(|i| {
-                    local([
-                        m.positions[*i as usize][0] as f64,
-                        m.positions[*i as usize][1] as f64,
-                    ])
-                })
-                .collect();
-            let (x0, x1) = (
-                tri.iter().map(|p| p[0]).fold(f64::MAX, f64::min),
-                tri.iter().map(|p| p[0]).fold(f64::MIN, f64::max),
-            );
-            let (y0, y1) = (
-                tri.iter().map(|p| p[1]).fold(f64::MAX, f64::min),
-                tri.iter().map(|p| p[1]).fold(f64::MIN, f64::max),
-            );
+            let tri = t.map(|i| {
+                let p = m.positions[i as usize];
+                local([p[0] as f64, p[1] as f64])
+            });
+            let span = |k: usize| {
+                tri.iter()
+                    .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[k]), a.1.max(p[k])))
+            };
+            let ((x0, x1), (y0, y1)) = (span(0), span(1));
             let ci = |x: f64| ((x + w2 - 0.5).floor() as i64).clamp(0, gw as i64 - 1) as usize;
             let cj = |y: f64| ((y + h2 - 0.5).floor() as i64).clamp(0, gh as i64 - 1) as usize;
             for j in cj(y0)..=cj(y1) {
                 for i in ci(x0)..=ci(x1) {
                     let p = [-w2 + i as f64 + 0.5, -h2 + j as f64 + 0.5];
                     if inside(p, &tri) {
-                        grid[j * gw + i] = true;
+                        mark(j * gw + i);
                     }
                 }
             }
+        }
+    };
+    let mut crossed = vec![false; gw * gh];
+    for part in &scene.parts {
+        let n = part.name.as_str();
+        if ["roads", "bridge_roads", "bridge_walkways", "pier_decks"]
+            .iter()
+            .any(|p| n.starts_with(p))
+        {
+            cells_of(&part.mesh, &mut |k| crossed[k] = true);
+        }
+    }
+    for part in &scene.parts {
+        if matches!(part.material.name.as_str(), "water" | "pool_water") {
+            cells_of(&part.mesh, &mut |k| grid[k] |= !crossed[k]);
         }
     }
     let mut braw = b"PIAPBNA1".to_vec();
@@ -1536,5 +1566,193 @@ mod tests {
         assert_eq!(wall["Renk"][0], 0.4);
         // the entry is on a free cell
         assert_eq!(f.report.records, 1);
+    }
+
+    /// A way: its nodes and tags.
+    type Line<'a> = (&'a [i64], &'a [(&'a str, &'a str)]);
+
+    /// Nodes (id, metres east and north of 43 N, 41 E) and ways as a map file.
+    fn town(nodes: &[(i64, f64, f64)], ways: &[Line]) -> crate::osm::OsmData {
+        let mut xml = String::from("<osm>");
+        for (id, x, y) in nodes {
+            let (lat, lon) = (
+                43.0 + y / 111_195.0,
+                41.0 + x / (111_195.0 * 43f64.to_radians().cos()),
+            );
+            xml += &format!(r#"<node id="{id}" lat="{lat:.7}" lon="{lon:.7}"/>"#);
+        }
+        for (i, (refs, tags)) in ways.iter().enumerate() {
+            xml += &format!(r#"<way id="{}">"#, 100 + i);
+            for r in *refs {
+                xml += &format!(r#"<nd ref="{r}"/>"#);
+            }
+            for (k, v) in *tags {
+                xml += &format!(r#"<tag k="{k}" v="{v}"/>"#);
+            }
+            xml += "</way>";
+        }
+        crate::osm::parse(&(xml + "</osm>")).unwrap()
+    }
+
+    /// The box 100 m each way round 43 N, 41 E.
+    const BOX: [f64; 4] = [42.9991007, 40.9987703, 43.0008993, 41.0012297];
+
+    fn scene_of(osm: &crate::osm::OsmData, low: bool) -> Scene {
+        let opts = crate::BuildOptions {
+            pcg: true,
+            facades: false,
+            low_bridges: low,
+            cover: Some(BOX),
+            origin: Some(([43.0, 41.0], None)),
+            ..Default::default()
+        };
+        crate::build::build(osm, &opts).0
+    }
+
+    #[test]
+    fn a_bridge_is_open_over_the_water_and_can_lie_at_street_level() {
+        // a river 40 m wide running north, a street over it
+        let nodes = [
+            (1, -20.0, -95.0),
+            (2, 20.0, -95.0),
+            (3, 20.0, 95.0),
+            (4, -20.0, 95.0),
+            (5, -90.0, 0.0),
+            (6, -30.0, 0.0),
+            (7, 30.0, 0.0),
+            (8, 90.0, 0.0),
+        ];
+        let street = ("highway", "residential");
+        let river: Line = (&[1, 2, 3, 4, 1], &[("natural", "water")]);
+        let ashore: Line = (&[5, 6], &[street]);
+        let over: Line = (&[6, 7], &[street, ("bridge", "yes")]);
+        let beyond: Line = (&[7, 8], &[street]);
+        let bare = town(&nodes, &[river, ashore, beyond]);
+        let with = town(&nodes, &[river, ashore, over, beyond]);
+        let blocked = |osm: &crate::osm::OsmData, low: bool| {
+            let f = export(&scene_of(osm, low), "k", BOX, &json!({}), false).unwrap();
+            let doc: Value = serde_json::from_str(&f.json).unwrap();
+            let names: Vec<String> = doc["Renkler"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["Ad"].as_str().unwrap().to_string())
+                .collect();
+            assert!(!names.iter().any(|n| n.starts_with("asphalt")), "{names:?}");
+            blocked_cells(&doc)
+        };
+        let river_cells = blocked(&bare, false);
+        assert!(river_cells > 6000, "{river_cells}");
+        for low in [false, true] {
+            let open = river_cells - blocked(&with, low);
+            // 40 m of a street some 6 m wide
+            assert!((160..400).contains(&open), "{open}");
+        }
+        let top = |low: bool| {
+            let s = scene_of(&with, low);
+            let deck = s.parts.iter().find(|p| p.name == "bridge_roads").unwrap();
+            deck.mesh.bounds().unwrap().1[2]
+        };
+        assert!(top(false) > 6.0);
+        assert!(top(true) < 0.2, "{}", top(true));
+    }
+
+    #[test]
+    fn castles_and_silos_are_no_building_records() {
+        let sq = |i: i64, x: f64| {
+            [
+                (i, x, 0.0),
+                (i + 1, x + 14.0, 0.0),
+                (i + 2, x + 14.0, 14.0),
+                (i + 3, x, 14.0),
+            ]
+        };
+        let nodes: Vec<(i64, f64, f64)> = (0..5)
+            .flat_map(|k| sq(1 + 4 * k, -80.0 + 30.0 * k as f64))
+            .collect();
+        let ring = |k: i64| [1 + 4 * k, 2 + 4 * k, 3 + 4 * k, 4 + 4 * k, 1 + 4 * k];
+        let rings: Vec<[i64; 5]> = (0..5).map(ring).collect();
+        let osm = town(
+            &nodes,
+            &[
+                (&rings[0], &[("building", "house")]),
+                (&rings[1], &[("building", "yes"), ("historic", "castle")]),
+                (&rings[2], &[("building", "silo")]),
+                (&rings[3], &[("building", "yes"), ("man_made", "tower")]),
+                (
+                    &rings[4],
+                    &[
+                        ("building", "yes"),
+                        ("historic", "castle"),
+                        ("castle_type", "palace"),
+                    ],
+                ),
+            ],
+        );
+        let f = export(&scene_of(&osm, false), "k", BOX, &json!({}), false).unwrap();
+        // the house and the palace
+        assert_eq!(f.report.records, 2);
+        // the others still stand in the way
+        let cells = blocked_cells(&serde_json::from_str(&f.json).unwrap());
+        assert!(cells > 5 * 170, "{cells}");
+    }
+
+    #[test]
+    fn the_sea_reaches_the_edge_of_the_box() {
+        // the coast runs west to east, the land on its left (north); nothing south of it
+        let osm = town(
+            &[
+                (1, -300.0, 20.0),
+                (2, 300.0, 20.0),
+                (3, -50.0, 60.0),
+                (4, 50.0, 60.0),
+            ],
+            &[
+                (&[1, 2], &[("natural", "coastline")]),
+                (&[3, 4], &[("highway", "residential")]),
+            ],
+        );
+        let f = export(&scene_of(&osm, false), "k", BOX, &json!({}), false).unwrap();
+        let cells = blocked_cells(&serde_json::from_str(&f.json).unwrap());
+        // 200 m by 120 m
+        assert!((23_000..25_000).contains(&cells), "{cells}");
+    }
+
+    #[test]
+    fn sections_of_one_kind_and_colour_are_one() {
+        let osm = town(
+            &[(1, -50.0, 0.0), (2, 50.0, 0.0)],
+            &[(&[1, 2], &[("highway", "residential")])],
+        );
+        let mut scene = scene_of(&osm, false);
+        let road = scene
+            .parts
+            .iter()
+            .find(|p| p.name == "roads")
+            .unwrap()
+            .clone();
+        for (name, colour) in [
+            ("roofs_a", [0.3, 0.3, 0.3]),
+            ("roofs_b", [0.3, 0.3, 0.3]),
+            ("roofs_c", [0.6, 0.6, 0.6]),
+        ] {
+            let mut part = road.clone();
+            part.name = name.into();
+            part.material.name = name.into();
+            part.material.color = colour;
+            scene.parts.push(part);
+        }
+        let roofs = |settings: &Value| {
+            let f = export(&scene, "k", BOX, settings, false).unwrap();
+            let doc: Value = serde_json::from_str(&f.json).unwrap();
+            let names = doc["Renkler"].as_array().unwrap().clone();
+            names
+                .iter()
+                .filter(|r| r["Ad"].as_str().unwrap().starts_with("cati"))
+                .count()
+        };
+        assert_eq!(roofs(&json!({})), 2);
+        // the settings' one roof colour makes them all the same
+        assert_eq!(roofs(&json!({"renkler": {"cati": [[0.2, 0.2, 0.2]]}})), 1);
     }
 }

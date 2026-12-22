@@ -70,13 +70,75 @@ impl Canopy {
         sens: f64,
         max: usize,
     ) -> Vec<CanopyTree> {
+        self.trees_by(4096, to_local, blocked, sens, max)
+    }
+
+    /// `trees`, looked for in windows of `side` pixels (a whole city at once would take
+    /// gigabytes); each window sees a little past its edge and keeps the crowns inside it.
+    fn trees_by(
+        &self,
+        side: usize,
+        to_local: &dyn Fn(f64, f64) -> [f64; 2],
+        blocked: &dyn Fn(f64, f64) -> bool,
+        sens: f64,
+        max: usize,
+    ) -> Vec<CanopyTree> {
+        const PAST: usize = 24;
+        // ground metres per pixel here (Mercator stretches by 1/cos(lat))
+        let (lat_mid, _) = unmercator(self.x0, self.y0 - self.px * self.h as f64 / 2.0);
+        let gpx = self.px * lat_mid.to_radians().cos();
+        let mut all = Vec::new();
+        for r0 in (0..self.h).step_by(side) {
+            for c0 in (0..self.w).step_by(side) {
+                let (a, b) = (r0.saturating_sub(PAST), c0.saturating_sub(PAST));
+                let (r1, c1) = (
+                    (r0 + side + PAST).min(self.h),
+                    (c0 + side + PAST).min(self.w),
+                );
+                let whole = c1 - b == self.w && r1 - a == self.h;
+                let part;
+                let win = if whole {
+                    self
+                } else {
+                    part = Canopy {
+                        x0: self.x0 + b as f64 * self.px,
+                        y0: self.y0 - a as f64 * self.px,
+                        px: self.px,
+                        w: c1 - b,
+                        h: r1 - a,
+                        data: (a..r1)
+                            .flat_map(|r| &self.data[r * self.w + b..r * self.w + c1])
+                            .copied()
+                            .collect(),
+                        source: String::new(),
+                    };
+                    &part
+                };
+                all.extend(
+                    win.peaks(to_local, blocked, sens, gpx)
+                        .into_iter()
+                        .map(|(t, r, c)| (t, r + a, c + b))
+                        .filter(|(_, r, c)| {
+                            (r0..r0 + side).contains(r) && (c0..c0 + side).contains(c)
+                        }),
+                );
+            }
+        }
+        apart(all, max)
+    }
+
+    /// Crown middles in the grid, overlapping ones too: tree, row, column.
+    fn peaks(
+        &self,
+        to_local: &dyn Fn(f64, f64) -> [f64; 2],
+        blocked: &dyn Fn(f64, f64) -> bool,
+        sens: f64,
+        gpx: f64,
+    ) -> Vec<(CanopyTree, usize, usize)> {
         let (w, h) = (self.w, self.h);
         if w < 3 || h < 3 {
             return Vec::new();
         }
-        // ground metres per pixel here (Mercator stretches by 1/cos(lat))
-        let (lat_mid, _) = unmercator(self.x0, self.y0 - self.px * h as f64 / 2.0);
-        let gpx = self.px * lat_mid.to_radians().cos();
         let min_h = (3.0 - 1.5 * sens).max(1.0) as u8; // canopy pixel threshold
         let local_of = |r: usize, c: usize| {
             let (la, lo) = unmercator(
@@ -148,7 +210,7 @@ impl Canopy {
         }
         // crown centres: local maxima of the edge distance (ties broken by canopy height)
         let min_r = 1.2 + 1.2 * (1.0 - sens); // metres
-        let mut cands: Vec<(f64, f64, usize, usize)> = Vec::new(); // (radius, height, r, c)
+        let mut out = Vec::new();
         for r in 1..h - 1 {
             for c in 1..w - 1 {
                 let i = r * w + c;
@@ -181,48 +243,54 @@ impl Canopy {
                 if radius < min_r {
                     continue;
                 }
-                cands.push((radius, self.data[i] as f64, r, c));
+                let p = local_of(r, c);
+                let tree = CanopyTree {
+                    x: p[0],
+                    y: p[1],
+                    radius,
+                    height: self.data[i] as f64,
+                };
+                out.push((tree, r, c));
             }
-        }
-        cands.sort_by(|a, b| {
-            b.0.total_cmp(&a.0)
-                .then(b.1.total_cmp(&a.1))
-                .then((a.2, a.3).cmp(&(b.2, b.3)))
-        });
-        // keep crowns that do not overlap a bigger one (12 m hash grid)
-        let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
-        let mut out: Vec<CanopyTree> = Vec::new();
-        for (radius, ht, r, c) in cands {
-            if out.len() >= max {
-                break;
-            }
-            let p = local_of(r, c);
-            let cell = ((p[0] / 12.0).floor() as i64, (p[1] / 12.0).floor() as i64);
-            let mut clash = false;
-            'n: for gx in cell.0 - 1..=cell.0 + 1 {
-                for gy in cell.1 - 1..=cell.1 + 1 {
-                    for &k in grid.get(&(gx, gy)).map(|v| v.as_slice()).unwrap_or(&[]) {
-                        let t = out[k];
-                        if (t.x - p[0]).hypot(t.y - p[1]) < 0.8 * (t.radius + radius) {
-                            clash = true;
-                            break 'n;
-                        }
-                    }
-                }
-            }
-            if clash {
-                continue;
-            }
-            grid.entry(cell).or_default().push(out.len());
-            out.push(CanopyTree {
-                x: p[0],
-                y: p[1],
-                radius,
-                height: ht.clamp(3.0, 40.0),
-            });
         }
         out
     }
+}
+
+/// Biggest crowns first, at most `max`, without those that overlap a bigger one.
+fn apart(mut cands: Vec<(CanopyTree, usize, usize)>, max: usize) -> Vec<CanopyTree> {
+    cands.sort_by(|a, b| {
+        b.0.radius
+            .total_cmp(&a.0.radius)
+            .then(b.0.height.total_cmp(&a.0.height))
+            .then((a.1, a.2).cmp(&(b.1, b.2)))
+    });
+    // (12 m hash grid)
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    let mut out: Vec<CanopyTree> = Vec::new();
+    for (t, ..) in cands {
+        if out.len() >= max {
+            break;
+        }
+        let cell = ((t.x / 12.0).floor() as i64, (t.y / 12.0).floor() as i64);
+        let clash = (cell.0 - 1..=cell.0 + 1)
+            .flat_map(|gx| (cell.1 - 1..=cell.1 + 1).map(move |gy| (gx, gy)))
+            .filter_map(|k| grid.get(&k))
+            .flatten()
+            .any(|&k| {
+                let o = &out[k];
+                (o.x - t.x).hypot(o.y - t.y) < 0.8 * (o.radius + t.radius)
+            });
+        if clash {
+            continue;
+        }
+        grid.entry(cell).or_default().push(out.len());
+        out.push(CanopyTree {
+            height: t.height.clamp(3.0, 40.0),
+            ..t
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -270,5 +338,45 @@ mod tests {
         assert_eq!(t.len(), 2, "{t:?}");
         assert!((t[0].height - 11.0).abs() < 0.1 && t[0].radius > t[1].radius);
         assert!((t[1].height - 8.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn windows_find_the_trees_the_whole_grid_has() {
+        let (mx, my) = mercator(40.0, 32.0);
+        let (w, h) = (300usize, 220usize);
+        let mut data = vec![0u8; w * h];
+        for k in 0..60u64 {
+            let u = |s: &str| crate::seed::unit(k, s);
+            let (cx, cy, r) = (u("x") * w as f64, u("y") * h as f64, 3.0 + 4.0 * u("r"));
+            for y in 0..h {
+                for x in 0..w {
+                    if (x as f64 - cx).hypot(y as f64 - cy) < r {
+                        data[y * w + x] = 6 + (k % 9) as u8;
+                    }
+                }
+            }
+        }
+        let c = Canopy {
+            x0: mx,
+            y0: my,
+            px: 1.3,
+            w,
+            h,
+            data,
+            source: String::new(),
+        };
+        let local = |la: f64, lo: f64| {
+            let (x, y) = mercator(la, lo);
+            [x - mx, y - my]
+        };
+        let run = |side| c.trees_by(side, &local, &|_, _| false, 0.5, 1000);
+        let key = |v: Vec<CanopyTree>| -> Vec<(i64, i64)> {
+            v.iter()
+                .map(|t| ((t.x + 0.3).floor() as i64, (t.y + 0.3).floor() as i64))
+                .collect()
+        };
+        let whole = key(run(4096));
+        assert!(whole.len() > 30, "{}", whole.len());
+        assert_eq!(whole, key(run(64)));
     }
 }

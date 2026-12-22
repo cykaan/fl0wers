@@ -220,6 +220,11 @@ Early (v0.8). This is the first working slice:
 - [x] great mosques of the first Ottoman century with no court (Bursa's Ulu Cami, Edirne's Eski Cami) have equal domes in rows instead of one over all (a guess by name or date, west of 33 degrees, counted; `--no-guessed-mosques`); no guessed dome in Turkey is wider than 32 m
 - [x] hipped roofs on footprints of any shape, courtyards included (skeleton.rs, a straight skeleton); before, only four-sided and right-angled houses had them
 - [x] small detached houses get their plots: lawn round them, a driveway to the street, a hedge or board fence half way to the neighbour (a guess, counted apart, only in the lands of front lawns and only where such houses make up most of what is built; `--no-guessed-gardens`)
+- [x] on a coast the level, and its sea, reach the edge of the area asked for, not only the last thing drawn
+- [x] outlines that satellite footprint data (Microsoft) gives for bridges over water are left out
+- [x] `--canopy` reads the canopy height map in bands and finds its trees in windows: up to about 35 x 35 km
+- [x] `--low-bridges` lays bridge decks at street level, for games that walk on one level
+- [x] PIAP export: the walking grid is open on roads and decks over water; castles, town walls, towers, silos and tanks are no building records; roof and prop sections of one colour are one section
 - [x] which houses are pitched, and under what (tile, slate, zinc, shingle), goes by where they stand (roofland.rs; part of the roof guess): Tuscany, California, London, Paris; terraces from the Sahara to the Gulf
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)

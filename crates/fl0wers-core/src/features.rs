@@ -1524,6 +1524,50 @@ fn is_tunnel(t: &Tags) -> bool {
         || is(t, "railway", &["subway"]) && !t.contains_key("bridge")
 }
 
+/// A piece of a line, and half its width.
+type Piece = (P2, P2, f64);
+
+/// Streets and railways on the ground, by 20 m squares: what passes below a bridge.
+struct Below(HashMap<(i64, i64), Vec<Piece>>);
+
+impl Below {
+    fn new(on: bool, osm: &OsmData, line_of: &dyn Fn(&[i64]) -> Option<Vec<P2>>) -> Below {
+        let mut m: HashMap<_, Vec<_>> = HashMap::new();
+        let c = |v: f64| (v / 20.0).floor() as i64;
+        for w in osm.ways.iter().filter(|_| on) {
+            let t = &w.tags;
+            if !(t.contains_key("highway") || t.contains_key("railway"))
+                || is_bridge(t)
+                || is_tunnel(t)
+                || t.contains_key("area")
+            {
+                continue;
+            }
+            let half = width_of(t) / 2.0 + 0.5;
+            for s in line_of(&w.refs).unwrap_or_default().windows(2) {
+                let (a, b) = (s[0], s[1]);
+                for x in c(a[0].min(b[0]) - half)..=c(a[0].max(b[0]) + half) {
+                    for y in c(a[1].min(b[1]) - half)..=c(a[1].max(b[1]) + half) {
+                        m.entry((x, y)).or_default().push((a, b, half));
+                    }
+                }
+            }
+        }
+        Below(m)
+    }
+
+    /// Whether one of them runs under any of `ps`.
+    fn at(&self, ps: [P2; 3]) -> bool {
+        ps.iter().any(|p| {
+            let k = ((p[0] / 20.0).floor() as i64, (p[1] / 20.0).floor() as i64);
+            self.0.get(&k).is_some_and(|v| {
+                v.iter()
+                    .any(|(a, b, half)| crate::build::seg_dist(*a, *b, *p) < *half)
+            })
+        })
+    }
+}
+
 fn is_bridge(t: &Tags) -> bool {
     t.get("bridge").is_some_and(|v| v != "no")
         || is(t, "man_made", &["bridge"]) && !t.contains_key("area")
@@ -1619,6 +1663,7 @@ pub fn build(
     is_building: &dyn Fn(&Tags) -> bool,
     extra: &[([f64; 2], Tags)],
     guess_paving: bool,
+    low_bridges: Option<f64>,
     claim: &mut dyn FnMut(crate::props::Spot) -> bool,
 ) -> Features {
     let mut f = Features::default();
@@ -1649,6 +1694,8 @@ pub fn build(
 
     // ---- bridges, tunnels, railways ------------------------------------------------------
     let hung = crate::cables::find(osm, proj, &|t| num(t, "height"));
+    // the ways a low bridge must not fence off
+    let below = Below::new(low_bridges.is_some(), osm, &line_of);
     // node -> (deck height above ground, footbridge?, the bridge way)
     let mut deck_end: HashMap<i64, (f64, bool, usize)> = HashMap::new();
     let mut steps_drawn: HashSet<i64> = HashSet::new();
@@ -1688,7 +1735,10 @@ pub fn build(
         f.skip_ways.insert(w.id);
         let foot = is_foot(t);
         let layer = num(t, "layer").unwrap_or(1.0).max(1.0);
-        let h = if foot {
+        let h = if let Some(h) = low_bridges {
+            // (one above another where bridges cross)
+            h + 0.03 * (layer - 1.0)
+        } else if foot {
             5.0 + (layer - 1.0) * 5.5
         } else {
             6.5 * layer
@@ -1733,6 +1783,23 @@ pub fn build(
             // railings
             for side in [width / 2.0 - 0.08, -width / 2.0 + 0.08] {
                 let r = offset(&d, side);
+                if low_bridges.is_some() {
+                    // at street level a railing would close the streets that pass below
+                    let mut from = 0;
+                    for run in r.chunk_by(|a, b| {
+                        let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                        !below.at([*a, m, *b])
+                    }) {
+                        let z = &zd[from..from + run.len()];
+                        from += run.len();
+                        let m = strip(run, 0.1, &|i| z[i], &|i| z[i] + 1.1);
+                        if run.len() > 1 {
+                            bins.get("bridge_railings", "railing_metal", C_METAL, 0.5)
+                                .append(&m);
+                        }
+                    }
+                    continue;
+                }
                 let m = strip(&r, 0.1, &|i| zd[i], &|i| zd[i] + 1.1);
                 bins.get("bridge_railings", "railing_metal", C_METAL, 0.5)
                     .append(&m);
@@ -1770,7 +1837,7 @@ pub fn build(
             (w.refs[0], line[0]),
             (*w.refs.last().unwrap(), line[line.len() - 1]),
         ] {
-            if in_clip(p) {
+            if in_clip(p) && low_bridges.is_none() {
                 deck_end.insert(node, (h, foot, wi));
             }
         }
