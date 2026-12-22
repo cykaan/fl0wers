@@ -634,8 +634,22 @@ pub fn roof_material_colour(m: &str) -> Option<[f32; 3]> {
     })
 }
 
-/// OSM colour: `#rgb`, `#rrggbb` or a common name.
+/// What is left as wall under a roof that is the whole building, in metres.
+const NO_WALL: f64 = 0.05;
+
+/// OSM colour: `#rgb`, `#rrggbb` or a common name. The purest white is that of fresh paint
+/// (as the name `white`): one that gives back all light has no shading left, and the roof of
+/// the Dubai Mall was a hole in the picture.
 pub fn parse_colour(v: &str) -> Option<[f32; 3]> {
+    const PAINT: f32 = 0.88;
+    let c = colour_as_written(v)?;
+    // (only what is close to white: a pure red keeps its red)
+    let least = c[0].min(c[1]).min(c[2]);
+    let k = (PAINT / least.max(PAINT)).min(1.0);
+    Some(c.map(|x| x * k))
+}
+
+fn colour_as_written(v: &str) -> Option<[f32; 3]> {
     let v = v.trim().to_ascii_lowercase();
     if let Some(h) = v.strip_prefix('#') {
         let hex = |s: &str| u8::from_str_radix(s, 16).ok().map(|x| x as f32 / 255.0);
@@ -649,7 +663,7 @@ pub fn parse_colour(v: &str) -> Option<[f32; 3]> {
         };
     }
     Some(match v.as_str() {
-        "white" => [0.93, 0.93, 0.91],
+        "white" => [0.88, 0.88, 0.86],
         "black" => [0.12, 0.12, 0.12],
         "grey" | "gray" => [0.55, 0.55, 0.55],
         "lightgrey" | "lightgray" | "silver" => [0.75, 0.75, 0.75],
@@ -1522,18 +1536,29 @@ fn build_map(
             .map(|r| osm.nodes.get(r).map(|nd| proj.xy(nd.lat, nd.lon)))
             .collect()
     };
-    let clean_ring = |refs: &[i64], ccw: bool| -> Option<Vec<P2>> {
+    let ring_over = |refs: &[i64], ccw: bool, least: f64| -> Option<Vec<P2>> {
         if refs.len() < 4 || refs.first() != refs.last() {
             return None;
         }
         let mut r = roof::simplify(&pts_of(&refs[..refs.len() - 1])?);
-        if r.len() < 3 || mesh::signed_area(&r).abs() < 1.0 {
+        if r.len() < 3 || mesh::signed_area(&r).abs() < least {
             return None;
         }
         if (mesh::signed_area(&r) > 0.0) != ccw {
             r.reverse();
         }
         Some(r)
+    };
+    let clean_ring = |refs: &[i64], ccw: bool| ring_over(refs, ccw, 1.0);
+    // a mast or spire on a building may be thin (Burj Khalifa's top is one metre wide)
+    let least = |t: &Tags| {
+        let thin =
+            t.contains_key("building:part") && parse_num(t, "height").is_some_and(|h| h > 10.0);
+        if thin {
+            0.1
+        } else {
+            1.0
+        }
     };
 
     // 1. Collect building candidates from ways and multipolygon relations.
@@ -1552,7 +1577,7 @@ fn build_map(
         {
             continue;
         }
-        match clean_ring(&w.refs, true) {
+        match ring_over(&w.refs, true, least(&w.tags)) {
             Some(outer) => cands.push(Candidate {
                 way: w.id,
                 bbox: bbox(&outer),
@@ -2957,7 +2982,13 @@ fn build_map(
                         && shape == RoofShape::Dome
                         && !t.contains_key("roof:height");
                     let room = h - min_z;
-                    roof_h = if all_dome {
+                    // The map says how high the roof is, and it is all there is: a pyramid
+                    // (the Louvre), a spire, a leg of the Eiffel Tower. No walls under it.
+                    let all_roof = tag_h.is_some()
+                        && parse_num(t, "roof:height").is_some_and(|r| r <= room + 0.5);
+                    roof_h = if all_roof {
+                        (room - NO_WALL).max(0.0)
+                    } else if all_dome {
                         (room - 0.3).max(room * 0.5)
                     } else {
                         (room * 0.5).max(0.0)
@@ -3276,8 +3307,21 @@ fn build_map(
                 sty.map(|s| s.eaves + jetty_d).unwrap_or(0.0)
             },
             eaves_from: jetty_d,
+            // a roof part with nothing under it: the legs of the Eiffel Tower are four of them
+            sheet: if c.is_part
+                && t.get("building:part").map(String::as_str) == Some("roof")
+                && wall_top - min_z <= NO_WALL + 1e-6
+            {
+                (roof_h * 0.03).clamp(0.25, 1.5)
+            } else {
+                0.0
+            },
         };
         let used = roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh);
+        // seen from below, a part in the air has an underside (engines draw one side of a face)
+        if min_z >= 2.0 && under[i].is_none() && !(shp.sheet > 0.0 && used == RoofShape::Skillion) {
+            roof::flat_under(&c.outer, &c.holes, min_z, &mut wall_mesh);
+        }
         if let Some(depth) = c.arena {
             roof_mesh = Mesh::default();
             roof::arena_seats(&c.outer, depth, min_z, wall_top - min_z, &mut wall_mesh);
@@ -3305,6 +3349,7 @@ fn build_map(
                 direction: None,
                 eaves: 0.0,
                 eaves_from: 0.0,
+                sheet: 0.0,
             };
             roof::build_shape(&shape, &mut body, &mut top);
             body.append(&top);
@@ -4737,6 +4782,9 @@ fn build_map(
         "noncommercial": opts.heights.as_ref().is_some_and(|h| h.noncommercial() && st.heights_from_dataset > 0),
         "photo_credits": opts.evidence.as_ref().filter(|_| st.walls_from_photo > 0).map(|e| e.credits()),
     });
+    // a part can lose all it had to a later step (a metal walkway cut away): engines and
+    // glTF checkers refuse one with nothing in it
+    scene.parts.retain(|p| !p.mesh.indices.is_empty());
     (scene, st)
 }
 

@@ -1457,6 +1457,56 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_building_that_is_all_roof_has_no_walls() {
+        // a square of 20 m with the given tags, and a second small one with its own
+        let run = |tags: &str, small: &str| {
+            let osm = format!(
+                r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+                <node id="2" lat="38.0" lon="38.00023"/><node id="3" lat="38.00018" lon="38.00023"/>
+                <node id="4" lat="38.00018" lon="38.0"/><node id="5" lat="38.00008" lon="38.0001"/>
+                <node id="6" lat="38.00008" lon="38.000107"/>
+                <node id="7" lat="38.0000855" lon="38.000107"/>
+                <node id="8" lat="38.0000855" lon="38.0001"/>
+                <way id="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>{tags}</way>
+                <way id="2"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/>{small}</way>
+                </osm>"#
+            );
+            build_from_osm(&osm, &BuildOptions::default()).unwrap().0
+        };
+        let top = |sc: &crate::build::Scene, name: &str| {
+            sc.parts
+                .iter()
+                .filter(|p| p.name.starts_with(name))
+                .filter_map(|p| p.mesh.bounds())
+                .map(|b| b.1[2])
+                .fold(0.0f32, f32::max)
+        };
+        // the Louvre: 21.65 m, all of it roof
+        let louvre = r#"<tag k="building" v="yes"/><tag k="height" v="21.65"/>
+            <tag k="roof:shape" v="pyramidal"/><tag k="roof:height" v="21.65"/>"#;
+        let sc = run(louvre, "");
+        assert!(top(&sc, "walls_") < 0.2);
+        assert!((top(&sc, "roofs_") - 21.65).abs() < 0.1);
+        assert!(!sc.parts.iter().any(|p| p.name.starts_with("facade")));
+        // a roof higher than the whole building is a slip: walls stay, as before
+        let slip = louvre.replace(r#"roof:height" v="21.65"#, r#"roof:height" v="40"#);
+        assert!(top(&run(&slip, ""), "walls_") > 10.0);
+        // a mast of 60 cm on a tower is drawn, a building of that size is not
+        let tower = r#"<tag k="building:part" v="yes"/><tag k="height" v="50"/>"#;
+        let mast = r#"<tag k="building:part" v="yes"/><tag k="height" v="80"/>"#;
+        assert!(top(&run(tower, mast), "walls_") > 79.0);
+        assert!(
+            top(
+                &run(tower, &mast.replace("building:part", "building")),
+                "walls_"
+            ) < 51.0
+        );
+        // no part of a level is empty, and pure white keeps some shading
+        assert!(sc.parts.iter().all(|p| !p.mesh.indices.is_empty()));
+        assert!(crate::build::parse_colour("#ffffff").unwrap()[0] < 0.9);
+    }
+
+    #[test]
     fn landforms_of_the_map_are_drawn() {
         let osm = r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
             <node id="2" lat="38.0" lon="38.001"/><node id="3" lat="38.001" lon="38.001"/>

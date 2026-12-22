@@ -253,6 +253,15 @@ pub fn flat_top(outer: &[P2], holes: &[Vec<P2>], z: f64, m: &mut Mesh) -> bool {
     true
 }
 
+/// The underside of something in the air, at height `z`: faces down.
+pub fn flat_under(outer: &[P2], holes: &[Vec<P2>], z: f64, m: &mut Mesh) {
+    let (v, i) = (m.positions.len(), m.indices.len());
+    if flat_top(outer, holes, z, m) {
+        m.normals[v..].fill([0.0, 0.0, -1.0]);
+        m.indices[i..].chunks_mut(3).for_each(|t| t.swap(1, 2));
+    }
+}
+
 /// Rotate a quad so that edge 0 (p0->p1) is a long side (or a short side when `across`).
 fn orient_quad(q: &[P2], across: bool) -> [P2; 4] {
     let e0 = len(sub(q[1], q[0])) + len(sub(q[3], q[2]));
@@ -362,6 +371,9 @@ pub struct BuildingShape<'a> {
     /// How far out from the walls the roof plane meets the wall-top height (a jetty's
     /// depth, so the projecting storeys stay under the roof); 0 = at the walls.
     pub eaves_from: f64,
+    /// A lean-to roof with nothing under it (`building:part=roof`, roof from its lower edge to
+    /// its top): a sheet of this thickness in metres that follows the slope. 0 = solid.
+    pub sheet: f64,
 }
 
 /// The ring moved outward by `d` (CCW ring: outside is right of each edge), mitred,
@@ -807,7 +819,30 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
                 .iter()
                 .map(|v| z + s.roof_h * (1.0 - (v - lo) / span))
                 .collect();
-            walls(outer, s.min_z, &tops, wall);
+            let sheet = s.sheet > 0.0;
+            // (measured square to the slope, so a steep sheet is not a thin one)
+            let thick = s.sheet * (s.roof_h / span).hypot(1.0);
+            let lows: Vec<f64> = tops
+                .iter()
+                .map(|t| {
+                    if sheet {
+                        (t - thick).max(s.min_z)
+                    } else {
+                        s.min_z
+                    }
+                })
+                .collect();
+            for i in 0..n {
+                let j = (i + 1) % n;
+                if tops[i] - lows[i] > 1e-6 || tops[j] - lows[j] > 1e-6 {
+                    wall.quad(
+                        p3(outer[i], lows[i]),
+                        p3(outer[j], lows[j]),
+                        p3(outer[j], tops[j]),
+                        p3(outer[i], tops[i]),
+                    );
+                }
+            }
             // sloped top: earcut in 2D, lift each vertex to its own height
             let flat: Vec<f64> = outer.iter().flat_map(|p| [p[0], p[1]]).collect();
             if let Ok(tris) = earcutr::earcut(&flat, &[], 2) {
@@ -817,6 +852,13 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
                         p3(outer[t[1]], tops[t[1]]),
                         p3(outer[t[2]], tops[t[2]]),
                     );
+                    if sheet {
+                        wall.tri(
+                            p3(outer[t[0]], lows[t[0]]),
+                            p3(outer[t[2]], lows[t[2]]),
+                            p3(outer[t[1]], lows[t[1]]),
+                        );
+                    }
                 }
             }
         }
@@ -1091,6 +1133,7 @@ mod tests {
                 direction: None,
                 eaves: 0.0,
                 eaves_from: 0.0,
+                sheet: 0.0,
             };
             let (mut w, mut r) = (Mesh::default(), Mesh::default());
             assert_eq!(build_shape(&s, &mut w, &mut r), want);
@@ -1169,6 +1212,7 @@ mod tests {
         let s = BuildingShape {
             eaves: 0.0,
             eaves_from: 0.0,
+            sheet: 0.0,
             outer: ring,
             holes: &[],
             min_z: 0.0,
@@ -1273,5 +1317,52 @@ mod tests {
         let rb = roof.bounds().unwrap();
         assert!(rb.1[2] > rb.0[2] + 0.5);
         assert!(wall.bounds().unwrap().1[2] > 6.0);
+    }
+
+    #[test]
+    fn a_sheet_is_open_below() {
+        let r = rect(10.0, 6.0);
+        let shape = |sheet| BuildingShape {
+            outer: &r,
+            holes: &[],
+            min_z: 4.0,
+            wall_top: 4.05,
+            roof: RoofShape::Skillion,
+            roof_h: 20.0,
+            across: false,
+            direction: Some(90.0),
+            eaves: 0.0,
+            eaves_from: 0.0,
+            sheet,
+        };
+        let (mut w, mut top) = (Mesh::default(), Mesh::default());
+        build_shape(&shape(0.5), &mut w, &mut top);
+        // at the high edge the lowest point of the sheet is far above its lower edge
+        let hi = top.bounds().unwrap().1;
+        assert!((hi[2] - 24.05).abs() < 1e-3);
+        let west: Vec<f32> = w
+            .positions
+            .iter()
+            .filter(|p| (p[0] - top.bounds().unwrap().0[0]).abs() < 1e-3)
+            .map(|p| p[2])
+            .collect();
+        assert!(west.iter().all(|z| *z > 22.0), "{west:?}");
+        // solid: that wall goes down to the lower edge
+        let (mut w, mut top) = (Mesh::default(), Mesh::default());
+        build_shape(&shape(0.0), &mut w, &mut top);
+        assert!((w.bounds().unwrap().0[2] - 4.0).abs() < 1e-3);
+        assert_eq!(w.tri_count(), 8);
+    }
+
+    #[test]
+    fn an_underside_faces_down() {
+        let mut m = Mesh::default();
+        flat_under(&rect(4.0, 3.0), &[], 5.0, &mut m);
+        assert_eq!(m.tri_count(), 2);
+        assert!(m.normals.iter().all(|n| n[2] == -1.0));
+        let p = |k: usize| m.positions[m.indices[k] as usize];
+        let (a, b, c) = (p(0), p(1), p(2));
+        let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        assert!(cross < 0.0);
     }
 }
