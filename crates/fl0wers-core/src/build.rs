@@ -2309,8 +2309,8 @@ fn build_map(
                 holes: &c.holes,
                 bbox: c.bbox,
                 lo: lower_edge(&c.tags),
-                hi: parse_num(&c.tags, "height")
-                    .or_else(|| parse_num(&c.tags, "building:levels").map(|l| l * lh)),
+                // not from storeys: how tall those are drawn depends on the style
+                hi: parse_num(&c.tags, "height"),
                 may: c.is_part
                     && !c.tags.contains_key("bridge")
                     && !matches!(

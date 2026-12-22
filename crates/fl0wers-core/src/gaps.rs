@@ -24,7 +24,7 @@ const PLINTH: f64 = 2.0;
 /// Things closer than this, in metres, touch.
 const TOUCH: f64 = 0.3;
 
-/// One drawn piece of a building: its outline and holes, lower edge, and top where known.
+/// One drawn piece of a building: its outline and holes, lower edge, and top where the map gives it in metres.
 pub struct Piece<'a> {
     pub outer: &'a [P2],
     pub holes: &'a [Vec<P2>],
@@ -71,10 +71,10 @@ pub fn let_down(pieces: &[Piece], i: usize, near: &[usize]) -> Option<f64> {
                 && signed_area(o.outer).abs() >= 0.05 * area
         })
         .collect();
-    // held at its side by something that goes up past its lower edge
+    // held at its side by something that goes up past its lower edge, or may
     if below
         .iter()
-        .any(|o| o.hi.is_some_and(|h| h > p.lo + TOUCH) && touch(p, o))
+        .any(|o| o.hi.is_none_or(|h| h > p.lo + TOUCH) && touch(p, o))
     {
         return None;
     }
@@ -181,6 +181,10 @@ mod tests {
         // a temple's beams on columns, over its steps
         let beams = (sq(0.0, 0.0, 5.0), 11.0, Some(11.75));
         assert_eq!(run(&[beams, (sq(0.0, 0.0, 6.0), 0.0, Some(0.75))]), None);
+        // towers whose height is not known
+        let podium = (sq(0.0, 0.0, 30.0), 0.0, Some(10.0));
+        let tower = (sq(15.0, 0.0, 10.0), 0.0, None);
+        assert_eq!(run(&[up.clone(), podium, tower]), None);
         // a gap too tall for a slip, and a height below that is not known
         assert_eq!(
             run(&[up.clone(), (sq(0.0, 0.0, 9.0), 0.0, Some(3.0))]),
