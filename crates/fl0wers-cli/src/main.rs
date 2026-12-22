@@ -1200,7 +1200,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
         if let Some(bbox) = bbox {
             match gemfetch::grid_for(bbox, &std::env::temp_dir().join("fl0wers-gem")) {
                 Ok(g) => opts.height_grid = Some(std::sync::Arc::new(g)),
-                Err(e) if height_grid_asked || !e.starts_with(gemfetch::OFFLINE) => {
+                Err(e)
+                    if height_grid_asked
+                        || !(e.starts_with(gemfetch::OFFLINE)
+                            || e.starts_with(gemfetch::NOT_COVERED)) =>
+                {
                     eprintln!("note: {e}; heights from the map and guesses only")
                 }
                 Err(_) => {}

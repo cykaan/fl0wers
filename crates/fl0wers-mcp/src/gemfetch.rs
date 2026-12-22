@@ -212,7 +212,7 @@ pub fn grid_with(bbox: [f64; 4], get: &Ranged) -> Result<HeightGrid, String> {
     let (dtm_url, dtm) = open("dtm")?;
     let zone = match dsm.epsg {
         32601..=32660 => (dsm.epsg - 32600) as u32,
-        e => return Err(format!("GEM-15: projection EPSG:{e} not supported")),
+        e => return Err(format!("{NOT_COVERED} (projection EPSG:{e})")),
     };
     // the box in UTM, plus a cell of margin
     let mut xs = Vec::new();
@@ -238,7 +238,7 @@ pub fn grid_with(bbox: [f64; 4], get: &Ranged) -> Result<HeightGrid, String> {
         let r1 = (r1.max(0) as u64).min(t.h);
         (c1 > c0 && r1 > r0).then_some((c0, c1, r0, r1))
     };
-    let win = window(&dsm).ok_or("GEM-15: the area is outside the tile")?;
+    let win = window(&dsm).ok_or(NOT_COVERED)?;
     // the two may start at different corners (the cell of Istanbul's Bosphorus: the terrain
     // begins 4,096 rows further north), but on the same pixels: whole cells apart
     let (dc, dr) = ((dsm.x0 - dtm.x0) / dsm.px, (dtm.y0 - dsm.y0) / dsm.px);
@@ -256,7 +256,7 @@ pub fn grid_with(bbox: [f64; 4], get: &Ranged) -> Result<HeightGrid, String> {
         cut(win.3, dr, dtm.h),
     );
     if win_t.1 <= win_t.0 || win_t.3 <= win_t.2 {
-        return Err("GEM-15: no terrain under the area".into());
+        return Err(NOT_COVERED.into());
     }
     let top = read_window(&dsm, 3.min(dsm.spp - 1), win, &|o, l| get(&dsm_url, o, l))?;
     let ground = read_window(&dtm, 0, win_t, &|o, l| get(&dtm_url, o, l))?;
@@ -287,6 +287,8 @@ pub fn grid_with(bbox: [f64; 4], get: &Ranged) -> Result<HeightGrid, String> {
 /// How an error starts when the download itself failed (no network): the callers keep quiet
 /// about it unless the grid was asked for, but not about data they cannot read.
 pub const OFFLINE: &str = "GEM-15 download: ";
+/// The same for a place the grid does not cover.
+pub const NOT_COVERED: &str = "GEM-15 does not cover this area";
 
 fn http_range(url: &str, start: u64, len: u64) -> Result<Vec<u8>, String> {
     let mut resp = crate::osmfetch::agent()
@@ -459,7 +461,7 @@ mod tests {
         );
         // half a cell apart, or nowhere near: no guess
         assert!(grid(0.5).unwrap_err().contains("differ"));
-        assert!(grid(100.0).unwrap_err().contains("no terrain"));
+        assert!(grid(100.0).unwrap_err().contains(NOT_COVERED));
     }
 
     #[test]
