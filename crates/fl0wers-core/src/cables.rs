@@ -50,6 +50,8 @@ pub struct Hung {
     from: f64,
     to: f64,
     pub towers: Vec<Tower>,
+    /// Where along it a piece of the deck opens (Tower Bridge): nothing hangs over that.
+    opens: Vec<f64>,
 }
 
 /// Towers this near to each other along the deck are the legs of one.
@@ -185,6 +187,7 @@ pub fn find(osm: &OsmData, proj: &Projection, height: &dyn Fn(&Tags) -> Option<f
             from: 0.0,
             to: n,
             towers: Vec::new(),
+            opens: Vec::new(),
         });
     }
     if out.is_empty() {
@@ -233,6 +236,24 @@ pub fn find(osm: &OsmData, proj: &Projection, height: &dyn Fn(&Tags) -> Option<f
                     right,
                     top,
                 }),
+            }
+        }
+    }
+    for w in &osm.ways {
+        let t = &w.tags;
+        let moves = t.contains_key("bridge:movable")
+            || t.get("bridge").map(String::as_str) == Some("movable");
+        if !moves || !(t.contains_key("highway") || t.contains_key("railway")) {
+            continue;
+        }
+        let Some(l) = line(&w.refs).filter(|l| l.len() >= 2) else {
+            continue;
+        };
+        let (a, b) = (l[0], l[l.len() - 1]);
+        for h in &mut out {
+            let (s, side) = h.place([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+            if side.abs() < 20.0 {
+                h.opens.push(s);
             }
         }
     }
@@ -339,6 +360,9 @@ pub fn draw(
         Kind::Suspension => {
             for pair in h.towers.windows(2) {
                 let (a, b) = (&pair[0], &pair[1]);
+                if h.opens.iter().any(|s| *s > a.s && *s < b.s) {
+                    continue;
+                }
                 let span = b.s - a.s;
                 let (za, zb) = (top(a), top(b));
                 let Some(low) = floor((a.s + b.s) / 2.0) else {
@@ -382,7 +406,9 @@ pub fn draw(
             }
             // down to the anchorages behind the first and the last tower
             let (a, b) = (h.towers[0], h.towers[h.towers.len() - 1]);
-            let side = 0.45 * (h.towers[1].s - a.s);
+            // (where the middle opens, the spans beside it are the ones that hang)
+            let part = if h.opens.is_empty() { 0.45 } else { 1.2 };
+            let side = part * (h.towers[1].s - a.s);
             for (t, end) in [(a, h.from.max(a.s - side)), (b, h.to.min(b.s + side))] {
                 if (end - t.s).abs() < 20.0 {
                     continue;
@@ -441,6 +467,7 @@ mod tests {
             from: -200.0,
             to: 1200.0,
             towers: vec![tower(0.0), tower(1000.0)],
+            opens: Vec::new(),
         }
     }
 
@@ -461,6 +488,16 @@ mod tests {
             .fold(f32::MIN, |a, p| a.max(p[2]));
         assert!((62.0..66.0).contains(&mid), "{mid}");
         assert!(h.hangs([500.0, 5.0]) && !h.hangs([-100.0, 0.0]) && !h.hangs([500.0, 90.0]));
+    }
+
+    #[test]
+    fn nothing_hangs_over_a_deck_that_opens() {
+        let mut h = hung(Kind::Suspension);
+        h.opens.push(500.0);
+        let mut m = Mesh::default();
+        // the four cables behind the towers are left
+        assert_eq!(draw(&h, &|_| Some(60.0), &|_, _| 0.0, &mut m), 4);
+        assert!(m.positions.iter().all(|p| p[0] < 5.0 || p[0] > 995.0));
     }
 
     #[test]
