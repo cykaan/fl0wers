@@ -1,0 +1,14 @@
+{
+  "id": "amphitheatre",
+  "name": "Amphitheatre (Roman arena)",
+  "aliases": ["arena", "anfiteatro", "amphitheater"],
+  "about": "Tiers of open round arches, one above the other, all the way round. Stepped seating inside is drawn by the building's own shape.",
+  "storey_height": 9.0,
+  "default_storeys": 2,
+  "bays": {"min": 5.8, "max": 7.2, "margin": 0.6},
+  "windows": {"shape": "round_arch", "width": 0.62, "min_width": 2.4, "max_width": 4.4, "sill": 0.1, "head": 6.8, "open": true},
+  "ground": "windows",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "flat"},
+  "palette": ["#d2c3a3", "#c9b996"]
+}

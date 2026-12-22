@@ -51,6 +51,7 @@ pub mod style;
 pub mod substation;
 pub mod switches;
 pub mod terrain;
+pub mod theatres;
 pub mod towers;
 pub mod trees;
 pub mod water;
@@ -1518,6 +1519,7 @@ pub(crate) mod tests {
             <way id="102"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
             {minaret}<tag k="building" v="yes"/></way>
             <way id="103">{refs}<tag k="building" v="amphitheatre"/></way>
+            <way id="104">{refs}<tag k="building" v="yes"/><tag k="height" v="18"/></way>
             <relation id="1"><member type="way" ref="100" role="outer"/>
             <member type="way" ref="101" role="inner"/><tag k="type" v="multipolygon"/>
             <tag k="building" v="mosque"/><tag k="religion" v="muslim"/></relation></osm>"#
@@ -1526,10 +1528,11 @@ pub(crate) mod tests {
         let count = |k: &str| st.features.get(k).copied().unwrap_or(0);
         assert_eq!(count(crate::towers::Kind::Minaret.count()), 2);
         assert_eq!(count("masts and towers"), 0);
-        assert_eq!(count("amphitheatres, open in the middle"), 1);
+        assert_eq!(count("amphitheatres, with seating round the arena"), 1);
         assert_eq!(st.roofs.get("cone"), Some(&1), "the outlined minaret");
         assert_eq!(st.roofs.get("dome"), Some(&1), "beside the courtyard");
-        assert_eq!(st.buildings, 3);
+        assert_eq!(st.buildings, 3, "the block over the arena is not drawn");
+        assert_eq!(st.styles.get("amphitheatre"), Some(&1));
         assert!((st.size_m[2] - 80.0).abs() < 0.5, "{}", st.size_m[2]);
     }
 

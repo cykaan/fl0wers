@@ -2,12 +2,14 @@
   "id": "church",
   "name": "Church",
   "aliases": ["chapel", "cathedral", "romanesque", "gothic", "orthodox_church"],
-  "about": "Nave without storeys: a row of tall round-arched windows, a smaller row high up on tall walls, an arched portal on the main wall, a steep gabled roof. No balconies or shop fronts.",
+  "about": "Nave without storeys: a row of tall round-arched windows, more rows above it as the wall gets taller, an arched portal on the main wall, a steep gabled roof. No balconies or shop fronts.",
   "bays": {"min": 3.4, "max": 4.2, "margin": 1.2},
   "windows": {"shape": "round_arch", "sills": true},
   "rows": [
     {"z0": 2.2, "z1": 5.6, "width": 0.35, "min_width": 0.8, "max_width": 1.4},
-    {"z0": 7.4, "z1": 8.8, "width": 0.25, "min_width": 0.6, "max_width": 1.0, "min_wall": 10.0}
+    {"z0": 7.4, "z1": 8.8, "width": 0.25, "min_width": 0.6, "max_width": 1.0, "min_wall": 10.0},
+    {"z0": 11.6, "z1": 15.4, "width": 0.35, "min_width": 0.8, "max_width": 1.4, "min_wall": 18.0},
+    {"z0": 18.6, "z1": 22.4, "width": 0.35, "min_width": 0.8, "max_width": 1.4, "min_wall": 26.0}
   ],
   "ground": "portal",
   "balconies": {"chance": 0},

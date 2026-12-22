@@ -468,6 +468,43 @@ pub fn grandstand(ring: &[P2], edge: usize, z0: f64, front: f64, top: f64, m: &m
     built
 }
 
+/// The inside of an amphitheatre: from a walk along the top of its wall the seating steps down
+/// to the arena, `depth` in from the outline all round, where a low wall ends it. `z0` is the
+/// ground, `top` the wall's height above it.
+pub fn arena_seats(ring: &[P2], depth: f64, z0: f64, top: f64, m: &mut Mesh) {
+    let c = centroid(ring);
+    let n = ring.len();
+    let v = |k: usize, inward: f64, z: f64| {
+        let (p, r) = (ring[k % n], len(sub(ring[k % n], c)).max(1e-6));
+        let s = 1.0 - inward / r;
+        [
+            (c[0] + (p[0] - c[0]) * s) as f32,
+            (c[1] + (p[1] - c[1]) * s) as f32,
+            z as f32,
+        ]
+    };
+    let rows = ((depth / 2.2).round() as usize).clamp(4, 24);
+    let walk = (depth * 0.1).max(1.2);
+    let low = (top * 0.12).clamp(1.5, 4.0);
+    // the walk, then the rows; each a flat ring and the riser below its inner edge
+    for r in 0..=rows {
+        let at = |r: usize| walk + (depth - walk) * r as f64 / rows as f64;
+        let (a, b) = (if r == 0 { 0.0 } else { at(r - 1) }, at(r));
+        let z = |r: usize| {
+            if r == 0 {
+                z0 + top
+            } else {
+                z0 + low + (top * 0.9 - low) * (rows - r) as f64 / (rows - 1) as f64
+            }
+        };
+        let (h, next) = (z(r), if r == rows { z0 } else { z(r + 1) });
+        for k in 0..n {
+            m.quad(v(k, a, h), v(k + 1, a, h), v(k + 1, b, h), v(k, b, h));
+            m.quad(v(k + 1, b, next), v(k, b, next), v(k, b, h), v(k + 1, b, h));
+        }
+    }
+}
+
 /// The canopy of a roofed grandstand whose front is the wall `edge`: a back wall 0.3 m
 /// thick from the ground to `top`, and a 0.3 m roof slab over the whole footprint at `top`.
 pub fn grandstand_canopy(ring: &[P2], edge: usize, z0: f64, top: f64, m: &mut Mesh) {
