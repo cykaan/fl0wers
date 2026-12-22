@@ -90,7 +90,10 @@ impl Face {
             })
             .collect();
         xs.sort_by(f64::total_cmp);
-        xs.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+        (1..xs.len())
+            .step_by(2)
+            .map(|i| [xs[i - 1], xs[i]])
+            .collect()
     }
 
     fn span(&self) -> (f64, f64) {

@@ -2590,6 +2590,26 @@ fn build_map(
     // A building's height on the height grid. A large footprint the grid puts at ground level
     // was built after the survey (Malatya's post-2023 blocks read 2.5-5 m) or is a hall: not a
     // height to trust, the usual guess is closer (tools/style-eval/gem_levels.md): Err.
+    // the tallest height the map gives in each cell of 60 m, for the huts beside a tower
+    let cell60 = |v: f64| (v / 60.0).floor() as i64;
+    let mut tallest_in: BTreeMap<(i64, i64), f64> = BTreeMap::new();
+    for c in &cands {
+        let Some(h) = parse_num(&c.tags, "height").filter(|h| *h > 10.0) else {
+            continue;
+        };
+        for x in cell60(c.bbox[0])..=cell60(c.bbox[2]) {
+            for y in cell60(c.bbox[1])..=cell60(c.bbox[3]) {
+                let t = tallest_in.entry((x, y)).or_default();
+                *t = t.max(h);
+            }
+        }
+    }
+    let tall_near = |b: &[f64; 4]| -> Option<f64> {
+        (cell60(b[0] - 30.0)..=cell60(b[2] + 30.0))
+            .flat_map(|x| (cell60(b[1] - 30.0)..=cell60(b[3] + 30.0)).map(move |y| (x, y)))
+            .filter_map(|k| tallest_in.get(&k).copied())
+            .max_by(f64::total_cmp)
+    };
     let on_grid = |c: &Candidate| -> Result<Option<f64>, ()> {
         let Some(g) = opts.height_grid.as_ref() else {
             return Ok(None);
@@ -2603,15 +2623,7 @@ fn build_map(
         // Tower made one 54 m high). Nothing nine metres wide is that tall by itself.
         let side = mesh::signed_area(&c.outer).abs().sqrt();
         let slender = h.is_some_and(|h| {
-            h > 5.0 * side
-                || h > 2.5 * side
-                    && cands.iter().any(|o| {
-                        o.bbox[0] < c.bbox[2] + 30.0
-                            && o.bbox[2] > c.bbox[0] - 30.0
-                            && o.bbox[1] < c.bbox[3] + 30.0
-                            && o.bbox[3] > c.bbox[1] - 30.0
-                            && parse_num(&o.tags, "height").is_some_and(|k| k > h)
-                    })
+            h > 5.0 * side || h > 2.5 * side && tall_near(&c.bbox).is_some_and(|k| k > h)
         });
         if slender {
             return Err(());
