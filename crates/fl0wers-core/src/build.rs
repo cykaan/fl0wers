@@ -2620,11 +2620,10 @@ fn build_map(
             return Err(());
         }
         // A hut at the foot of a tower: the cell it lies in has measured the tower (the Eiffel
-        // Tower made one 54 m high). Nothing nine metres wide is that tall by itself.
+        // Tower made one 54 m high). Only beside something taller in the map: a slim tower of its own keeps its height.
         let side = mesh::signed_area(&c.outer).abs().sqrt();
-        let slender = h.is_some_and(|h| {
-            h > 5.0 * side || h > 2.5 * side && tall_near(&c.bbox).is_some_and(|k| k > h)
-        });
+        let slender =
+            h.is_some_and(|h| h > 2.5 * side && tall_near(&c.bbox).is_some_and(|k| k > h));
         if slender {
             return Err(());
         }
