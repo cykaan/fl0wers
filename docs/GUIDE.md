@@ -217,7 +217,7 @@ Early (v0.8). This is the first working slice:
 - [x] great Turkish mosques mapped as an outline with a court are laid out on the Ottoman plan (arcade with small domes, stepped hall, half domes, weight turrets) round the map's own court, dome and minarets: Selimiye, Süleymaniye, Fatih, Beyazıt, Şehzade, Yeni Cami, Çamlıca (a guess, counted; `--no-guessed-mosques`)
 - [x] a great mosque laid out so and mapped with no minaret at all gets a pair at the hall's corners by the court (Fatih, Şehzade, Yeni Cami, Yavuz Selim; a guess, counted; `--no-guessed-minarets`)
 - [x] a map from the fallback server is completed: the missing sides of buildings and waters that reach past the area are asked for, so they are no longer lost (the palace of Versailles)
-- [x] great mosques of the first Ottoman century with no court (Bursa's Ulu Cami, Edirne's Eski Cami) have equal domes in rows instead of one over all (a guess by name or date, west of 33 degrees, counted; `--no-guessed-mosques`); no guessed dome is wider than 32 m
+- [x] great mosques of the first Ottoman century with no court (Bursa's Ulu Cami, Edirne's Eski Cami) have equal domes in rows instead of one over all (a guess by name or date, west of 33 degrees, counted; `--no-guessed-mosques`); no guessed dome in Turkey is wider than 32 m
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 

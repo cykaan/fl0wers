@@ -3960,7 +3960,11 @@ fn build_map(
             && t.get("roof:shape").is_none()
         {
             let (ctr, r) = dome_seat(c);
-            let r = r.min(crate::ottoman::WIDEST);
+            let r = if turkey {
+                r.min(crate::ottoman::WIDEST)
+            } else {
+                r
+            };
             // the first great mosques: many domes in rows, not one over all (ottoman.rs)
             let many = if opts.guess_mosques
                 && turkey
