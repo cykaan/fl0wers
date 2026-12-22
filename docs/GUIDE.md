@@ -213,6 +213,7 @@ Early (v0.8). This is the first working slice:
 - [x] a church whose parts cover less than half of it is drawn with its body, however many they are, and parts that say no colour take the building's (the Sagrada Família); the printed building count includes those drawn by their parts (in the JSON summary these stay apart, as `outlines_hidden_by_parts`)
 - [x] building parts thinner than a square metre (columns, capitals, piers, also many in one multipolygon) are drawn as shafts between their heights instead of dropped: the 267 of Pisa's tower
 - [x] towers known to lean do so (Pisa: 3.97 degrees to the south; by `wikidata`, counted; `--no-known-leans`)
+- [x] a line with a `width` is a road only where it is a `highway` (the Yamuna beside the Taj Mahal was paved over); CSS colour names (`lightyellow`, `sandybrown`, ...); `building=basilica` is a church; the slopes of a domed mosque are lead
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 

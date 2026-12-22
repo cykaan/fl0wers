@@ -39,9 +39,18 @@ pub fn lean(scene: &mut Scene, c: P2, r: f64, z: f64, by: P2) {
         if !BUILT.iter().any(|b| part.name.starts_with(b)) {
             continue;
         }
-        for p in &mut part.mesh.positions {
+        // a face that reaches out of the circle is a neighbour's, and stays whole
+        let inside = |p: &[f32; 3]| (p[0] as f64 - c[0]).hypot(p[1] as f64 - c[1]) <= r;
+        let m = &mut part.mesh;
+        let mut own: Vec<bool> = m.positions.iter().map(inside).collect();
+        for face in m.indices.chunks(3) {
+            if face.iter().any(|&i| !own[i as usize]) {
+                face.iter().for_each(|&i| own[i as usize] = false);
+            }
+        }
+        for (p, own) in m.positions.iter_mut().zip(own) {
             let up = p[2] as f64 - z;
-            if up > 0.0 && (p[0] as f64 - c[0]).hypot(p[1] as f64 - c[1]) <= r {
+            if own && up > 0.0 {
                 p[0] += (up * by[0]) as f32;
                 p[1] += (up * by[1]) as f32;
             }
@@ -65,6 +74,13 @@ mod tests {
         for x in [0.0, 50.0] {
             m.tri([x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x, 0.0, 50.0]);
         }
+        // a neighbour's wall that comes within the circle
+        m.quad(
+            [5.0, 1.0, 0.0],
+            [20.0, 1.0, 0.0],
+            [20.0, 1.0, 30.0],
+            [5.0, 1.0, 30.0],
+        );
         let mut scene = Scene::default();
         scene.parts.push(Part {
             name: "walls_ffffff".into(),
@@ -79,5 +95,6 @@ mod tests {
             p[2]
         );
         assert_eq!((p[0][1], p[5][1]), (0.0, 0.0));
+        assert!(p[6..].iter().all(|q| q[1] == 1.0));
     }
 }

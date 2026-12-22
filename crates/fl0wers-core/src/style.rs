@@ -1168,7 +1168,7 @@ fn faith(t: &Tags) -> Option<(Faith, String)> {
     let b = t.get("building")?;
     let who = match b.as_str() {
         "mosque" => Faith::Muslim,
-        "church" | "cathedral" | "chapel" => Faith::Christian,
+        "church" | "cathedral" | "basilica" | "chapel" => Faith::Christian,
         "synagogue" | "temple" => Faith::Other,
         _ => return None,
     };

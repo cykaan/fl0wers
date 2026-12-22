@@ -1696,6 +1696,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_river_with_a_width_is_no_road_and_colours_have_names() {
+        let osm = r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+            <node id="2" lat="38.0" lon="38.002"/><node id="3" lat="38.001" lon="38.0"/>
+            <node id="4" lat="38.001" lon="38.002"/>
+            <way id="10"><nd ref="1"/><nd ref="2"/><tag k="waterway" v="river"/>
+            <tag k="width" v="40"/></way>
+            <way id="11"><nd ref="3"/><nd ref="4"/><tag k="highway" v="residential"/>
+            <tag k="width" v="5"/></way></osm>"#;
+        let (_, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        assert_eq!(st.roads, 1);
+        let c = |v: &str| build::parse_colour(v).unwrap();
+        assert_eq!(c("Light Yellow"), c("lightyellow"));
+        assert!((0.7..0.8).contains(&c("lightcoral")[0]) && c("lightcoral")[1] < 0.55);
+        assert!(c("teal")[0] < 0.2 && build::parse_colour("shiny").is_none());
+    }
+
+    #[test]
     fn a_church_with_many_towers_keeps_its_body_and_its_colour() {
         // a church of about 88 x 111 m with fourteen towers 5 m across
         let church = |kind: &str| {

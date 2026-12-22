@@ -659,8 +659,101 @@ pub fn parse_colour(v: &str) -> Option<[f32; 3]> {
     Some(c.map(|x| x * k))
 }
 
+/// CSS colour names mappers write beside the everyday ones, and a few they make up.
+const PALE: [(&str, u32); 34] = [
+    ("antiquewhite", 0xfaebd7),
+    ("azure", 0xf0ffff),
+    ("bisque", 0xffe4c4),
+    ("blanchedalmond", 0xffebcd),
+    ("bronze", 0x7d5a35),
+    ("burlywood", 0xdeb887),
+    ("cornsilk", 0xfff8dc),
+    ("darkkhaki", 0xbdb76b),
+    ("dimgray", 0x696969),
+    ("dimgrey", 0x696969),
+    ("floralwhite", 0xfffaf0),
+    ("gainsboro", 0xdcdcdc),
+    ("ghostwhite", 0xf8f8ff),
+    ("honeydew", 0xf0fff0),
+    ("lavender", 0xe6e6fa),
+    ("lemonchiffon", 0xfffacd),
+    ("lightcyan", 0xe0ffff),
+    ("lightgoldenrodyellow", 0xfafad2),
+    ("lightsteelblue", 0xb0c4de),
+    ("linen", 0xfaf0e6),
+    ("mintcream", 0xf5fffa),
+    ("mistyrose", 0xffe4e1),
+    ("moccasin", 0xffe4b5),
+    ("navajowhite", 0xffdead),
+    ("oldlace", 0xfdf5e6),
+    ("palegoldenrod", 0xeee8aa),
+    ("peachpuff", 0xffdab9),
+    ("powderblue", 0xb0e0e6),
+    ("rosybrown", 0xbc8f8f),
+    ("seashell", 0xfff5ee),
+    ("snow", 0xfffafa),
+    ("thistle", 0xd8bfd8),
+    ("wheat", 0xf5deb3),
+    ("whitesmoke", 0xf5f5f5),
+];
+
+/// Coloured ones: paint, tile and stone never come out as pure as the name, so they are greyed a little.
+const STRONG: [(&str, u32); 40] = [
+    ("aquamarine", 0x7fffd4),
+    ("brick", 0xb22222),
+    ("chocolate", 0xd2691e),
+    ("coral", 0xff7f50),
+    ("crimson", 0xdc143c),
+    ("cyan", 0x00ffff),
+    ("darkblue", 0x00008b),
+    ("darkbrown", 0x5c4033),
+    ("darkorange", 0xff8c00),
+    ("darkslategray", 0x2f4f4f),
+    ("darkslategrey", 0x2f4f4f),
+    ("firebrick", 0xb22222),
+    ("gold", 0xffd700),
+    ("goldenrod", 0xdaa520),
+    ("indianred", 0xcd5c5c),
+    ("khaki", 0xf0e68c),
+    ("lightbrown", 0xb5895b),
+    ("lightcoral", 0xf08080),
+    ("lightgreen", 0x90ee90),
+    ("lightpink", 0xffb6c1),
+    ("lightsalmon", 0xffa07a),
+    ("lime", 0x00ff00),
+    ("navy", 0x000080),
+    ("olive", 0x808000),
+    ("palegreen", 0x98fb98),
+    ("peru", 0xcd853f),
+    ("plum", 0xdda0dd),
+    ("purple", 0x800080),
+    ("saddlebrown", 0x8b4513),
+    ("salmon", 0xfa8072),
+    ("sandybrown", 0xf4a460),
+    ("sienna", 0xa0522d),
+    ("skyblue", 0x87ceeb),
+    ("slategray", 0x708090),
+    ("slategrey", 0x708090),
+    ("steelblue", 0x4682b4),
+    ("teal", 0x008080),
+    ("tomato", 0xff6347),
+    ("turquoise", 0x40e0d0),
+    ("violet", 0xee82ee),
+];
+
+fn colour_by_name(v: &str) -> Option<[f32; 3]> {
+    let find = |t: &[(&str, u32)]| t.iter().find(|k| k.0 == v).map(|k| k.1);
+    let rgb = |c: u32| [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0);
+    find(&PALE).map(rgb).or_else(|| {
+        let c = rgb(find(&STRONG)?);
+        let grey = (c[0] + c[1] + c[2]) / 3.0;
+        Some(c.map(|x| 0.85 * (x + 0.3 * (grey - x)) + 0.03))
+    })
+}
+
 fn colour_as_written(v: &str) -> Option<[f32; 3]> {
-    let v = v.trim().to_ascii_lowercase();
+    // ("Light Yellow", "light_yellow")
+    let v = v.trim().to_ascii_lowercase().replace([' ', '_', '-'], "");
     if let Some(h) = v.strip_prefix('#') {
         let hex = |s: &str| u8::from_str_radix(s, 16).ok().map(|x| x as f32 / 255.0);
         return match h.len() {
@@ -683,6 +776,7 @@ fn colour_as_written(v: &str) -> Option<[f32; 3]> {
         "brown" => [0.45, 0.30, 0.20],
         "orange" => [0.85, 0.50, 0.20],
         "yellow" => [0.90, 0.80, 0.35],
+        "lightyellow" => [0.90, 0.86, 0.71],
         "beige" | "tan" => [0.85, 0.78, 0.62],
         "cream" | "ivory" => [0.93, 0.90, 0.80],
         "green" => [0.30, 0.50, 0.30],
@@ -691,7 +785,7 @@ fn colour_as_written(v: &str) -> Option<[f32; 3]> {
         "lightblue" => [0.60, 0.72, 0.85],
         "pink" => [0.88, 0.62, 0.65],
         "terracotta" => C_TILE,
-        _ => return None,
+        _ => return colour_by_name(&v),
     })
 }
 
@@ -803,10 +897,11 @@ pub fn road_surface(t: &Tags) -> (&'static str, &'static str, [f32; 3]) {
 }
 
 fn road_width(tags: &Tags) -> Option<f64> {
+    // (rivers and walls have widths too)
+    let kind = tags.get("highway")?;
     if let Some(w) = parse_num(tags, "width").filter(|w| *w > 0.0) {
         return Some(w);
     }
-    let kind = tags.get("highway")?;
     Some(match kind.as_str() {
         "motorway" | "trunk" => 14.0,
         "primary" => 11.0,
@@ -826,7 +921,9 @@ fn is_worship(t: &Tags) -> bool {
         .unwrap_or(false)
         || matches!(
             t.get("building").map(|s| s.as_str()),
-            Some("mosque" | "church" | "cathedral" | "chapel" | "temple" | "synagogue")
+            Some(
+                "mosque" | "church" | "cathedral" | "basilica" | "chapel" | "temple" | "synagogue"
+            )
         )
 }
 
@@ -1947,6 +2044,19 @@ fn build_map(
             }
         }
     }
+
+    // Mosques with a mapped dome (Hagia Sophia is building=church, building:use=mosque).
+    let leaded: Vec<bool> = cands
+        .iter()
+        .zip(&parts_in)
+        .map(|(c, parts)| {
+            let is = |k: &str, v: &str| c.tags.get(k).is_some_and(|x| x == v);
+            (is("building", "mosque") || is("building:use", "mosque") || is("religion", "muslim"))
+                && parts
+                    .iter()
+                    .any(|&p| cands[p].tags.get("roof:shape").is_some_and(|s| s == "dome"))
+        })
+        .collect();
 
     // An outline of which a few parts cover less than half is only begun: Istanbul's
     // Süleymaniye Mosque has one part and its minarets, Venice's Palazzo Bembo a corner. It
@@ -3633,6 +3743,8 @@ fn build_map(
             RoofShape::Flat => FLAT_TONES[(bseed(c, "flat-roof") % 4) as usize],
             RoofShape::Dome | RoofShape::Onion | RoofShape::Cone => C_LEAD,
             _ if minaret => C_LEAD,
+            // a great mosque's lead runs from its domes over the slopes beside them
+            _ if c.is_part && in_worship[i].is_some_and(|k| leaded[k]) => C_LEAD,
             _ => C_TILE,
         };
         // a half dome is clad like the great dome it leans on
