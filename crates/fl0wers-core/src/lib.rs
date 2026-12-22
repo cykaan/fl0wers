@@ -48,6 +48,7 @@ pub mod style;
 pub mod substation;
 pub mod switches;
 pub mod terrain;
+pub mod towers;
 pub mod trees;
 
 pub use build::{BuildOptions, Scene, Stats};
@@ -1415,6 +1416,56 @@ pub(crate) mod tests {
   <way id="201"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
     <tag k="building:part" v="yes"/><tag k="height" v="12"/><tag k="roof:shape" v="dome"/><tag k="roof:height" v="5"/></way>
 </osm>"#;
+
+    #[test]
+    fn minarets_as_points_and_an_open_arena() {
+        // a mosque of 88 x 111 m with a courtyard and no mapped dome, two minarets as points
+        // (one with a height), one more as an outline; an oval amphitheatre beside it
+        let mut nodes = String::new();
+        let mut refs = String::new();
+        for k in 0..=24 {
+            let (s, c) = (k as f64 * std::f64::consts::TAU / 24.0).sin_cos();
+            if k < 24 {
+                nodes += &format!(
+                    r#"<node id="{}" lat="{}" lon="{}"/>"#,
+                    50 + k,
+                    38.0005 + 5e-4 * s,
+                    38.0030 + 8e-4 * c
+                );
+            }
+            refs += &format!(r#"<nd ref="{}"/>"#, 50 + k % 24);
+        }
+        let minaret = r#"<tag k="man_made" v="tower"/><tag k="tower:type" v="minaret"/>"#;
+        let osm = format!(
+            r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+            <node id="2" lat="38.0" lon="38.001"/><node id="3" lat="38.001" lon="38.001"/>
+            <node id="4" lat="38.001" lon="38.0"/><node id="5" lat="38.0006" lon="38.0002"/>
+            <node id="6" lat="38.0006" lon="38.0008"/><node id="7" lat="38.0009" lon="38.0008"/>
+            <node id="8" lat="38.0009" lon="38.0002"/>
+            <node id="9" lat="38.0" lon="38.0">{minaret}</node>
+            <node id="10" lat="38.0" lon="38.001">{minaret}<tag k="height" v="80"/></node>
+            <node id="11" lat="38.00100" lon="38.00100"/><node id="12" lat="38.00100" lon="38.00104"/>
+            <node id="13" lat="38.00103" lon="38.00104"/><node id="14" lat="38.00103" lon="38.00100"/>
+            {nodes}
+            <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>
+            <way id="101"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/></way>
+            <way id="102"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
+            {minaret}<tag k="building" v="yes"/></way>
+            <way id="103">{refs}<tag k="building" v="amphitheatre"/></way>
+            <relation id="1"><member type="way" ref="100" role="outer"/>
+            <member type="way" ref="101" role="inner"/><tag k="type" v="multipolygon"/>
+            <tag k="building" v="mosque"/><tag k="religion" v="muslim"/></relation></osm>"#
+        );
+        let (_, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        let count = |k: &str| st.features.get(k).copied().unwrap_or(0);
+        assert_eq!(count(crate::towers::Kind::Minaret.count()), 2);
+        assert_eq!(count("masts and towers"), 0);
+        assert_eq!(count("amphitheatres, open in the middle"), 1);
+        assert_eq!(st.roofs.get("cone"), Some(&1), "the outlined minaret");
+        assert_eq!(st.roofs.get("dome"), Some(&1), "beside the courtyard");
+        assert_eq!(st.buildings, 3);
+        assert!((st.size_m[2] - 80.0).abs() < 0.5, "{}", st.size_m[2]);
+    }
 
     #[test]
     fn a_building_with_few_parts_is_drawn_whole() {
