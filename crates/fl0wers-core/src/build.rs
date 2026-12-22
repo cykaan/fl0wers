@@ -311,6 +311,8 @@ pub struct BuildOptions {
     pub guess_substations: bool,
     /// Point machines and levers at railway switches (on by default; see switches.rs).
     pub guess_switch_machines: bool,
+    /// Let a building part that hangs in the air down onto what is below it (gaps.rs).
+    pub close_gaps: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
     /// measured height.
     pub canopy: Option<std::sync::Arc<crate::canopy::Canopy>>,
@@ -379,6 +381,7 @@ impl Default for BuildOptions {
             guess_fuel_stations: true,
             guess_substations: true,
             guess_switch_machines: true,
+            close_gaps: true,
             canopy: None,
             settled: None,
             props: None,
@@ -2292,6 +2295,60 @@ fn build_map(
         }
         _ => vec![None; cands.len()],
     };
+    // Parts in the air over the building below them (gaps.rs): their new lower edge.
+    let lower_edge = |t: &Tags| {
+        parse_num(t, "min_height")
+            .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
+            .unwrap_or(0.0)
+    };
+    let let_down: Vec<Option<f64>> = if opts.close_gaps {
+        let pieces: Vec<crate::gaps::Piece> = cands
+            .iter()
+            .map(|c| crate::gaps::Piece {
+                outer: &c.outer,
+                holes: &c.holes,
+                bbox: c.bbox,
+                lo: lower_edge(&c.tags),
+                hi: parse_num(&c.tags, "height")
+                    .or_else(|| parse_num(&c.tags, "building:levels").map(|l| l * lh)),
+                may: c.is_part
+                    && !c.tags.contains_key("bridge")
+                    && !matches!(
+                        c.tags.get("building:part").map(String::as_str),
+                        Some(
+                            "roof"
+                                | "canopy"
+                                | "balcony"
+                                | "bridge"
+                                | "corridor"
+                                | "passage"
+                                | "skyway"
+                                | "no"
+                        )
+                    ),
+            })
+            .collect();
+        (0..cands.len())
+            .map(|i| {
+                if !pieces[i].may || pieces[i].lo < 2.0 {
+                    return None;
+                }
+                let b = pieces[i].bbox;
+                let (p, q) = (cell(b[0] - 0.5, b[1] - 0.5), cell(b[2] + 0.5, b[3] + 0.5));
+                let mut near: Vec<usize> = (p.0..=q.0)
+                    .flat_map(|x| (p.1..=q.1).map(move |y| (x, y)))
+                    .filter_map(|k| grid.get(&k))
+                    .flatten()
+                    .copied()
+                    .collect();
+                near.sort_unstable();
+                near.dedup();
+                crate::gaps::let_down(&pieces, i, &near)
+            })
+            .collect()
+    } else {
+        vec![None; cands.len()]
+    };
     for i in order {
         let c = &cands[i];
         if has_parts[i] {
@@ -2301,9 +2358,12 @@ fn build_map(
         let t = &c.tags;
         let worship = is_worship(t) || in_worship[i].is_some();
         let minaret = is_minaret(t);
-        let min_z = parse_num(t, "min_height")
-            .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
-            .unwrap_or(0.0);
+        // the roof and the top keep the shape the map gives them: only the walls grow down
+        let mapped_z = lower_edge(t);
+        let min_z = let_down[i].unwrap_or(mapped_z);
+        if let_down[i].is_some() {
+            *st.features.entry(crate::gaps::COUNT.into()).or_default() += 1;
+        }
 
         // Roof shape: tag, else guess, else flat.
         let tag_levels = parse_num(t, "building:levels");
@@ -2536,10 +2596,10 @@ fn build_map(
                         _ => 0.34,
                     };
                 let storeys = ((h - roof_mean.max(1.5)).max(lh) / lh).round().max(1.0);
-                (storeys * lh).max(min_z + 0.5)
+                (storeys * lh).max(mapped_z + 0.5)
             } else {
-                if h - roof_h < min_z + 0.5 {
-                    roof_h = ((h - min_z) * 0.5).max(0.0);
+                if h - roof_h < mapped_z + 0.5 {
+                    roof_h = ((h - mapped_z) * 0.5).max(0.0);
                 }
                 h - roof_h
             }
@@ -2549,17 +2609,17 @@ fn build_map(
             } else {
                 st.heights_from_levels += 1
             }
-            (l.max(0.0) * lh).max(min_z + 0.5)
+            (l.max(0.0) * lh).max(mapped_z + 0.5)
         } else {
             if town_guess {
                 st.heights_town_guessed += 1;
             } else {
                 st.heights_default += 1;
             }
-            if c.is_part && min_z > 0.0 {
-                min_z + 0.5
+            if c.is_part && mapped_z > 0.0 {
+                mapped_z + 0.5
             } else {
-                (def_lv * lh).max(min_z + 0.5)
+                (def_lv * lh).max(mapped_z + 0.5)
             }
         };
         if wall_top <= min_z {
