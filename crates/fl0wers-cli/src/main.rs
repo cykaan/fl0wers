@@ -1472,10 +1472,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
                     "town_block" => "Turkish town blocks of flats, from footprint and neighbours",
                     "house" => "houses, measured low from above and small",
                     "industrial" => "warehouses or workshops, measured low from above and big",
+                    "apartment" | "shop_apartment" => {
+                        "tall buildings in a historic quarter, measured from above"
+                    }
                     _ => "",
                 };
                 println!(
-                    "  guessed: {}; --no-guessed-styles draws them plain",
+                    "  guessed: {}; --no-guessed-styles leaves them out (plain, or old houses in a historic quarter)",
                     guessed
                         .iter()
                         .map(|(s, n)| format!("{n} {s} ({})", what(s)))

@@ -916,6 +916,8 @@ pub struct Facts<'a> {
     pub settled: Option<u16>,
     /// Storeys measured from above (GEM-15 height grid) where the map gives no height.
     pub grid_levels: Option<f64>,
+    /// The median of `grid_levels` over the buildings within 100 m.
+    pub grid_levels_near: Option<f64>,
     /// Guess a style from footprint and neighbours where the map says nothing (see the
     /// "guessed" rule; on by default, `--no-guessed-styles` turns it off).
     pub guess: bool,
@@ -925,6 +927,10 @@ pub struct Facts<'a> {
 
 /// Landmarks within 200 m that make a place a historic quarter.
 pub const HISTORIC_QUARTER: usize = 4;
+
+/// Storeys on the height grid from which a building in a historic quarter, among others as
+/// tall, is no old house.
+const QUARTER_TALL: f64 = 4.5;
 
 const MONUMENT_WORDS: [&str; 14] = [
     "medrese",
@@ -1599,6 +1605,25 @@ pub fn detect(set: &StyleSet, f: &Facts) -> Choice {
         && f.landmarks >= HISTORIC_QUARTER
         && !looks_modern(t, f)
     {
+        // Many a historic quarter was rebuilt in concrete (Kadıköy, Trabzon). One height from
+        // above can be wrong over an old timber house, so the buildings around must be
+        // measured tall too (tools/style-eval/quarter_heights.md).
+        let tall = |g: Option<f64>| g.is_some_and(|g| g >= QUARTER_TALL);
+        if f.guess && !f.levels_known && tall(f.grid_levels) && tall(f.grid_levels_near) {
+            return choice(
+                if f.shops_in > 0 {
+                    "shop_apartment"
+                } else {
+                    "apartment"
+                },
+                0.55,
+                format!(
+                    "guessed: in a historic quarter, but measured about {:.0} storeys from above, and {:.0} around it",
+                    f.grid_levels.unwrap_or(0.0),
+                    f.grid_levels_near.unwrap_or(0.0)
+                ),
+            );
+        }
         return choice(
             "ottoman_house",
             if b == "yes" { 0.5 } else { 0.6 },
@@ -1790,6 +1815,7 @@ mod tests {
                     is_part: false,
                     settled: None,
                     grid_levels: grid,
+                    grid_levels_near: None,
                     guess: false,
                     shops_in: 0,
                     outline: None,
@@ -1829,6 +1855,7 @@ mod tests {
                     is_part: false,
                     settled: None,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: true,
                     shops_in,
                     outline: None,
@@ -1866,6 +1893,7 @@ mod tests {
                     is_part: false,
                     settled: None,
                     grid_levels: grid,
+                    grid_levels_near: None,
                     guess,
                     shops_in: 0,
                     outline: None,
@@ -1910,6 +1938,7 @@ mod tests {
                     is_part: false,
                     settled: None,
                     grid_levels: grid,
+                    grid_levels_near: None,
                     guess,
                     shops_in: 0,
                     outline: None,
@@ -1982,6 +2011,7 @@ mod tests {
                     area,
                     is_part: false,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: false,
                     shops_in: 0,
                     outline: None,
@@ -2021,6 +2051,7 @@ mod tests {
             is_part: false,
             settled: Some(2010),
             grid_levels: None,
+            grid_levels_near: None,
             guess: false,
             shops_in: 0,
             outline: None,
@@ -2080,6 +2111,7 @@ mod tests {
                     outline,
                     settled: None,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: true,
                     shops_in: 0,
                 },
@@ -2101,6 +2133,50 @@ mod tests {
         let bare = tags(&[("building", "yes"), ("amenity", "place_of_worship")]);
         assert_eq!(d(&bare, None, true), "mosque");
         assert_eq!(d(&bare, None, false), "plain");
+    }
+
+    #[test]
+    fn a_tall_building_in_a_tall_quarter_is_no_old_house() {
+        let set = StyleSet::default();
+        let d = |own: Option<f64>, near: Option<f64>, guess: bool, shops_in: usize, wood: bool| {
+            let mut t: Tags = [("building".to_string(), "yes".to_string())].into();
+            if wood {
+                t.insert("building:material".into(), "wood".into());
+            }
+            detect(
+                &set,
+                &Facts {
+                    tags: &t,
+                    worship: false,
+                    levels: 3.0,
+                    levels_known: false,
+                    zone: None,
+                    neighbours: 20,
+                    neighbour_area: 150.0,
+                    turkey: true,
+                    country: Some("TR"),
+                    landmarks: 9,
+                    area: 180.0,
+                    is_part: false,
+                    outline: None,
+                    settled: None,
+                    grid_levels: own,
+                    grid_levels_near: near,
+                    guess,
+                    shops_in,
+                },
+            )
+            .style
+        };
+        assert_eq!(d(Some(6.0), Some(5.5), true, 0, false), "apartment");
+        assert_eq!(d(Some(6.0), Some(5.5), true, 2, false), "shop_apartment");
+        // one tall reading among low ones, a low one among tall ones, no reading
+        assert_eq!(d(Some(6.0), Some(3.0), true, 0, false), "ottoman_house");
+        assert_eq!(d(Some(3.0), Some(5.5), true, 0, false), "ottoman_house");
+        assert_eq!(d(None, None, true, 0, false), "ottoman_house");
+        // switched off; and a timber house by the map stays one
+        assert_eq!(d(Some(6.0), Some(5.5), false, 0, false), "ottoman_house");
+        assert_eq!(d(Some(6.0), Some(5.5), true, 0, true), "ottoman_house");
     }
 
     #[test]
@@ -2129,6 +2205,7 @@ mod tests {
                     outline: None,
                     settled: None,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: true,
                     shops_in: 0,
                 },
@@ -2174,6 +2251,7 @@ mod tests {
                     outline,
                     settled: None,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: true,
                     shops_in: 0,
                 },
@@ -2265,6 +2343,7 @@ mod tests {
                     area,
                     is_part: false,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: false,
                     shops_in: 0,
                     outline: None,
@@ -2309,6 +2388,7 @@ mod tests {
                     area: 150.0,
                     is_part: false,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: false,
                     shops_in: 0,
                     outline: None,
@@ -2462,6 +2542,7 @@ mod language_tests {
                     area,
                     is_part: false,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: false,
                     shops_in: 0,
                     outline: None,
@@ -2545,6 +2626,7 @@ mod language_tests {
                     area: 150.0,
                     is_part: false,
                     grid_levels: None,
+                    grid_levels_near: None,
                     guess: false,
                     shops_in: 0,
                     outline: None,

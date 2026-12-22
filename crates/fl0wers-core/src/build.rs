@@ -2231,6 +2231,43 @@ fn build_map(
             .then(a.cmp(&b))
     });
     order.extend(towers);
+    // How tall the buildings within 100 m of each one are, measured from above: the middle one
+    // of their storeys on the height grid. Asked for only where a guess uses it, in Turkey.
+    let grid_near: Vec<Option<f64>> = match opts.height_grid.as_ref() {
+        Some(g) if turkey && opts.guess_styles => {
+            const R: f64 = 100.0;
+            let at = |p: P2| ((p[0] / R).floor() as i64, (p[1] / R).floor() as i64);
+            let mut cells: BTreeMap<(i64, i64), Vec<(P2, f64)>> = BTreeMap::new();
+            for (c, (p, _)) in cands.iter().zip(&cinfo) {
+                let known = ["height", "building:levels"]
+                    .iter()
+                    .any(|k| c.tags.contains_key(*k));
+                if c.is_part || known {
+                    continue;
+                }
+                let ring: Vec<[f64; 2]> = c.outer.iter().map(|p| proj.latlon(p[0], p[1])).collect();
+                if let Some(h) = g.height_for(&ring) {
+                    cells.entry(at(*p)).or_default().push((*p, h / lh));
+                }
+            }
+            cinfo
+                .iter()
+                .map(|(p, _)| {
+                    let (x, y) = at(*p);
+                    let mut v: Vec<f64> = (-1..=1)
+                        .flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
+                        .filter_map(|k| cells.get(&k))
+                        .flatten()
+                        .filter(|(q, _)| (q[0] - p[0]).hypot(q[1] - p[1]) < R)
+                        .map(|q| q.1)
+                        .collect();
+                    v.sort_by(f64::total_cmp);
+                    v.get(v.len() / 2).copied()
+                })
+                .collect()
+        }
+        _ => vec![None; cands.len()],
+    };
     for i in order {
         let c = &cands[i];
         if has_parts[i] {
@@ -2319,6 +2356,7 @@ fn build_map(
                     is_part: c.is_part,
                     outline: in_worship[i].or(outline_of[i]).map(|k| &cands[k].tags),
                     grid_levels: ds_height.filter(|_| grid_height).map(|h| h / lh),
+                    grid_levels_near: grid_near[i],
                     guess: opts.guess_styles,
                     shops_in: shops_inside(&shop_points, &c.outer, c.bbox),
                     settled: opts.settled.as_ref().and_then(|g| {
