@@ -596,4 +596,27 @@ mod tests {
         assert_eq!(counts(41.0, -87.9, "retail", true), [0; 3]);
         assert_eq!(counts(38.4, 38.3, "house", true), [0; 3]);
     }
+
+    #[test]
+    fn houses_with_no_height_are_not_three_storeys_high() {
+        let map = street(41.0, -87.9, "house");
+        let run = |o: &crate::BuildOptions| {
+            let st = crate::build_from_osm(&map, o).unwrap().1;
+            let n = st.features.get(crate::roofland::STOREYS).copied();
+            (n.unwrap_or(0), st.heights_default)
+        };
+        let on = crate::BuildOptions::default();
+        assert_eq!(run(&on), (16, 0));
+        let off = crate::BuildOptions {
+            guess_styles: false,
+            ..on.clone()
+        };
+        assert_eq!(run(&off), (0, 16));
+        // the caller's own default wins
+        let two = crate::BuildOptions {
+            default_levels: 2,
+            ..on
+        };
+        assert_eq!(run(&two), (0, 16));
+    }
 }

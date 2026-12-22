@@ -222,6 +222,9 @@ impl Scene {
     }
 }
 
+/// Storeys of a building when nothing says more (`BuildOptions::default_levels`).
+pub const DEFAULT_LEVELS: u32 = 3;
+
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
     /// Summer leaves, autumn colours, or winter (broadleaf trees bare).
@@ -374,7 +377,7 @@ impl Default for BuildOptions {
             street_objects: Vec::new(),
             clip: None,
             whole_file: false,
-            default_levels: 3,
+            default_levels: DEFAULT_LEVELS,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -2478,6 +2481,21 @@ fn build_map(
         (a.len(), a.get(a.len() / 2).copied().unwrap_or(0.0))
     };
 
+    // corners by the buildings that have them (sheds left out), for houses in a row
+    let corner = |p: &P2| ((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64);
+    let mut corners: HashMap<(i64, i64), u32> = HashMap::new();
+    for (c, (_, area)) in cands.iter().zip(&cinfo) {
+        if !c.is_part && *area >= 40.0 {
+            for p in &c.outer {
+                *corners.entry(corner(p)).or_default() += 1;
+            }
+        }
+    }
+    let in_a_row = |i: usize| {
+        let shared = |p: &&P2| corners.get(&corner(p)).is_some_and(|n| *n > 1);
+        cands[i].outer.iter().filter(shared).count() > 1
+    };
+
     let mut g_buildings: Vec<crate::gameplay::GBuilding> = Vec::new();
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
@@ -3445,8 +3463,46 @@ fn build_map(
         } else {
             def_lv
         };
+        // a building the map calls a house, or the style guess takes for one: as high as
+        // houses are in this country (roofland.rs), not the default for all buildings
+        let kind = t.get("building").map_or("", String::as_str);
+        // (of no type in the map, but small and loose among small ones, in a land of such suburbs)
+        let suburban = kind == "yes"
+            && land.garden != crate::roofland::Garden::None
+            && area
+                < match land.garden {
+                    crate::roofland::Garden::Boards => 420.0,
+                    _ => 260.0,
+                }
+            && nb_n > 3
+            && nb_a < 260.0
+            && nb_n as f64 * nb_a < 0.3 * std::f64::consts::PI * 60.0 * 60.0
+            // (town houses in rows, but for lands where a row is a house and its annexe)
+            && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i));
+        let house_guess = opts.guess_styles
+            && opts.default_levels == DEFAULT_LEVELS
+            && !town_guess
+            && !c.is_part
+            && !worship
+            && area >= 40.0
+            && levels.is_none()
+            && parse_num(t, "height").is_none()
+            && ds_height.is_none()
+            && sty.is_none_or(|s| s.default_storeys.is_none())
+            && match choice.as_ref().map(|ch| ch.style.as_str()) {
+                Some("house" | "plain" | "mediterranean_house") => {
+                    crate::roofland::is_house(kind)
+                        || suburban
+                        || kind == "yes" && choice.as_ref().unwrap().style == "house"
+                }
+                None => suburban || crate::roofland::is_house(kind),
+                _ => false,
+            };
         let def_lv = if town_guess {
             town_storeys(area, ctr, bseed(c, "town_storeys"))
+        } else if house_guess {
+            let u = crate::seed::unit(bseed(c, "house_storeys"), "storeys");
+            crate::roofland::storeys_of_house(&land, kind, area, in_a_row(i), u)
         } else {
             def_lv
         };
@@ -3644,6 +3700,10 @@ fn build_map(
         } else {
             if town_guess {
                 st.heights_town_guessed += 1;
+            } else if house_guess {
+                *st.features
+                    .entry(crate::roofland::STOREYS.into())
+                    .or_default() += 1;
             } else {
                 st.heights_default += 1;
             }
