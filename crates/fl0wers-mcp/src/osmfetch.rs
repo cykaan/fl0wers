@@ -157,8 +157,17 @@ pub fn bbox(lat: f64, lon: f64, r: f64) -> [f64; 4] {
 /// a street by the Bosphorus brings the outline of the Balkans along (400,000 points, 37 MB).
 const BIG_LANDFORMS: &str = "^(peninsula|strait|bay|gulf|sound|isthmus|cape|archipelago|mountain_range|plateau|desert|valley)$";
 
+/// How far past the area the coastline is asked for, in metres.
+const COAST_MARGIN: f64 = 2000.0;
+
 pub fn overpass_query(b: [f64; 4]) -> String {
-    let bb = format!("{:.7},{:.7},{:.7},{:.7}", b[0], b[1], b[2], b[3]);
+    let text = |b: [f64; 4]| format!("{:.7},{:.7},{:.7},{:.7}", b[0], b[1], b[2], b[3]);
+    let bb = text(b);
+    // the coastline from farther out: it is mapped in pieces, and where the one that crosses
+    // the area ends just past its edge the land beyond would be taken for sea
+    let (mid, k) = ((b[0] + b[2]) / 2.0, COAST_MARGIN / 111_195.0);
+    let kx = k / mid.to_radians().cos().max(0.01);
+    let coast = text([b[0] - k, b[1] - kx, b[2] + k, b[3] + kx]);
     format!(
         "[out:xml][timeout:90];(way[\"building\"]({bb});way[\"building:part\"]({bb});relation[\"building\"]({bb});\
          relation[\"type\"=\"multipolygon\"][\"building\"]({bb});way[\"highway\"]({bb});node[\"natural\"=\"tree\"]({bb});\
@@ -168,7 +177,7 @@ pub fn overpass_query(b: [f64; 4]) -> String {
          nwr[\"leisure\"]({bb});nwr[\"landuse\"]({bb});nwr[\"natural\"][\"natural\"!~\"{BIG_LANDFORMS}\"]({bb});nwr[\"water\"]({bb});\
          nwr[\"man_made\"]({bb});nwr[\"power\"~\"^(pole|tower|transformer)$\"]({bb});nwr[\"advertising\"]({bb});\
          node[\"emergency\"=\"fire_hydrant\"]({bb});nwr[\"place\"=\"square\"]({bb});nwr[\"public_transport\"]({bb});\
-         nwr[\"traffic_sign\"]({bb});way[\"area:highway\"]({bb});nwr[\"playground\"]({bb}););(._;>;);out body;"
+         way[\"natural\"=\"coastline\"]({coast});nwr[\"traffic_sign\"]({bb});way[\"area:highway\"]({bb});nwr[\"playground\"]({bb}););(._;>;);out body;"
     )
 }
 
@@ -397,5 +406,20 @@ mod tests {
             "{q}"
         );
         assert!(!q.contains(r#"nwr["natural"]("#), "{q}");
+    }
+
+    #[test]
+    fn the_coastline_is_asked_for_from_farther_out() {
+        let q = overpass_query(bbox(41.0, 29.0, 200.0));
+        let i = q.find(r#"way["natural"="coastline"]("#).expect("asked for");
+        let at = &q[i + r#"way["natural"="coastline"]("#.len()..];
+        let v: Vec<f64> = at[..at.find(')').unwrap()]
+            .split(',')
+            .map(|x| x.parse().unwrap())
+            .collect();
+        let want = bbox(41.0, 29.0, 2200.0);
+        for (a, b) in v.iter().zip(want) {
+            assert!((a - b).abs() < 1e-5, "{v:?} {want:?}");
+        }
     }
 }
