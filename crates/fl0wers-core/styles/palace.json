@@ -1,0 +1,14 @@
+{
+  "id": "palace",
+  "name": "Palace (saray, palazzo, château)",
+  "aliases": ["saray", "palazzo", "chateau", "kasir"],
+  "about": "Few, very high storeys: tall round-arched windows close together, a stone-framed portal in the middle of the main wall, a low hipped roof where the plan allows one. No balconies or shop fronts.",
+  "storey_height": 5.5,
+  "default_storeys": 2,
+  "bays": {"min": 3.4, "max": 4.2, "margin": 1.4},
+  "windows": {"shape": "round_arch", "width": 0.42, "min_width": 1.2, "max_width": 1.8, "sill": 1.0, "head": 4.3, "sills": true},
+  "ground": "portal",
+  "balconies": {"chance": 0},
+  "roof": {"shape": "hipped", "eaves": 0.4},
+  "palette": ["#e9e2d0", "#e4dcc6", "#efe9da", "#ddd3bb"]
+}
