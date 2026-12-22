@@ -210,6 +210,7 @@ Early (v0.8). This is the first working slice:
 - [x] ground: what lies on a square is drawn on it (Pisa's lawns), squares take the material of their `surface`, lawns on them an edging, `barrier=chain` hangs from posts, footways of asphalt are paler than roads; stone bands across paved squares and hard ground between close town buildings are guesses, counted (`--no-guessed-paving`)
 - [x] sidewalks turn the corners of junctions and stop where two roads fork at a narrow angle; a concrete gutter along their kerbs
 - [x] ventilation units and skylights on the large flat roofs of malls, stores, works and warehouses (a guess, counted; `--no-guessed-big-roofs`)
+- [x] a church whose parts cover less than half of it is drawn with its body, however many they are, and parts that say no colour take the building's (the Sagrada Família); the printed building count includes those drawn by their parts (in the JSON summary these stay apart, as `outlines_hidden_by_parts`)
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
