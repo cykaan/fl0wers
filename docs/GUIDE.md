@@ -202,6 +202,7 @@ Early (v0.8). This is the first working slice:
 - [x] Taking tree tops out of the terrain heights lowers the ground by no more than what stands there (20 m in a wood, a building's height and 10 m under it). Before, a wood over a whole mountain levelled it with its valley: up to 107 m at Uzungöl
 - [x] Ground cover in large patches with smooth edges in place of round spots, following slopes and hollows where there is terrain. Woods get trees over all their ground: before, a large one stopped at 600, all on its southern side
 - [x] buildings that are all roof (pyramids, spires, tents: `roof:height` as high as the building) have no walls under it; lean-to `building:part=roof` parts are open below (the arches of the Eiffel Tower); thin masts on towers; undersides of parts in the air; pure white toned down; no empty parts in the .glb
+- [x] high-rises that are sights (Empire State Building, Burj Khalifa) and buildings with glass walls in the map get ribbon windows; a wall behind a lower part of its building, or behind a neighbour 30 m lower, has windows from where that ends (tower shafts over their foot, the drums of mosque domes)
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 
