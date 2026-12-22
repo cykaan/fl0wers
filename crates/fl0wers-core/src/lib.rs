@@ -1417,6 +1417,41 @@ pub(crate) mod tests {
 </osm>"#;
 
     #[test]
+    fn a_building_with_few_parts_is_drawn_whole() {
+        // a mosque of about 88 x 111 m with one round part of 20 m across in its middle
+        let mosque = |outline: &str, part: &str| {
+            let mut nodes = String::new();
+            let mut refs = String::new();
+            for k in 0..=16 {
+                let (s, c) = (k as f64 * std::f64::consts::TAU / 16.0).sin_cos();
+                let (lat, lon) = (38.0005 + 9e-5 * s, 38.0005 + 1.14e-4 * c);
+                if k < 16 {
+                    nodes += &format!(r#"<node id="{}" lat="{lat}" lon="{lon}"/>"#, 20 + k);
+                }
+                refs += &format!(r#"<nd ref="{}"/>"#, 20 + k % 16);
+            }
+            let osm = format!(
+                r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+                <node id="2" lat="38.0" lon="38.001"/><node id="3" lat="38.001" lon="38.001"/>
+                <node id="4" lat="38.001" lon="38.0"/>{nodes}
+                <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+                <tag k="building" v="mosque"/><tag k="religion" v="muslim"/>{outline}</way>
+                <way id="101">{refs}<tag k="building:part" v="yes"/>{part}</way></osm>"#
+            );
+            build_from_osm(&osm, &BuildOptions::default()).unwrap().1
+        };
+        let h = |v: &str| format!(r#"<tag k="height" v="{v}"/>"#);
+        // the body is there, and the round part on it is its dome
+        let st = mosque("", &h("53"));
+        assert_eq!((st.outlines_hidden_by_parts, st.building_parts), (0, 1));
+        assert_eq!(st.roofs.get("dome"), Some(&1));
+        assert!((st.size_m[2] - 53.0).abs() < 0.1, "{}", st.size_m[2]);
+        // its height is that of the dome: a body as high would swallow it
+        assert_eq!(mosque(&h("53"), &h("53")).outlines_hidden_by_parts, 1);
+        assert_eq!(mosque(&h("20"), &h("53")).outlines_hidden_by_parts, 0);
+    }
+
+    #[test]
     fn courtyards_and_parts() {
         let (_, st) = build_from_osm(PARTS_AND_COURTYARD, &BuildOptions::default()).unwrap();
         assert_eq!(st.courtyards, 1);
