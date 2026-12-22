@@ -1922,7 +1922,8 @@ fn build_map(
     // Süleymaniye Mosque has one part and its minarets, Venice's Palazzo Bembo a corner. It
     // is drawn as well, or most of the building would be missing. Many parts are a building
     // drawn in detail, with open space between (the columns of Anıtkabir), but not in a
-    // church: its outline is roofed over, however many towers it has (the Sagrada Família).
+    // church: its outline is roofed over, so the same half decides however many towers it
+    // has (the Sagrada Família). Where the parts cover more than that, they are the body.
     const FEW: usize = 12;
     for i in 0..cands.len() {
         let c = &cands[i];
