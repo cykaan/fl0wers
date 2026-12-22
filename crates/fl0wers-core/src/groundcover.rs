@@ -158,14 +158,14 @@ impl Shape {
 }
 
 /// Which 4 m cells of the area something in the scene already covers.
-struct Taken {
-    lo: P2,
-    nx: usize,
-    ny: usize,
-    cells: Vec<bool>,
+pub(crate) struct Taken {
+    pub lo: P2,
+    pub nx: usize,
+    pub ny: usize,
+    pub cells: Vec<bool>,
 }
 
-const CELL: f64 = 4.0;
+pub(crate) const CELL: f64 = 4.0;
 
 impl Taken {
     fn blank(lo: P2, hi: P2) -> Taken {
@@ -440,6 +440,31 @@ pub fn patches(
 pub const YARDS: &str =
     "square metres of paved ground between town buildings, guessed (--no-guessed-paving)";
 
+/// The raster a level's gardens are laid out on: the cells they must keep off (water, beyond the
+/// edge), and those the map has a surface of its own on.
+pub(crate) fn plots(scene: &Scene, area_lo: P2, area_hi: P2) -> (Taken, Taken) {
+    let lo = [
+        (area_lo[0] / 44.0).floor() * 44.0,
+        (area_lo[1] / 44.0).floor() * 44.0,
+    ];
+    let mut off = Taken::by_water(scene, lo, area_hi);
+    for r in 0..off.ny {
+        for c in 0..off.nx {
+            let p = [lo[0] + c as f64 * CELL, lo[1] + r as f64 * CELL];
+            if (0..2).any(|k| p[k] < area_lo[k] || p[k] + CELL > area_hi[k]) {
+                off.cells[r * off.nx + c] = true;
+            }
+        }
+    }
+    let mut covers = Taken::blank(lo, area_hi);
+    for part in &scene.parts {
+        if part.name.starts_with("ground_") {
+            covers.mark_mesh(&part.mesh);
+        }
+    }
+    (off, covers)
+}
+
 /// The hard ground of a built-up quarter: yards, passages and forecourts, where the map draws
 /// nothing between buildings that stand close together. It lies under every other surface, so
 /// only what is left bare shows it. A guess: a quarter of the ground within 30 m built on, and
@@ -447,6 +472,7 @@ pub const YARDS: &str =
 pub fn yards(
     scene: &Scene,
     outlines: &[&[P2]],
+    gardens: &[f32],
     lo: P2,
     hi: P2,
     gz: &dyn Fn(f64, f64) -> f64,
@@ -513,7 +539,8 @@ pub fn yards(
                 (share[k] / (side * side) - BUILT) * 100.0,
                 (several[k] - SEVERAL) * 4.0,
                 (far[k] - 0.7) * CELL as f32,
-                1.0,
+                // (lawns, not yards, round detached houses: gardens.rs)
+                gardens.get(k).map_or(1.0, |g| -g),
             ]
         })
         .collect();
@@ -538,7 +565,7 @@ pub fn yards(
 }
 
 /// The sum of `v` over the square of cells `reach` each way round every cell.
-fn around(v: &[f32], nx: usize, ny: usize, reach: usize) -> Vec<f32> {
+pub(crate) fn around(v: &[f32], nx: usize, ny: usize, reach: usize) -> Vec<f32> {
     let pass = |v: &[f32], n: usize, lines: usize, at: &dyn Fn(usize, usize) -> usize| {
         let mut out = vec![0f32; v.len()];
         for l in 0..lines {
@@ -587,7 +614,7 @@ mod tests {
         };
         let m2 = |b: &[Vec<P2>]| {
             let b: Vec<&[P2]> = b.iter().map(|r| &r[..]).collect();
-            yards(&scene, &b, [-60.0; 2], [200.0; 2], &|_, _| 0.0, false).map_or(0, |y| y.1)
+            yards(&scene, &b, &[], [-60.0; 2], [200.0; 2], &|_, _| 0.0, false).map_or(0, |y| y.1)
         };
         assert!(m2(&grid(24.0, 6)) > 5000, "{}", m2(&grid(24.0, 6)));
         // villas far apart, and one great hall on its own, stand on open ground

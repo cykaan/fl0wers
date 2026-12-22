@@ -5,6 +5,17 @@
 //! Coarse on purpose: boxes of latitude and longitude, first match wins. A guess, part of the
 //! roof guess (`guess_roofs`), and only for a building with no `roof:shape` or `roof:colour`.
 
+/// What lies round a detached house.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Garden {
+    /// Nothing we could guess: walled yards, fields, bare ground.
+    None,
+    /// Lawns behind hedges, some fences.
+    Hedges,
+    /// Lawns behind board fences.
+    Boards,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Habit {
     /// Pitched up to this many storeys, and this footprint (m²).
@@ -14,6 +25,14 @@ pub struct Habit {
     pub flats: bool,
     /// What the roofs are covered with; which one a house has is drawn by its place.
     pub covers: &'static [[f32; 3]],
+    pub garden: Garden,
+}
+
+impl Habit {
+    const fn with(mut self, garden: Garden) -> Habit {
+        self.garden = garden;
+        self
+    }
 }
 
 const TILE: [f32; 3] = [0.66, 0.33, 0.22];
@@ -39,6 +58,7 @@ const fn habit(storeys: f64, area: f64, flats: bool, covers: &'static [[f32; 3]]
         area,
         flats,
         covers,
+        garden: Garden::None,
     }
 }
 
@@ -50,21 +70,21 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Ireland and Britain: slate and brown tile
     (
         [49.8, -11.0, 51.15, 1.5],
-        habit(4.0, 600.0, false, &[SLATE, BROWN, OLD_TILE]),
+        habit(4.0, 600.0, false, &[SLATE, BROWN, OLD_TILE]).with(Garden::Hedges),
     ),
     (
         [51.15, -11.0, 61.0, 1.9],
-        habit(4.0, 600.0, false, &[SLATE, SLATE, BROWN, OLD_TILE]),
+        habit(4.0, 600.0, false, &[SLATE, SLATE, BROWN, OLD_TILE]).with(Garden::Hedges),
     ),
     // the Low Countries: orange and black pantiles
     (
         [50.7, 2.5, 53.7, 7.1],
-        habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN]),
+        habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN]).with(Garden::Hedges),
     ),
     // France north of the Loire and the Massif: slate and zinc; south of it canal tiles
     (
         [46.0, -5.2, 51.15, 7.5],
-        habit(7.0, 1200.0, true, &[ZINC, SLATE, ZINC, BROWN]),
+        habit(7.0, 1200.0, true, &[ZINC, SLATE, ZINC, BROWN]).with(Garden::Hedges),
     ),
     ([42.4, -1.8, 46.0, 7.4], habit(5.0, 1200.0, true, OLD_TILES)),
     // Italy down to Rome; further south old houses have terraces
@@ -75,7 +95,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Germany, the Alps, Bohemia, Poland
     (
         [45.8, 5.9, 55.0, 24.0],
-        habit(6.0, 1200.0, true, &[TILE, OLD_TILE, TILE, BROWN, DARK]),
+        habit(6.0, 1200.0, true, &[TILE, OLD_TILE, TILE, BROWN, DARK]).with(Garden::Hedges),
     ),
     // the Balkans
     (
@@ -85,18 +105,18 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Scandinavia and Finland
     (
         [54.5, 4.5, 71.5, 31.0],
-        habit(5.0, 1000.0, true, &[TILE, DARK, BROWN, DARK]),
+        habit(5.0, 1000.0, true, &[TILE, DARK, BROWN, DARK]).with(Garden::Hedges),
     ),
     // Iberia inland and north; its town blocks are flat
     ([36.0, -9.6, 43.9, 3.4], habit(3.0, 500.0, false, OLD_TILES)),
     // the United States and Canada: asphalt shingles
     (
         [32.5, -125.0, 60.0, -52.0],
-        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, DARK, BROWN]),
+        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, DARK, BROWN]).with(Garden::Boards),
     ),
     (
         [25.0, -98.0, 32.5, -79.0],
-        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, BROWN]),
+        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, BROWN]).with(Garden::Boards),
     ),
     // Japan: dark glazed tiles
     (
@@ -106,7 +126,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Australia and New Zealand
     (
         [-47.5, 112.0, -27.0, 179.0],
-        habit(3.0, 550.0, false, &[TILE, BROWN, SHINGLE, DARK]),
+        habit(3.0, 550.0, false, &[TILE, BROWN, SHINGLE, DARK]).with(Garden::Boards),
     ),
     // Turkey
     ([35.8, 25.6, 42.2, 44.9], ELSEWHERE),
