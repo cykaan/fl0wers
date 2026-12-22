@@ -3,8 +3,9 @@
 //!
 //! Mappers give a part its lower edge with `min_height`, and now and then leave a gap: the
 //! main dome of Istanbul's Blue Mosque starts at 52 m, and nothing under it goes above 39 m.
-//! Such a part is let down onto what is below it (a guess, counted; `--no-closed-gaps` leaves
-//! the gap). What is open in truth stays open: a part over a street or a yard has no building
+//! Such a part gets a body under it, down to what is below and in the colour of its walls; round
+//! flat towers under a dome's edge become the half domes that carry it (a guess, counted;
+//! `--no-closed-gaps` leaves the gap). What is open in truth stays open: a part over a street or a yard has no building
 //! below it, and a bridge between two towers is held by them at its sides.
 
 use crate::features::{inside, seg_d};
@@ -13,8 +14,9 @@ use crate::mesh::signed_area;
 type P2 = [f64; 2];
 
 /// What a building is called in the counts.
-pub const COUNT: &str =
-    "building parts let down onto what is below them, guessed (--no-closed-gaps)";
+pub const COUNT: &str = "bodies put under parts in the air, guessed (--no-closed-gaps)";
+/// And the half domes beside a great dome.
+pub const HALF_DOMES: &str = "half domes beside a dome in the air, guessed (--no-closed-gaps)";
 
 /// A gap taller than this is not closed: more is missing than a mapper's slip.
 const TALLEST: f64 = 15.0;
@@ -48,21 +50,23 @@ fn touch(a: &Piece, b: &Piece) -> bool {
     near(a.outer, b.outer) || near(b.outer, a.outer)
 }
 
-/// The new lower edge of piece `i`, where it hangs over others with nothing between.
+/// Where a body has to stand under piece `i`, which hangs over others with nothing between:
+/// the body's lower edge, and the largest piece below, whose walls it takes after.
 /// `near` are the pieces whose boxes may meet its own.
-pub fn let_down(pieces: &[Piece], i: usize, near: &[usize]) -> Option<f64> {
+pub fn body_under(pieces: &[Piece], i: usize, near: &[usize]) -> Option<(f64, usize)> {
     let p = &pieces[i];
     if !p.may || p.lo < 2.0 || p.outer.len() < 3 {
         return None;
     }
     let area = signed_area(p.outer).abs();
     let b = p.bbox;
-    let below: Vec<&Piece> = near
+    let below: Vec<usize> = near
         .iter()
-        .filter(|&&j| j != i)
-        .map(|&j| &pieces[j])
-        .filter(|o| {
-            o.lo < p.lo - TOUCH
+        .copied()
+        .filter(|&j| {
+            let o = &pieces[j];
+            j != i
+                && o.lo < p.lo - TOUCH
                 && o.bbox[0] < b[2] + 0.5
                 && o.bbox[2] > b[0] - 0.5
                 && o.bbox[1] < b[3] + 0.5
@@ -74,6 +78,7 @@ pub fn let_down(pieces: &[Piece], i: usize, near: &[usize]) -> Option<f64> {
     // held at its side by something that goes up past its lower edge, or may
     if below
         .iter()
+        .map(|&j| &pieces[j])
         .any(|o| o.hi.is_none_or(|h| h > p.lo + TOUCH) && touch(p, o))
     {
         return None;
@@ -93,7 +98,7 @@ pub fn let_down(pieces: &[Piece], i: usize, near: &[usize]) -> Option<f64> {
             }
             n += 1;
             let mut top: Option<f64> = None;
-            for o in below.iter().filter(|o| within(o, q)) {
+            for o in below.iter().map(|&j| &pieces[j]).filter(|o| within(o, q)) {
                 // a height the map does not give: whether there is a gap is not known
                 top = Some(top.unwrap_or(0.0).max(o.hi?));
             }
@@ -110,7 +115,53 @@ pub fn let_down(pieces: &[Piece], i: usize, near: &[usize]) -> Option<f64> {
         return None;
     }
     // down to nearly the lowest of it, so no gap is left at the side; what is higher sinks in
-    Some(tops[tops.len() / 10]).filter(|&z| z >= PLINTH)
+    let z = tops[tops.len() / 10];
+    let host = below.into_iter().max_by(|&a, &b| {
+        let size = |j: usize| signed_area(pieces[j].outer).abs();
+        size(a).total_cmp(&size(b))
+    })?;
+    (z >= PLINTH).then_some((z, host))
+}
+
+/// Whether piece `i` is a lid on piece `j`: both start at the same height and `j`, not much
+/// smaller, lies inside it (a dome and the drum under it). The body then stands under the
+/// drum alone, and the dome's edge stays free, as eaves do.
+pub fn lid_on(pieces: &[Piece], i: usize, j: usize) -> bool {
+    let (p, q) = (&pieces[i], &pieces[j]);
+    let (a, b) = (signed_area(p.outer).abs(), signed_area(q.outer).abs());
+    i != j
+        && (p.lo - q.lo).abs() < TOUCH
+        && b < a
+        && b > 0.5 * a
+        && q.outer.iter().all(|&v| within(p, v))
+}
+
+/// Middle and radius of an outline that is close to a circle.
+pub fn circle(r: &[P2]) -> Option<(P2, f64)> {
+    if r.len() < 8 {
+        return None;
+    }
+    let c = crate::roof::centroid(r);
+    let d = |p: &P2| (p[0] - c[0]).hypot(p[1] - c[1]);
+    let (lo, hi) = r
+        .iter()
+        .map(d)
+        .fold((f64::MAX, 0.0f64), |(a, b), x| (a.min(x), b.max(x)));
+    (hi < 1.12 * lo).then_some((c, (lo + hi) / 2.0))
+}
+
+/// How high the half dome on piece `j` rises, where `j` is a round tower that ends below the
+/// hanging dome `i` and stands half under its edge. Mappers draw the half domes that carry a
+/// great dome as such flat towers; built, they curve up to its lower edge.
+pub fn half_dome(pieces: &[Piece], i: usize, j: usize) -> Option<f64> {
+    let (p, q) = (&pieces[i], &pieces[j]);
+    let top = q.hi?;
+    let ((c, r), (d, s)) = (circle(p.outer)?, circle(q.outer)?);
+    let away = (c[0] - d[0]).hypot(c[1] - d[1]);
+    // its middle near the great dome's edge, and of a size to carry it
+    let fits = q.lo >= PLINTH && (0.7 * r..1.3 * r).contains(&away) && (0.4 * r..r).contains(&s);
+    let rise = s.min(p.lo - top);
+    (fits && rise >= 1.0).then_some(rise)
 }
 
 #[cfg(test)]
@@ -139,7 +190,10 @@ mod tests {
             })
             .collect();
         let all: Vec<usize> = (0..p.len()).collect();
-        let_down(&p, 0, &all)
+        body_under(&p, 0, &all).map(|(z, host)| {
+            assert_eq!(host, 1, "the hall is the largest below");
+            z
+        })
     }
 
     #[test]
@@ -191,5 +245,41 @@ mod tests {
             None
         );
         assert_eq!(run(&[up, (sq(0.0, 0.0, 9.0), 0.0, None)]), None);
+    }
+
+    fn round(x: f64, r: f64) -> Vec<P2> {
+        (0..20)
+            .map(|k| (k as f64 * std::f64::consts::TAU / 20.0).sin_cos())
+            .map(|(a, b)| [x + r * b, r * a])
+            .collect()
+    }
+
+    #[test]
+    fn half_domes_and_the_lid() {
+        let v = [
+            (round(0.0, 15.2), 52.0, Some(62.0)),
+            (round(0.0, 13.9), 52.0, Some(56.0)),
+            (round(13.6, 10.8), 30.0, Some(39.0)),
+            // too far out, too small, and square
+            (round(30.0, 10.8), 30.0, Some(39.0)),
+            (round(13.6, 3.0), 30.0, Some(39.0)),
+            (sq(13.6, 0.0, 10.8), 30.0, Some(39.0)),
+        ];
+        let p: Vec<Piece> = v
+            .iter()
+            .map(|(r, lo, hi)| Piece {
+                outer: r,
+                holes: &[],
+                bbox: [0.0; 4],
+                lo: *lo,
+                hi: *hi,
+                may: true,
+            })
+            .collect();
+        assert!(lid_on(&p, 0, 1) && !lid_on(&p, 1, 0) && !lid_on(&p, 0, 2));
+        assert!((half_dome(&p, 0, 2).unwrap() - 10.8).abs() < 0.1);
+        for j in [1, 3, 4, 5] {
+            assert_eq!(half_dome(&p, 0, j), None, "{j}");
+        }
     }
 }

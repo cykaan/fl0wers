@@ -1571,6 +1571,7 @@ fn build_map(
         .map(|(i, c)| (roof::centroid(&c.outer), i))
         .collect();
     let mut has_parts = vec![false; cands.len()];
+    let mut parts_in: Vec<Vec<usize>> = vec![Vec::new(); cands.len()];
     // Parts of a mosque or church outline are parts of a place of worship too: the
     // courtyard arcade of a mosque must not get apartment windows and balconies.
     let mut in_worship: Vec<Option<usize>> = vec![None; cands.len()];
@@ -1591,6 +1592,7 @@ fn build_map(
                 && roof::contains(&c.outer, *p)
             {
                 has_parts[i] = true;
+                parts_in[i].push(*j);
                 let area = |k: usize| mesh::signed_area(&cands[k].outer).abs();
                 if style::says_kind(&c.tags) && outline_of[*j].is_none_or(|k| area(i) < area(k)) {
                     outline_of[*j] = Some(i);
@@ -1599,6 +1601,48 @@ fn build_map(
                     in_worship[*j] = Some(i);
                 }
             }
+        }
+    }
+
+    // An outline of which a few parts cover less than half is only begun: Istanbul's
+    // Süleymaniye Mosque has one part and its minarets, Venice's Palazzo Bembo a corner. It
+    // is drawn as well, or most of the building would be missing. Many parts are a building
+    // drawn in detail, with open space between (the columns of Anıtkabir).
+    const FEW: usize = 12;
+    for i in 0..cands.len() {
+        if !has_parts[i] || parts_in[i].len() > FEW {
+            continue;
+        }
+        let c = &cands[i];
+        let b = c.bbox;
+        const N: usize = 24;
+        let (mut n, mut covered) = (0, 0);
+        for k in 0..N * N {
+            let q = [
+                b[0] + (b[2] - b[0]) * ((k % N) as f64 + 0.5) / N as f64,
+                b[1] + (b[3] - b[1]) * ((k / N) as f64 + 0.5) / N as f64,
+            ];
+            let on = |c: &Candidate| {
+                roof::contains(&c.outer, q) && !c.holes.iter().any(|h| roof::contains(h, q))
+            };
+            if on(c) {
+                n += 1;
+                covered += parts_in[i].iter().any(|&p| on(&cands[p])) as usize;
+            }
+        }
+        // The height of a tower or a mosque is that of its tallest part: a body that high
+        // would swallow the rest, and how high the body is the map does not say.
+        let tallest = parts_in[i]
+            .iter()
+            .filter_map(|&p| parse_num(&cands[p].tags, "height"))
+            .fold(0.0, f64::max);
+        let of_its_top = parse_num(&c.tags, "height")
+            .is_some_and(|h| (h - tallest).abs() <= 1.0 && (h > 30.0 || is_worship(&c.tags)));
+        if covered * 2 < n && !of_its_top {
+            has_parts[i] = false;
+            *st.features
+                .entry("buildings drawn whole, as their parts cover less than half".into())
+                .or_default() += 1;
         }
     }
 
@@ -2295,13 +2339,17 @@ fn build_map(
         }
         _ => vec![None; cands.len()],
     };
-    // Parts in the air over the building below them (gaps.rs): their new lower edge.
+    // Parts in the air over the building below them (gaps.rs): the lower edge of the body put
+    // under each and the building it takes after; and how high the half domes beside them rise.
     let lower_edge = |t: &Tags| {
         parse_num(t, "min_height")
             .or_else(|| parse_num(t, "building:min_level").map(|l| l * lh))
             .unwrap_or(0.0)
     };
-    let let_down: Vec<Option<f64>> = if opts.close_gaps {
+    let mut under: Vec<Option<(f64, usize)>> = vec![None; cands.len()];
+    let mut in_dome = vec![false; cands.len()];
+    let mut half_domes: Vec<Option<(f64, usize)>> = vec![None; cands.len()];
+    if opts.close_gaps {
         let pieces: Vec<crate::gaps::Piece> = cands
             .iter()
             .map(|c| crate::gaps::Piece {
@@ -2328,27 +2376,50 @@ fn build_map(
                     ),
             })
             .collect();
-        (0..cands.len())
-            .map(|i| {
-                if !pieces[i].may || pieces[i].lo < 2.0 {
-                    return None;
+        let mut hung: Vec<(usize, Vec<usize>)> = Vec::new();
+        for i in 0..cands.len() {
+            // most parts start at the ground: no need to look around those
+            if !pieces[i].may || pieces[i].lo < 2.0 {
+                continue;
+            }
+            let b = pieces[i].bbox;
+            let (p, q) = (cell(b[0] - 0.5, b[1] - 0.5), cell(b[2] + 0.5, b[3] + 0.5));
+            let mut near: Vec<usize> = (p.0..=q.0)
+                .flat_map(|x| (p.1..=q.1).map(move |y| (x, y)))
+                .filter_map(|k| grid.get(&k))
+                .flatten()
+                .copied()
+                .collect();
+            near.sort_unstable();
+            near.dedup();
+            under[i] = crate::gaps::body_under(&pieces, i, &near);
+            if under[i].is_some() {
+                hung.push((i, near));
+            }
+        }
+        let roof = |i: usize| cands[i].tags.get("roof:shape").map(String::as_str);
+        let mut lids = Vec::new();
+        for (i, near) in &hung {
+            if roof(*i) == Some("dome") {
+                for &j in near {
+                    if matches!(roof(j), None | Some("flat")) && cands[j].is_part {
+                        if let Some(rise) = crate::gaps::half_dome(&pieces, *i, j) {
+                            half_domes[j] = Some((rise, *i));
+                        }
+                    }
                 }
-                let b = pieces[i].bbox;
-                let (p, q) = (cell(b[0] - 0.5, b[1] - 0.5), cell(b[2] + 0.5, b[3] + 0.5));
-                let mut near: Vec<usize> = (p.0..=q.0)
-                    .flat_map(|x| (p.1..=q.1).map(move |y| (x, y)))
-                    .filter_map(|k| grid.get(&k))
-                    .flatten()
-                    .copied()
-                    .collect();
-                near.sort_unstable();
-                near.dedup();
-                crate::gaps::let_down(&pieces, i, &near)
-            })
-            .collect()
-    } else {
-        vec![None; cands.len()]
-    };
+            }
+            for &j in near {
+                if under[j].is_some() && crate::gaps::lid_on(&pieces, *i, j) {
+                    lids.push(*i);
+                    in_dome[j] |= roof(*i) == Some("dome");
+                }
+            }
+        }
+        for i in lids {
+            under[i] = None;
+        }
+    }
     for i in order {
         let c = &cands[i];
         if has_parts[i] {
@@ -2358,12 +2429,7 @@ fn build_map(
         let t = &c.tags;
         let worship = is_worship(t) || in_worship[i].is_some();
         let minaret = is_minaret(t);
-        // the roof and the top keep the shape the map gives them: only the walls grow down
-        let mapped_z = lower_edge(t);
-        let min_z = let_down[i].unwrap_or(mapped_z);
-        if let_down[i].is_some() {
-            *st.features.entry(crate::gaps::COUNT.into()).or_default() += 1;
-        }
+        let min_z = lower_edge(t);
 
         // Roof shape: tag, else guess, else flat.
         let tag_levels = parse_num(t, "building:levels");
@@ -2546,6 +2612,13 @@ fn build_map(
             if minaret {
                 shape = RoofShape::Cone;
                 guessed = true;
+            } else if in_worship[i].is_some_and(|k| {
+                cands[k].tags.get("religion").map(String::as_str) == Some("muslim")
+            }) && crate::gaps::circle(&c.outer).is_some_and(|(_, r)| r >= 3.0)
+            {
+                // a round part of a mosque, wider than a minaret, is a dome on its drum
+                shape = RoofShape::Dome;
+                guessed = true;
             } else if let Some((s_, _)) = style_roof {
                 shape = s_;
                 guessed = s_ != RoofShape::Flat;
@@ -2596,10 +2669,21 @@ fn build_map(
                         _ => 0.34,
                     };
                 let storeys = ((h - roof_mean.max(1.5)).max(lh) / lh).round().max(1.0);
-                (storeys * lh).max(mapped_z + 0.5)
+                (storeys * lh).max(min_z + 0.5)
             } else {
-                if h - roof_h < mapped_z + 0.5 {
-                    roof_h = ((h - mapped_z) * 0.5).max(0.0);
+                if h - roof_h < min_z + 0.5 {
+                    // a dome part up on a building is all dome, down to its edge; its walls
+                    // are the drum, a part of its own
+                    let all_dome = c.is_part
+                        && min_z > 0.0
+                        && shape == RoofShape::Dome
+                        && !t.contains_key("roof:height");
+                    let room = h - min_z;
+                    roof_h = if all_dome {
+                        (room - 0.3).max(room * 0.5)
+                    } else {
+                        (room * 0.5).max(0.0)
+                    };
                 }
                 h - roof_h
             }
@@ -2609,22 +2693,34 @@ fn build_map(
             } else {
                 st.heights_from_levels += 1
             }
-            (l.max(0.0) * lh).max(mapped_z + 0.5)
+            (l.max(0.0) * lh).max(min_z + 0.5)
         } else {
             if town_guess {
                 st.heights_town_guessed += 1;
             } else {
                 st.heights_default += 1;
             }
-            if c.is_part && mapped_z > 0.0 {
-                mapped_z + 0.5
+            if c.is_part && min_z > 0.0 {
+                min_z + 0.5
             } else {
-                (def_lv * lh).max(mapped_z + 0.5)
+                (def_lv * lh).max(min_z + 0.5)
             }
+        };
+        // a drum inside a dome: its rim would come through the dome's sides
+        let wall_top = if in_dome[i] {
+            wall_top.min(min_z + 0.2)
+        } else {
+            wall_top
         };
         if wall_top <= min_z {
             st.skipped_buildings += 1;
             continue;
+        }
+        if let Some((rise, _)) = half_domes[i] {
+            (shape, roof_h) = (RoofShape::Dome, rise);
+            *st.features
+                .entry(crate::gaps::HALF_DOMES.into())
+                .or_default() += 1;
         }
 
         // Colours.
@@ -2694,7 +2790,7 @@ fn build_map(
                 "footprint": c.outer.iter().map(|p| [r2(p[0]), r2(p[1])]).collect::<Vec<_>>(),
                 "holes": c.holes.iter().map(|h| h.iter().map(|p| [r2(p[0]), r2(p[1])]).collect::<Vec<_>>()).collect::<Vec<_>>(),
                 "ground_z": r2(lift as f64),
-                "min_z": r2(min_z + lift as f64),
+                "min_z": r2(under[i].map_or(min_z, |u| u.0) + lift as f64),
                 "top_z": r2(wall_top + lift as f64),
                 "levels": levels,
                 "style": choice.as_ref().map(|ch| ch.style.clone()),
@@ -2842,6 +2938,37 @@ fn build_map(
             eaves_from: jetty_d,
         };
         let used = roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh);
+        // the body under a part in the air, in the colour of the building it stands on
+        if let Some((z, host)) = under[i] {
+            let h = &cands[host].tags;
+            let colour = h
+                .get("building:colour")
+                .and_then(|v| parse_colour(v))
+                .or_else(|| {
+                    h.get("building:material")
+                        .and_then(|m| wall_material_colour(m))
+                })
+                .unwrap_or(if worship { C_STONE } else { wall_c });
+            let (mut body, mut top) = (Mesh::default(), Mesh::default());
+            let shape = roof::BuildingShape {
+                outer: &c.outer,
+                holes: &c.holes,
+                min_z: z,
+                wall_top: min_z,
+                roof: RoofShape::Flat,
+                roof_h: 0.0,
+                across: false,
+                direction: None,
+                eaves: 0.0,
+                eaves_from: 0.0,
+            };
+            roof::build_shape(&shape, &mut body, &mut top);
+            body.append(&top);
+            body.lift(lift);
+            bins.get(mat(&format!("walls_{}", colour_key(colour)), colour, 0.9))
+                .append(&body);
+            *st.features.entry(crate::gaps::COUNT.into()).or_default() += 1;
+        }
         if used != shape {
             st.roofs_simplified += 1;
         }
@@ -2858,16 +2985,27 @@ fn build_map(
             RoofShape::Dome | RoofShape::Onion | RoofShape::Cone => C_LEAD,
             _ => C_TILE,
         };
-        let roof_c = t
+        // a half dome is clad like the great dome it leans on
+        let clad = half_domes[i].map_or(t, |(_, great)| &cands[great].tags);
+        let roof_c = clad
             .get("roof:colour")
             .and_then(|v| parse_colour(v))
-            .or_else(|| t.get("roof:material").and_then(|m| roof_material_colour(m)))
+            .or_else(|| {
+                clad.get("roof:material")
+                    .and_then(|m| roof_material_colour(m))
+            })
             .unwrap_or(roof_default);
         let roof_m = mat(&format!("roofs_{}", colour_key(roof_c)), roof_c, 0.85);
         // Mosques mapped as a single outline: put a lead dome on the flat roof.
         if worship
             && choice.as_ref().is_none_or(|ch| ch.style == "mosque")
             && !c.is_part
+            // (unless its dome is mapped, as a part on it; a minaret is not one)
+            && !parts_in[i].iter().any(|&p| {
+                let p = &cands[p];
+                p.tags.get("roof:shape").map(String::as_str) == Some("dome")
+                    || crate::gaps::circle(&p.outer).is_some_and(|(_, r)| r >= 3.0)
+            })
             && used == RoofShape::Flat
             && opts.guess_roofs
             && t.get("roof:shape").is_none()
@@ -2886,8 +3024,10 @@ fn build_map(
             }
         }
         // rows of small domes on the flat roof (medreses, hans)
-        if let (Some((sp, r)), RoofShape::Flat, false) =
-            (sty.and_then(|s| s.roof_domes), used, c.is_part)
+        // (not round the parts that stand on it: a tomb's great dome)
+        let plain_top = !c.is_part && parts_in[i].is_empty();
+        if let (Some((sp, r)), RoofShape::Flat, true) =
+            (sty.and_then(|s| s.roof_domes), used, plain_top)
         {
             let lead = mat(&format!("roofs_{}", colour_key(C_LEAD)), C_LEAD, 0.6);
             let b = c.bbox;
