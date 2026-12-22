@@ -2021,6 +2021,12 @@ fn build_map(
             .values()
             .filter(|n| is_minaret(&n.tags))
             .map(|n| proj.xy(n.lat, n.lon))
+            .chain(
+                osm.ways
+                    .iter()
+                    .filter(|w| is_minaret(&w.tags))
+                    .filter_map(|w| Some(roof::centroid(&pts_of(&w.refs)?))),
+            )
             .chain(cands.iter().filter_map(|c| {
                 let (m, r) = crate::gaps::circle(&c.outer)?;
                 (is_minaret(&c.tags) || c.is_part && r < 4.5).then_some(m)
@@ -2113,12 +2119,34 @@ fn build_map(
             let said = ["building:colour", "colour", "building:material"]
                 .iter()
                 .any(|k| cands[i].tags.contains_key(*k));
-            // a small dome gives way to a minaret the map has in its place
+            // a pair of minarets where the map shows none at all (Fatih, Şehzade)
+            let bare = !minarets.iter().any(|q| {
+                roof::contains(&cands[i].outer, *q)
+                    || roof::dist_to_ring(&cands[i].outer, *q) < 15.0
+            });
+            let pair: Vec<P2> = if opts.guess_minarets && bare {
+                plan.corners.to_vec()
+            } else {
+                Vec::new()
+            };
+            let high = towers::minaret_height(Some(mesh::signed_area(&cands[i].outer).abs()))
+                .max(1.25 * plan.dome[2]);
+            let own: Vec<_> = pair
+                .iter()
+                .map(|p| crate::ottoman::minaret(*p, high))
+                .collect();
+            if !own.is_empty() {
+                *st.features
+                    .entry(crate::ottoman::MINARETS.into())
+                    .or_default() += own.len();
+            }
+            // a small dome gives way to a minaret in its place
             let clear = |p: &crate::ottoman::Piece| {
                 p.tags.get("roof:shape").is_none_or(|v| v != "dome")
                     || crate::gaps::circle(&p.outer).is_none_or(|(m, r)| {
                         !minarets
                             .iter()
+                            .chain(&pair)
                             .any(|q| (q[0] - m[0]).hypot(q[1] - m[1]) < r + 1.6)
                     })
             };
@@ -2130,6 +2158,7 @@ fn build_map(
                 p
             });
             added.extend(parts);
+            added.extend(own);
             if let Some((k, _)) = great.filter(|_| !said) {
                 cands[k]
                     .tags

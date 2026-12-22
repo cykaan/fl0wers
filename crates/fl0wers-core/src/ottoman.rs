@@ -20,6 +20,8 @@ use crate::roof;
 type P2 = [f64; 2];
 
 pub const COUNT: &str = "great mosques laid out, guessed (--no-guessed-mosques)";
+pub const MINARETS: &str =
+    "minarets given to great mosques the map shows none of, guessed (--no-guessed-minarets)";
 
 const LEAST: f64 = 1500.0;
 
@@ -37,6 +39,25 @@ pub struct Plan {
     pub pieces: Vec<Piece>,
     /// Foot of the drum, foot of the dome, top.
     pub dome: [f64; 3],
+    /// Where a pair of minarets stands in such a mosque: the hall's corners by the court.
+    pub corners: [P2; 2],
+}
+
+/// Radius of a minaret's shaft where we add one.
+pub const SHAFT: f64 = 1.9;
+
+/// A minaret of height `h` at `p`, for a mosque of which the map shows none.
+pub fn minaret(p: P2, h: f64) -> Piece {
+    let mut m = part(circle(p, SHAFT, 16), 0.0, h, None);
+    m.tags = [
+        ("building:part", "yes"),
+        ("man_made", "minaret"),
+        ("roof:shape", "cone"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .into();
+    m.tags.insert("height".into(), format!("{h:.2}"));
+    m
 }
 
 /// What stands on the ground within `outer`, cut off along a line: the side where `side` is
@@ -326,6 +347,7 @@ pub fn plan(
     Some(Plan {
         pieces: out,
         dome: [block, springs, top],
+        corners: [ot0 + SHAFT + 0.3, ot1 - SHAFT - 0.3].map(|t| at(s0 + SHAFT + 0.3, t)),
     })
 }
 
