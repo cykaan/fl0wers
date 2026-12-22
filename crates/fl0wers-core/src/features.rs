@@ -333,6 +333,54 @@ fn point_at(line: &[P2], s: f64) -> (P2, f64) {
     ([b[0] + dx / l * left, b[1] + dy / l * left], dy.atan2(dx))
 }
 
+/// `ring` with `holes` cut out of it, as one ring: each hole is joined to the outline by a cut
+/// of no width, so everything that takes a ring (drawing it, `inside`, its area) leaves the
+/// hole out. Holes are taken from the right; each is joined straight to the right, from its
+/// rightmost point to the first edge there, which nothing can stand in the way of.
+fn cut_holes(ring: Vec<P2>, mut holes: Vec<Vec<P2>>) -> Vec<P2> {
+    let right = |h: &[P2]| h.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+    holes.retain(|h| h.len() >= 3 && mesh::signed_area(h).abs() > 0.5);
+    holes.sort_by(|a, b| right(b).total_cmp(&right(a)));
+    let mut ring = ring;
+    let ccw = mesh::signed_area(&ring) > 0.0;
+    for mut h in holes {
+        // the hole runs the other way round than the outline
+        if (mesh::signed_area(&h) > 0.0) == ccw {
+            h.reverse();
+        }
+        let m = (0..h.len())
+            // (the lowest of equals: an edge counts its lower end, so a hole that reaches the
+            // outline's own right side, both cut by the area's edge, still meets it)
+            .max_by(|&a, &b| {
+                h[a][0]
+                    .total_cmp(&h[b][0])
+                    .then(h[b][1].total_cmp(&h[a][1]))
+            })
+            .unwrap_or(0);
+        let p = h[m];
+        let n = ring.len();
+        // the first edge to the right of p, and where it is met
+        let hit = (0..n)
+            .filter_map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                if (a[1] > p[1]) == (b[1] > p[1]) {
+                    return None;
+                }
+                let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                (x >= p[0] - 1e-9).then_some((x, i))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        // no edge there: the hole lies outside this outline
+        let Some((x, i)) = hit else { continue };
+        let at = [x, p[1]];
+        let mut cut = vec![at];
+        cut.extend((0..=h.len()).map(|k| h[(m + k) % h.len()]));
+        cut.push(at);
+        ring.splice(i + 1..i + 1, cut);
+    }
+    ring
+}
+
 /// Clip a polygon to an axis-aligned square (Sutherland-Hodgman).
 fn clip_poly(ring: &[P2], q: [f64; 4]) -> Vec<P2> {
     let mut out = ring.to_vec();
@@ -2024,6 +2072,7 @@ pub fn build(
             *f.counts.entry(label).or_default() += 1;
         }
     }
+    let way_refs: HashMap<i64, &Vec<i64>> = osm.ways.iter().map(|w| (w.id, &w.refs)).collect();
     for r in &osm.relations {
         if !is(&r.tags, "type", &["multipolygon"]) {
             continue;
@@ -2031,19 +2080,22 @@ pub fn build(
         let Some((bin, mat, col, lift, label)) = cover_kind(&r.tags) else {
             continue;
         };
-        let pieces: Vec<Vec<i64>> = r
-            .members
+        let pieces = |inner: bool| -> Vec<Vec<i64>> {
+            r.members
+                .iter()
+                .filter(|m| m.kind == "way" && (m.role == "inner") == inner)
+                .filter_map(|m| way_refs.get(&m.id).map(|w| w.to_vec()))
+                .collect()
+        };
+        // the islands in a lake, the clearings in a wood: left out of it
+        let holes: Vec<Vec<P2>> = crate::build::assemble_rings_pub(pieces(true))
             .iter()
-            .filter(|m| m.kind == "way" && m.role != "inner")
-            .filter_map(|m| {
-                osm.ways
-                    .iter()
-                    .find(|w| w.id == m.id)
-                    .map(|w| w.refs.clone())
-            })
+            .filter_map(|ids| line_of(&ids[..ids.len().saturating_sub(1)]))
+            .map(|h| clip.map_or_else(|| h.clone(), |q| clip_poly(&h, q)))
+            .filter(|h| h.len() >= 3)
             .collect();
         let mut any = false;
-        for ring_ids in crate::build::assemble_rings_pub(pieces) {
+        for ring_ids in crate::build::assemble_rings_pub(pieces(false)) {
             let Some(mut ring) = line_of(&ring_ids[..ring_ids.len().saturating_sub(1)]) else {
                 continue;
             };
@@ -2066,6 +2118,12 @@ pub fn build(
                             .or_default() += 1;
                     }
                 }
+                let in_it: Vec<Vec<P2>> = holes
+                    .iter()
+                    .filter(|h| h.iter().filter(|p| inside(&whole, **p)).count() * 2 > h.len())
+                    .cloned()
+                    .collect();
+                let ring = cut_holes(ring, in_it);
                 covers.push((ring, bin, mat, col, lift, tree_tags(&r.tags)));
                 any = true;
             }
@@ -3846,6 +3904,58 @@ mod tests {
         assert!(!football_markings(
             &strip, 0.0, &flat, &mut lines, &mut goals
         ));
+    }
+
+    #[test]
+    fn holes_are_left_out_of_an_area() {
+        let sq = |x: f64, y: f64, r: f64| {
+            vec![
+                [x - r, y - r],
+                [x + r, y - r],
+                [x + r, y + r],
+                [x - r, y + r],
+            ]
+        };
+        for flip in [false, true] {
+            let mut outer = sq(0.0, 0.0, 50.0);
+            if flip {
+                outer.reverse();
+            }
+            // two in a row to the right, one beside, one that lies outside
+            let holes = vec![
+                sq(-20.0, 0.0, 5.0),
+                sq(20.0, 1.0, 5.0),
+                sq(0.0, 30.0, 4.0),
+                sq(90.0, 0.0, 5.0),
+            ];
+            let ring = cut_holes(outer, holes);
+            let area = mesh::signed_area(&ring).abs();
+            assert!(
+                (area - (10_000.0 - 100.0 - 100.0 - 64.0)).abs() < 1e-6,
+                "{area}"
+            );
+            for (p, want) in [
+                ([-20.0, 0.5], false),
+                ([20.0, 0.5], false),
+                ([0.0, 30.5], false),
+                ([0.0, 0.5], true),
+                ([40.0, -40.0], true),
+                ([60.0, 0.5], false),
+            ] {
+                assert_eq!(inside(&ring, p), want, "{p:?}");
+            }
+            // an island that fills the whole area leaves no water
+            let all = cut_holes(sq(0.0, 0.0, 50.0), vec![sq(0.0, 0.0, 50.0)]);
+            assert!(mesh::signed_area(&all).abs() < 1e-6);
+            // and the drawn triangles cover just that
+            let flat: Vec<f64> = ring.iter().flatten().copied().collect();
+            let t = earcutr::earcut(&flat, &[], 2).unwrap();
+            let drawn: f64 = t
+                .chunks(3)
+                .map(|t| mesh::signed_area(&[ring[t[0]], ring[t[1]], ring[t[2]]]).abs())
+                .sum();
+            assert!((drawn - area).abs() < 1e-6, "{drawn}");
+        }
     }
 
     #[test]
