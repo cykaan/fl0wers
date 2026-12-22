@@ -5221,7 +5221,15 @@ fn build_map(
     };
     let mut trunks: BTreeMap<&'static str, Mesh> = BTreeMap::new();
     let mut crowns: BTreeMap<(crate::trees::Species, usize), Mesh> = BTreeMap::new();
-    let mut add_tree = |x: f64, y: f64, t: &Tags, tagged_h: Option<f64>, st: &mut Stats| {
+    type Trunks = BTreeMap<&'static str, Mesh>;
+    type Crowns = BTreeMap<(crate::trees::Species, usize), Mesh>;
+    let grow = |x: f64,
+                y: f64,
+                t: &Tags,
+                tagged_h: Option<f64>,
+                st: &mut Stats,
+                (trunks, crowns): (&mut Trunks, &mut Crowns),
+                p_trees: &mut Vec<serde_json::Value>| {
         let alt = base.map(|b| b + gz(x, y));
         let sp = crate::trees::species_for(t, x, y, st.centre[0], st.centre[1], alt);
         let pick = crate::seed::unit(crate::seed::key_xy(x, y), "tree.dead");
@@ -5263,6 +5271,9 @@ fn build_map(
         }
         *st.tree_species.entry(sp.name().to_string()).or_default() += 1;
         st.trees += 1;
+    };
+    let mut add_tree = |x: f64, y: f64, t: &Tags, h: Option<f64>, st: &mut Stats| {
+        grow(x, y, t, h, st, (&mut trunks, &mut crowns), &mut p_trees)
     };
     let mut placed: Vec<P2> = Vec::new();
     for nd in osm.nodes.values() {
@@ -5451,25 +5462,37 @@ fn build_map(
             push(&format!("interior_{way}_{kind}"), m, mesh);
         }
     }
-    for (name, m) in trunks {
-        let c = match name {
-            "tree_trunks_birch" => [0.85, 0.83, 0.78],
-            "tree_trunks_palm" => [0.55, 0.45, 0.32],
-            "tree_trunks_dead" => [0.32, 0.27, 0.22],
-            _ => C_TRUNK,
-        };
-        push(name, mat(name.trim_start_matches("tree_"), c, 0.9), m);
-    }
-    for ((sp, bucket), m) in crowns {
-        let pick = (bucket as f64 + 0.5) / 4.0;
-        let c = crate::trees::leaf_colour(sp, opts.season, pick);
-        let name = if opts.season == crate::trees::Season::Autumn {
-            format!("trees_{}_{bucket}", sp.name())
-        } else {
-            format!("trees_{}", sp.name())
-        };
-        let mname = format!("leaves_{}", &name[6..]);
-        push(&name, mat(&mname, c, 0.9), m);
+    // the parts of a set of trees: (name, material, mesh)
+    let stand = |(trunks, crowns): (Trunks, Crowns)| -> Vec<(String, Material, Mesh)> {
+        let mut out = Vec::new();
+        for (name, m) in trunks {
+            let c = match name {
+                "tree_trunks_birch" => [0.85, 0.83, 0.78],
+                "tree_trunks_palm" => [0.55, 0.45, 0.32],
+                "tree_trunks_dead" => [0.32, 0.27, 0.22],
+                _ => C_TRUNK,
+            };
+            out.push((
+                name.to_string(),
+                mat(name.trim_start_matches("tree_"), c, 0.9),
+                m,
+            ));
+        }
+        for ((sp, bucket), m) in crowns {
+            let pick = (bucket as f64 + 0.5) / 4.0;
+            let c = crate::trees::leaf_colour(sp, opts.season, pick);
+            let name = if opts.season == crate::trees::Season::Autumn {
+                format!("trees_{}_{bucket}", sp.name())
+            } else {
+                format!("trees_{}", sp.name())
+            };
+            let mname = format!("leaves_{}", &name[6..]);
+            out.push((name, mat(&mname, c, 0.9), m));
+        }
+        out
+    };
+    for (name, m, mesh) in stand((trunks, crowns)) {
+        push(&name, m, mesh);
     }
     // the leaning tower leans, with all that stands on it (leaning.rs)
     if opts.known_leans {
@@ -5648,12 +5671,16 @@ fn build_map(
                 drives: &drives,
                 barriers: &barriers,
                 kind: land.garden,
+                // (with the canopy map the real trees are known)
+                trees: opts.canopy.is_none().then_some(&placed[..]),
             };
             let g = crate::gardens::plan(&site, &off, &covers, &gz, base.is_some());
             for (what, n) in [
                 (crate::gardens::LAWN, g.lawn_m2),
                 (crate::gardens::DRIVES, g.drive_count),
                 (crate::gardens::FENCES, g.fence_m.round() as usize),
+                (crate::gardens::TREES, g.trees.len()),
+                (crate::gardens::BUSHES, g.bush_count),
             ] {
                 if n > 0 {
                     st.features.insert(what.into(), n);
@@ -5676,6 +5703,11 @@ fn build_map(
                     g.hedges,
                 ),
                 (
+                    "garden_bushes",
+                    mat("hedge", [0.27, 0.45, 0.22], 0.9),
+                    g.bushes,
+                ),
+                (
                     "garden_fences",
                     mat("fence_wood", [0.55, 0.44, 0.32], 0.9),
                     g.boards,
@@ -5687,6 +5719,30 @@ fn build_map(
                         material: m,
                         mesh,
                     });
+                }
+            }
+            let mut wood = (Trunks::new(), Crowns::new());
+            for (p, h) in &g.trees {
+                let into = (&mut wood.0, &mut wood.1);
+                grow(
+                    p[0],
+                    p[1],
+                    &Tags::new(),
+                    Some(*h),
+                    &mut st,
+                    into,
+                    &mut p_trees,
+                );
+            }
+            for (name, material, mesh) in stand(wood) {
+                match scene.parts.iter_mut().find(|p| p.name == name) {
+                    Some(p) => p.mesh.append(&mesh),
+                    None if mesh.indices.is_empty() => {}
+                    None => scene.parts.push(Part {
+                        name,
+                        material,
+                        mesh,
+                    }),
                 }
             }
             field = g.field;

@@ -20,6 +20,9 @@ pub const LAWN: &str =
 pub const DRIVES: &str = "driveways, guessed (--no-guessed-gardens)";
 pub const FENCES: &str = "metres of fence and hedge between plots, guessed (--no-guessed-gardens)";
 
+pub const TREES: &str = "garden trees, guessed (--no-guessed-gardens)";
+pub const BUSHES: &str = "bushes along house walls, guessed (--no-guessed-gardens)";
+
 /// A road or path on the ground: a piece of its middle line, half its width, and whether cars
 /// use it.
 #[derive(Clone, Copy)]
@@ -39,6 +42,8 @@ pub struct Site<'a> {
     pub drives: &'a [(P2, P2)],
     pub barriers: &'a [(P2, P2)],
     pub kind: Garden,
+    /// The trees that stand already; None: plant none.
+    pub trees: Option<&'a [P2]>,
 }
 
 #[derive(Default)]
@@ -50,6 +55,10 @@ pub struct Gardens {
     pub lawn_m2: usize,
     pub drive_count: usize,
     pub fence_m: f64,
+    /// Where, and how high.
+    pub trees: Vec<(P2, f64)>,
+    pub bushes: Mesh,
+    pub bush_count: usize,
     /// Where the lawn is, by the cells of the ground cover's raster.
     pub field: Vec<f32>,
 }
@@ -222,6 +231,9 @@ pub fn plan(
         * (EACH * EACH) as usize;
     let mids: Vec<P2> = site.outlines.iter().map(|r| roof::centroid(r)).collect();
 
+    let mut paved: Vec<(P2, P2)> = Vec::new();
+    // (`green` still reads the field in `out`)
+    let mut trees = Gardens::default();
     // driveways: from a wall that faces a street, straight to it
     for i in (0..mids.len()).filter(|&i| site.house[i]) {
         let (ring, c) = (site.outlines[i], mids[i]);
@@ -277,8 +289,20 @@ pub fn plan(
             m.drape(gz);
             out.drives.append(&m);
             out.drive_count += 1;
+            paved.push((p, q));
         }
     }
+
+    let plots = Plots {
+        site,
+        green: &green,
+        open: &open,
+        roads: &roads,
+        mids: &mids,
+        paved: &paved,
+    };
+    plant(&plots, gz, &mut trees);
+    (out.trees, out.bushes, out.bush_count) = (trees.trees, trees.bushes, trees.bush_count);
 
     // fences: along the line half way between two neighbours, as far as no third is nearer
     let centres = Near::new(mids.iter().map(|m| [m[0], m[1], m[0], m[1]]));
@@ -358,6 +382,138 @@ pub fn plan(
     out
 }
 
+/// What a plot's trees and bushes keep off.
+struct Plots<'a> {
+    site: &'a Site<'a>,
+    green: &'a dyn Fn(P2) -> bool,
+    open: &'a dyn Fn(P2, f64, usize) -> bool,
+    roads: &'a Near,
+    mids: &'a [P2],
+    /// The driveways guessed here.
+    paved: &'a [(P2, P2)],
+}
+
+/// One or two small trees a plot, and bushes near the corners of the house.
+fn plant(plots: &Plots, gz: &dyn Fn(f64, f64) -> f64, out: &mut Gardens) {
+    let Plots {
+        site,
+        green,
+        open,
+        roads,
+        mids,
+        paved,
+    } = *plots;
+    let kept = |v: &[(P2, P2)]| Near::new(v.iter().map(|(a, b)| line_box(*a, *b)));
+    let (paving, mapped, barriers) = (kept(paved), kept(site.drives), kept(site.barriers));
+    // off the ways, the driveways and the map's fences by `d`
+    let clear = |p: P2, d: f64| {
+        let off = |near: &Near, v: &[(P2, P2)], d: f64| {
+            near.at(p, d)
+                .into_iter()
+                .all(|k| dist(v[k].0, v[k].1, p).0 > d)
+        };
+        off(&paving, paved, 1.45 + d)
+            && off(&mapped, site.drives, 1.5 + d)
+            && off(&barriers, site.barriers, d)
+            && roads.at(p, 14.0).into_iter().all(|w| {
+                let w = &site.ways[w];
+                // (room for a sidewalk)
+                dist(w.a, w.b, p).0 > w.half + d + if w.cars { 2.5 } else { 0.0 }
+            })
+    };
+    let centres = Near::new(mids.iter().map(|m| [m[0], m[1], m[0], m[1]]));
+    let mut stand: HashMap<(i64, i64), Vec<P2>> = HashMap::new();
+    let cell = |p: P2| ((p[0] / 6.0).floor() as i64, (p[1] / 6.0).floor() as i64);
+    for p in site.trees.unwrap_or_default() {
+        stand.entry(cell(*p)).or_default().push(*p);
+    }
+    for i in (0..mids.len()).filter(|&i| site.house[i] && green(mids[i])) {
+        let (ring, c) = (site.outlines[i], mids[i]);
+        if mesh::signed_area(ring).abs() < 60.0 {
+            continue; // a shed
+        }
+        let key = crate::seed::key_xy(c[0], c[1]);
+        let unit = |k: usize, what: &str| crate::seed::unit(key ^ (k as u64 + 1), what);
+        let reach = ring
+            .iter()
+            .map(|p| (p[0] - c[0]).hypot(p[1] - c[1]))
+            .fold(0.0, f64::max);
+        let want = match unit(0, "garden.trees") {
+            _ if site.trees.is_none() => 0,
+            u if u < 0.2 => 0,
+            u if u < 0.7 => 1,
+            _ => 2,
+        };
+        let mut got = 0;
+        for k in 0..12 {
+            if got == want {
+                break;
+            }
+            let a = unit(k, "garden.turn") * std::f64::consts::TAU;
+            let r = reach + 5.0 * unit(k, "garden.reach");
+            let p = [c[0] + r * a.cos(), c[1] + r * a.sin()];
+            let (cx, cy) = cell(p);
+            // on this plot, not over the neighbour's fence
+            let own = centres.at(p, r + 3.0).into_iter().all(|j| {
+                j == i || !site.house[j] || (mids[j][0] - p[0]).hypot(mids[j][1] - p[1]) > r + 3.0
+            });
+            let alone = (cx - 1..=cx + 1)
+                .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+                .filter_map(|k| stand.get(&k))
+                .flatten()
+                .all(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 6.0);
+            if own && alone && green(p) && open(p, 2.8, usize::MAX) && clear(p, 1.0) {
+                stand.entry((cx, cy)).or_default().push(p);
+                out.trees.push((p, 4.0 + 3.5 * unit(k, "garden.height")));
+                got += 1;
+            }
+        }
+        // bushes by the ends of a wall: its middle is where a door may be
+        let n = ring.len();
+        for k in 0..n {
+            let (a, b) = (ring[k], ring[(k + 1) % n]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if l < 5.0 || unit(k, "garden.bushes") > 0.4 {
+                continue;
+            }
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let ends = [0.8, 2.1, l - 2.1, l - 0.8];
+            for (m, s) in ends.into_iter().enumerate() {
+                let r = 0.45 + 0.25 * unit(4 * k + m, "garden.bush");
+                let p = [
+                    a[0] + u[0] * s + u[1] * (r + 0.15),
+                    a[1] + u[1] * s - u[0] * (r + 0.15),
+                ];
+                if green(p) && open(p, r * 0.9, i) && !roof::contains(ring, p) && clear(p, r) {
+                    bush(&mut out.bushes, p, gz(p[0], p[1]), r);
+                    out.bush_count += 1;
+                }
+            }
+        }
+    }
+}
+
+/// A round bush: two rings of six points and a top.
+fn bush(m: &mut Mesh, p: P2, z: f64, r: f64) {
+    let ring = |r: f64, h: f64| -> [[f32; 3]; 6] {
+        std::array::from_fn(|k| {
+            let a = k as f64 * std::f64::consts::TAU / 6.0;
+            [
+                (p[0] + r * a.cos()) as f32,
+                (p[1] + r * a.sin()) as f32,
+                (z + h) as f32,
+            ]
+        })
+    };
+    let (low, high) = (ring(r * 0.8, -0.05), ring(r, r * 0.9));
+    let top = [p[0] as f32, p[1] as f32, (z + r * 1.7) as f32];
+    for k in 0..6 {
+        let j = (k + 1) % 6;
+        m.quad(low[k], low[j], high[j], high[k]);
+        m.tri(high[k], high[j], top);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// A street of 12 x 10 m houses 20 m apart on both sides, 8 m back, round (`lat`, `lon`).
@@ -419,6 +575,17 @@ mod tests {
         // about 190 x 68 m, less 1,900 m² of houses and the road
         assert!((3000..10_000).contains(&lawn), "{lawn}");
         assert_eq!(drives, 16);
+        // one or two trees on most plots, none in the street
+        let map = street(41.0, -87.9, "house");
+        let (scene, st) = crate::build_from_osm(&map, &Default::default()).unwrap();
+        let trees = st.features[super::TREES];
+        assert!((8..=32).contains(&trees), "{trees}");
+        assert_eq!(st.trees, trees);
+        assert!(st.features[super::BUSHES] > 16);
+        let trunks = |p: &&crate::build::Part| p.name.starts_with("tree_trunks");
+        for p in scene.parts.iter().filter(trunks) {
+            assert!(p.mesh.positions.iter().all(|q| q[1].abs() > 5.0));
+        }
         // seven gaps on each side of the street
         assert!((14 * 10..14 * 36).contains(&fences), "{fences}");
     }
