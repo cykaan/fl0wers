@@ -335,8 +335,8 @@ fn point_at(line: &[P2], s: f64) -> (P2, f64) {
 
 /// `ring` with `holes` cut out of it, as one ring: each hole is joined to the outline by a cut
 /// of no width, so everything that takes a ring (drawing it, `inside`, its area) leaves the
-/// hole out. Holes are taken from the right; each is joined straight to the right, from its
-/// rightmost point to the first edge there, which nothing can stand in the way of.
+/// hole out. Holes are taken from the right; each is joined from its rightmost point straight
+/// to the right, to the nearest edge on that line, so the cut crosses no other edge.
 fn cut_holes(ring: Vec<P2>, mut holes: Vec<Vec<P2>>) -> Vec<P2> {
     let right = |h: &[P2]| h.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
     holes.retain(|h| h.len() >= 3 && mesh::signed_area(h).abs() > 0.5);
