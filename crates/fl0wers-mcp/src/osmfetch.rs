@@ -227,6 +227,97 @@ fn enc(s: &str) -> String {
         .collect()
 }
 
+/// What stands between the `<osm>` and `</osm>` of an answer.
+fn inner(xml: &str) -> Option<&str> {
+    let a = xml.find("<osm")?;
+    let a = a + xml[a..].find('>')? + 1;
+    let b = xml.rfind("</osm>")?;
+    (a <= b).then(|| xml[a..b].trim())
+}
+
+/// The main server's map call gives only the ways that touch the area. A palace that reaches
+/// past its edge comes with some of its outline missing, the ring does not close, and the
+/// whole building is lost (Versailles). Ask for the missing ways of buildings and waters, and
+/// for their nodes. `get` fetches a path below the API's root; whatever fails is left as it was.
+fn complete(xml: String, get: &dyn Fn(&str) -> Result<String, String>) -> String {
+    const MOST_WAYS: usize = 400;
+    const MOST_NODES: usize = 6000;
+    const AT_ONCE: usize = 400;
+    let Ok(map) = fl0wers_core::osm::parse(&xml) else {
+        return xml;
+    };
+    let have: std::collections::BTreeSet<i64> = map.ways.iter().map(|w| w.id).collect();
+    let mut want: Vec<(bool, Vec<i64>)> = map
+        .relations
+        .iter()
+        .filter_map(|r| {
+            let is = |k: &str, v: &str| r.tags.get(k).is_some_and(|x| x == v);
+            let building = r.tags.contains_key("building") || r.tags.contains_key("building:part");
+            let water = is("natural", "water") || is("waterway", "riverbank");
+            if !(is("type", "multipolygon") || is("type", "building")) || !(building || water) {
+                return None;
+            }
+            let missing: Vec<i64> = r
+                .members
+                .iter()
+                .filter(|m| m.kind == "way" && !have.contains(&m.id))
+                .map(|m| m.id)
+                .collect();
+            // (not all the way up a river)
+            let few = if building { 200 } else { 40 };
+            (!missing.is_empty() && missing.len() <= few).then_some((water, missing))
+        })
+        .collect();
+    want.sort_by_key(|(water, m)| (*water, m.len())); // buildings first
+    let mut ids: Vec<i64> = Vec::new();
+    for (_, m) in want {
+        if ids.len() + m.len() <= MOST_WAYS {
+            ids.extend(m);
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let list = |v: &[i64]| v.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    let mut more = String::new();
+    let mut nodes: Vec<i64> = Vec::new();
+    for part in ids.chunks(AT_ONCE) {
+        let Ok(got) = get(&format!("ways?ways={}", list(part))) else {
+            continue;
+        };
+        // (read as text: the parser takes a map with no nodes for an empty one)
+        if let Some(x) = inner(&got) {
+            nodes.extend(
+                x.split("<nd ref=\"")
+                    .skip(1)
+                    .filter_map(|t| t.split('"').next()?.parse::<i64>().ok()),
+            );
+            more += x;
+            more.push('\n');
+        }
+    }
+    let known = |id: &i64| map.nodes.contains_key(id);
+    nodes.retain(|id| !known(id));
+    nodes.sort_unstable();
+    nodes.dedup();
+    if more.is_empty() || nodes.len() > MOST_NODES {
+        return xml;
+    }
+    for part in nodes.chunks(AT_ONCE) {
+        // a way with a node missing would be drawn wrong: then rather none of it
+        let Some(x) = get(&format!("nodes?nodes={}", list(part)))
+            .ok()
+            .and_then(|got| Some(inner(&got)?.to_string()))
+        else {
+            return xml;
+        };
+        more = x + "\n" + &more;
+    }
+    let Some(end) = xml.rfind("</osm>") else {
+        return xml;
+    };
+    format!("{}{more}</osm>", &xml[..end])
+}
+
 /// Returns the OSM XML and which server it came from ("cache" when reused).
 pub fn fetch(lat: f64, lon: f64, r: f64) -> Result<(String, String), String> {
     let b = bbox(lat, lon, r);
@@ -272,8 +363,15 @@ pub fn fetch(lat: f64, lon: f64, r: f64) -> Result<(String, String), String> {
         "https://api.openstreetmap.org/api/0.6/map?bbox={:.7},{:.7},{:.7},{:.7}",
         b[1], b[0], b[3], b[2]
     );
-    match get(&agent(), &api) {
+    let agent = agent();
+    match get(&agent, &api) {
         Ok(x) => {
+            let x = complete(x, &|path| {
+                get(
+                    &agent,
+                    &format!("https://api.openstreetmap.org/api/0.6/{path}"),
+                )
+            });
             if let Some(c) = cached.as_ref() {
                 let _ = std::fs::write(c, &x);
             }
@@ -422,5 +520,64 @@ mod tests {
         for (a, b) in v.iter().zip(want) {
             assert!((a - b).abs() < 1e-5, "{v:?} {want:?}");
         }
+    }
+
+    #[test]
+    fn a_building_cut_off_at_the_edge_is_completed() {
+        let map = r#"<osm version="0.6"><node id="1" lat="48.0" lon="2.0"/>
+            <node id="2" lat="48.0" lon="2.001"/>
+            <way id="10"><nd ref="1"/><nd ref="2"/></way>
+            <relation id="5"><member type="way" ref="10" role="outer"/>
+            <member type="way" ref="11" role="outer"/><tag k="type" v="multipolygon"/>
+            <tag k="building" v="palace"/></relation>
+            <relation id="6"><member type="way" ref="99" role="outer"/>
+            <tag k="type" v="multipolygon"/><tag k="landuse" v="forest"/></relation></osm>"#;
+        let asked = std::cell::RefCell::new(Vec::new());
+        let get = |path: &str| -> Result<String, String> {
+            asked.borrow_mut().push(path.to_string());
+            Ok(if path.starts_with("ways") {
+                r#"<?xml version="1.0"?><osm version="0.6"><way id="11"><nd ref="2"/>
+                <nd ref="3"/><nd ref="1"/></way></osm>"#
+            } else {
+                r#"<osm version="0.6"><node id="3" lat="48.001" lon="2.001"/></osm>"#
+            }
+            .to_string())
+        };
+        let full = complete(map.to_string(), &get);
+        // only the palace's missing side, and only the node not there yet
+        assert_eq!(*asked.borrow(), ["ways?ways=11", "nodes?nodes=3"]);
+        let m = fl0wers_core::osm::parse(&full).unwrap();
+        assert_eq!((m.ways.len(), m.nodes.len(), m.relations.len()), (2, 3, 2));
+        let (_, st) = fl0wers_core::build_from_osm(&full, &Default::default()).unwrap();
+        assert_eq!(st.buildings, 1);
+        // no answer: the map as it was
+        let none = complete(map.to_string(), &|_| Err("down".into()));
+        assert_eq!(none, map);
+    }
+
+    /// Against the real server: `cargo test -p fl0wers-mcp -- --ignored versailles`
+    #[test]
+    #[ignore = "needs the network"]
+    fn versailles_has_its_palace() {
+        let agent = agent();
+        let ask = |path: &str| {
+            get(
+                &agent,
+                &format!("https://api.openstreetmap.org/api/0.6/{path}"),
+            )
+        };
+        let b = bbox(48.8049, 2.1204, 200.0);
+        let map = ask(&format!("map?bbox={},{},{},{}", b[1], b[0], b[3], b[2])).unwrap();
+        let full = complete(map.clone(), &ask);
+        if let Ok(to) = std::env::var("FL0WERS_LIVE_OUT") {
+            std::fs::write(to, &full).unwrap();
+        }
+        let parts = |xml: &str| {
+            fl0wers_core::build_from_osm(xml, &Default::default())
+                .unwrap()
+                .1
+                .skipped_buildings
+        };
+        assert!(parts(&full) < parts(&map));
     }
 }
