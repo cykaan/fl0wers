@@ -82,6 +82,8 @@ OPTIONS:
                              0.9 m lower, between quays and banks)
       --no-guessed-minarets   leave the slim round parts of a mosque that say nothing of
                               themselves as plain towers (otherwise they are minarets)
+      --no-guessed-paving     leave paved squares without bands of another stone,
+                              and the ground between close town buildings bare
       --no-closed-gaps        leave a building part that hangs in the air over the building
                               below it there (otherwise it is let down onto that)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
@@ -719,6 +721,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-closed-gaps" => opts.close_gaps = false,
             "--flat-water" => opts.sink_water = false,
             "--no-guessed-minarets" => opts.guess_minarets = false,
+            "--no-guessed-paving" => opts.guess_paving = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {

@@ -207,6 +207,8 @@ Early (v0.8). This is the first working slice:
 - [x] suspension and cable-stayed bridges (`bridge:structure`) with towers in the map get their cables, a girder as wide as the cables stand apart and no pillars under the hung span; bridge towers given only as `bridge:support` are drawn (the Bosphorus, Fatih and Golden Gate bridges, the Haliç metro bridge)
 - [x] rivers and harbours of which only some shores lie in the map area are closed at its edge (the Thames at Tower Bridge, Sydney)
 - [x] landmarks by what the map says of them: `stone_tower` style for old towers (Galata), arches all round the Colosseum's walls, no windows where the map says so (Arc de Triomphe), pieces that begin in the air stay (Tokyo Tower's mast), `colour` on the whole building (Sydney's white shells), no grid heights at the edge of a cliff (the Acropolis)
+- [x] ground: what lies on a square is drawn on it (Pisa's lawns), squares take the material of their `surface`, lawns on them an edging, `barrier=chain` hangs from posts, footways of asphalt are paler than roads; stone bands across paved squares and hard ground between close town buildings are guesses, counted (`--no-guessed-paving`)
+- [x] sidewalks turn the corners of junctions and stop where two roads fork at a narrow angle; a concrete gutter along their kerbs
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 

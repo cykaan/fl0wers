@@ -316,6 +316,9 @@ pub struct BuildOptions {
     pub close_gaps: bool,
     /// Take the slim round parts of a mosque that say nothing of themselves for minarets.
     pub guess_minarets: bool,
+    /// Bands of another stone across paved squares (paving.rs), hard ground between close
+    /// town buildings (groundcover.rs).
+    pub guess_paving: bool,
     /// On a level without terrain, let open water down below the ground (banks.rs).
     pub sink_water: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
@@ -388,6 +391,7 @@ impl Default for BuildOptions {
             guess_switch_machines: true,
             close_gaps: true,
             guess_minarets: true,
+            guess_paving: true,
             sink_water: true,
             canopy: None,
             settled: None,
@@ -756,6 +760,15 @@ pub fn road_surface(t: &Tags) -> (&'static str, &'static str, [f32; 3]) {
     const WOOD: (&str, &str, [f32; 3]) = ("roads_wood", "wood_deck", [0.45, 0.33, 0.22]);
     const METAL: (&str, &str, [f32; 3]) = ("roads_metal", "metal_deck", [0.4, 0.42, 0.44]);
     match t.get("surface").map(String::as_str) {
+        // worn and pale where only people walk
+        Some("asphalt" | "chipseal")
+            if matches!(
+                t.get("highway").map(String::as_str),
+                Some("footway" | "pedestrian" | "path" | "steps")
+            ) =>
+        {
+            return ("roads_footway", "asphalt", [0.47, 0.47, 0.47])
+        }
         Some("asphalt" | "chipseal") => return ASPHALT,
         Some(s) if s.starts_with("concrete") => return CONCRETE,
         Some("paving_stones" | "paving_stones:lanes" | "bricks" | "tiles" | "stone") => {
@@ -2159,6 +2172,7 @@ fn build_map(
         feat_clip,
         &is_bld,
         &opts.street_objects,
+        opts.guess_paving,
         &mut claim,
     );
     let (prop_sets, prop_report) = match placer {
@@ -4226,8 +4240,12 @@ fn build_map(
     }
     let mut walk_top = Mesh::default();
     let mut walk_kerb = Mesh::default();
+    let mut gutters = Mesh::default();
+    let mut walk_arms: HashMap<(i64, i64), Vec<f64>> = HashMap::new();
+    let mut walk_ends: Vec<crate::sidewalks::End> = Vec::new();
     {
         let mut arms: HashMap<i64, (usize, f64)> = HashMap::new();
+        let at = |id: &i64| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon));
         for w in &osm.ways {
             if is_bld(&w.tags) || w.tags.contains_key("area") || !is_drivable(&w.tags) {
                 continue;
@@ -4238,6 +4256,16 @@ fn build_map(
                 let e = arms.entry(*id).or_insert((0, 0.0));
                 e.0 += if k == 0 || k == last { 1 } else { 2 };
                 e.1 = e.1.max(half);
+                // which way the arm leaves, for the sidewalks that turn the corner
+                let next = [k.checked_sub(1), (k < last).then_some(k + 1)];
+                for j in next.into_iter().flatten() {
+                    if let (Some(p), Some(q)) = (at(id), at(&w.refs[j])) {
+                        walk_arms
+                            .entry(((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64))
+                            .or_default()
+                            .push((q[1] - p[1]).atan2(q[0] - p[0]));
+                    }
+                }
             }
         }
         let key = |p: P2| ((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64);
@@ -4286,7 +4314,7 @@ fn build_map(
                     .sum::<f64>()
                     / 1000.0;
                 // on terrain the ground grid is coarser than the road, so float roads a bit higher
-                let lift = if base.is_some() { 0.25 } else { 0.03 };
+                let lift = if base.is_some() { 0.25 } else { 0.06 };
                 if opts.gameplay {
                     g_roads.push((line.clone(), width));
                 }
@@ -4354,7 +4382,9 @@ fn build_map(
                 // sidewalks on the sides the map gives, or lined with buildings
                 if let Some(sw) = crate::sidewalks::plan(&w.tags).filter(|_| opts.sidewalks) {
                     let half = width / 2.0;
-                    let mut cuts = Vec::new();
+                    let mut at_node = Vec::new();
+                    // for the left side and the right one
+                    let mut cuts = [Vec::new(), Vec::new()];
                     let mut s = 0.0;
                     for (i, q) in line.iter().enumerate() {
                         if i > 0 {
@@ -4364,8 +4394,24 @@ fn build_map(
                         }
                         let k = ((q[0] * 100.0).round() as i64, (q[1] * 100.0).round() as i64);
                         if let Some(h) = walk_stops.get(&k) {
-                            let r = h + 3.0;
-                            cuts.push((s - r, s + r));
+                            let arms = walk_arms.get(&k).map_or(&[][..], |v| &v[..]);
+                            let to = |j: Option<usize>| {
+                                j.and_then(|j| line.get(j))
+                                    .map(|n| (n[1] - q[1]).atan2(n[0] - q[0]))
+                            };
+                            let (back, on) = (to(i.checked_sub(1)), to(Some(i + 1)));
+                            for (side, left) in [(0, true), (1, false)] {
+                                let r = |way: Option<f64>, left: bool| {
+                                    let far = h.max(half) + sw.width;
+                                    let clear = way.map_or(0.0, |a| {
+                                        crate::sidewalks::clear_of(a, left, arms, far)
+                                    });
+                                    (h + 3.0).max(clear)
+                                };
+                                // (looking back along the road, its left is on the right)
+                                cuts[side].push((s - r(back, !left), s + r(on, left)));
+                            }
+                            at_node.push(k);
                         }
                     }
                     let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + lift;
@@ -4382,15 +4428,26 @@ fn build_map(
                             ),
                         };
                         if draw {
+                            let cuts = &cuts[usize::from(sign < 0.0)];
                             let m = crate::sidewalks::draw(
                                 &line,
                                 half,
                                 sw.width,
                                 sign,
-                                &cuts,
+                                cuts,
                                 &z,
                                 &mut walk_top,
                                 &mut walk_kerb,
+                                &mut gutters,
+                            );
+                            crate::sidewalks::ends(
+                                &line,
+                                half,
+                                sw.width,
+                                sign,
+                                cuts,
+                                &at_node,
+                                &mut walk_ends,
                             );
                             st.sidewalk_km += m / 1000.0;
                             if side.is_some() {
@@ -4441,7 +4498,7 @@ fn build_map(
             ) && !w.tags.contains_key("bridge")
                 && !w.tags.contains_key("tunnel");
             if drivable {
-                let lift = if base.is_some() { 0.25 } else { 0.03 };
+                let lift = if base.is_some() { 0.25 } else { 0.06 };
                 for k in 0..w.refs.len() {
                     let Some(nd) = osm.nodes.get(&w.refs[k]) else {
                         continue;
@@ -4481,6 +4538,18 @@ fn build_map(
                 }
             }
         }
+    }
+    {
+        let lift = if base.is_some() { 0.25 } else { 0.06 };
+        let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + lift;
+        let m = crate::sidewalks::round_corners(
+            &walk_ends,
+            &walk_arms,
+            &z,
+            &mut walk_top,
+            &mut walk_kerb,
+        );
+        st.sidewalk_km += m / 1000.0;
     }
     // Trees by species (from tags, else a mix for the climate), season and ruin.
     let dead_share = match opts.ruin {
@@ -4666,6 +4735,11 @@ fn build_map(
         walk_kerb,
     );
     push(
+        "road_gutters",
+        mat("concrete", [0.52, 0.52, 0.50], 0.9),
+        gutters,
+    );
+    push(
         "lane_markings",
         mat("road_paint", [0.92, 0.92, 0.88], 0.8),
         lanes,
@@ -4802,6 +4876,15 @@ fn build_map(
             let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
             st.ground_cover = n;
             scene.parts.extend(cover);
+            if opts.guess_paving {
+                let outlines: Vec<&[P2]> = cands.iter().map(|c| &c.outer[..]).collect();
+                let yards =
+                    crate::groundcover::yards(&scene, &outlines, glo, ghi, &gz, base.is_some());
+                if let Some((part, m2)) = yards {
+                    st.features.insert(crate::groundcover::YARDS.into(), m2);
+                    scene.parts.push(part);
+                }
+            }
         }
         let g_bounds = g.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
         scene.parts.insert(

@@ -169,9 +169,10 @@ pub fn overpass_query(b: [f64; 4]) -> String {
     let kx = k / mid.to_radians().cos().max(0.01);
     let coast = text([b[0] - k, b[1] - kx, b[2] + k, b[3] + kx]);
     format!(
-        "[out:xml][timeout:90];(way[\"building\"]({bb});way[\"building:part\"]({bb});relation[\"building\"]({bb});\
+        "[out:xml][timeout:90];(way[\"building\"]({bb});way[\"building:part\"]({bb});relation[\"building\"]({bb});relation[\"building:part\"]({bb});\
+         way[\"bridge:support\"]({bb});relation[\"highway\"][\"type\"=\"multipolygon\"]({bb});\
          relation[\"type\"=\"multipolygon\"][\"building\"]({bb});way[\"highway\"]({bb});node[\"natural\"=\"tree\"]({bb});\
-         nwr[\"historic\"]({bb});nwr[\"heritage\"]({bb});nwr[\"tourism\"~\"^(museum|attraction)$\"]({bb});\
+         nwr[\"historic\"]({bb});nwr[\"heritage\"]({bb});nwr[\"tourism\"~\"^(museum|attraction|artwork)$\"]({bb});\
          nwr[\"amenity\"]({bb});nwr[\"shop\"=\"kiosk\"]({bb});node[\"highway\"]({bb});way[\"railway\"]({bb});\
          way[\"barrier\"]({bb});node[\"barrier\"=\"bollard\"]({bb});way[\"waterway\"]({bb});\
          nwr[\"leisure\"]({bb});nwr[\"landuse\"]({bb});nwr[\"natural\"][\"natural\"!~\"{BIG_LANDFORMS}\"]({bb});nwr[\"water\"]({bb});\
