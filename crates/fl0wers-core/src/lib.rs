@@ -1714,6 +1714,7 @@ pub(crate) mod tests {
                 [0.0, 0.0, 111.0, 63.0],
                 [9.0, 10.0, 44.0, 52.0],
                 [-20.0, -20.0, 140.0, 90.0],
+                [22.0, 26.0, 32.0, 36.0], // a fountain house in the court
             ];
             let mut ways = String::new();
             for (k, b) in boxes.iter().enumerate() {
@@ -1730,10 +1731,22 @@ pub(crate) mod tests {
                     .collect();
                 let tags = if k == 2 {
                     r#"<tag k="building" v="yes"/><tag k="building:levels" v="1"/>"#
+                } else if k == 3 {
+                    r#"<tag k="building:part" v="yes"/>"#
                 } else {
                     ""
                 };
                 ways += &format!(r#"<way id="{}">{refs}{tags}</way>"#, 100 + k);
+            }
+            // a minaret at each corner of the hall, by the small domes of its sides
+            for (k, (x, y)) in [(53.0, 2.0), (108.0, 2.0), (108.0, 61.0), (53.0, 61.0)]
+                .into_iter()
+                .enumerate()
+            {
+                s += &node(60 + k as i64, x, y, at).replace(
+                    "/>",
+                    r#"><tag k="man_made" v="tower"/><tag k="tower:type" v="minaret"/></node>"#,
+                );
             }
             s + &ways
                 + r#"<relation id="1"><member type="way" ref="100" role="outer"/>
@@ -1743,6 +1756,12 @@ pub(crate) mod tests {
         let laid = |st: &Stats| st.features.get(ottoman::COUNT).copied();
         let (_, st) = build_from_osm(&osm(41.0), &BuildOptions::default()).unwrap();
         assert_eq!((laid(&st), st.outlines_hidden_by_parts), (Some(1), 1));
+        // the fountain house in the court stays
+        let bare = osm(41.0).replace(r#"<tag k="building:part" v="yes"/>"#, "");
+        let (_, without) = build_from_osm(&bare, &BuildOptions::default()).unwrap();
+        assert_eq!(st.building_parts, without.building_parts + 1);
+        let minarets = crate::towers::Kind::Minaret.count();
+        assert_eq!(st.features.get(minarets), Some(&4));
         assert!(st.roofs["dome"] > 20, "{:?}", st.roofs);
         assert_eq!(st.buildings, 1, "the terrace is still drawn");
         // not when switched off, and not outside Turkey

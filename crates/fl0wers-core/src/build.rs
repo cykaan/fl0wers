@@ -2016,6 +2016,16 @@ fn build_map(
     if opts.guess_mosques && style::in_turkey(st.centre[0], st.centre[1]) {
         let mut added = Vec::new();
         let mut dropped = std::collections::BTreeSet::new();
+        let minarets: Vec<P2> = osm
+            .nodes
+            .values()
+            .filter(|n| is_minaret(&n.tags))
+            .map(|n| proj.xy(n.lat, n.lon))
+            .chain(cands.iter().filter_map(|c| {
+                let (m, r) = crate::gaps::circle(&c.outer)?;
+                (is_minaret(&c.tags) || c.is_part && r < 4.5).then_some(m)
+            }))
+            .collect();
         for i in 0..cands.len() {
             let c = &cands[i];
             let is = |k: &str, v: &str| c.tags.get(k).is_some_and(|x| x == v);
@@ -2033,6 +2043,13 @@ fn build_map(
             let on_it: Vec<usize> = (0..cands.len())
                 .filter(|&k| {
                     cands[k].is_part && roof::contains(&c.outer, roof::centroid(&cands[k].outer))
+                })
+                // what stands in the open court (a fountain house) is no part of the body
+                .filter(|&k| {
+                    let ring = &cands[k].outer;
+                    !c.holes
+                        .iter()
+                        .any(|h| ring.iter().all(|p| roof::contains(h, *p)))
                 })
                 .filter(|&k| {
                     // minarets, also those the map only shows as thin and round
@@ -2096,7 +2113,16 @@ fn build_map(
             let said = ["building:colour", "colour", "building:material"]
                 .iter()
                 .any(|k| cands[i].tags.contains_key(*k));
-            let parts = plan.pieces.into_iter().map(|mut p| {
+            // a small dome gives way to a minaret the map has in its place
+            let clear = |p: &crate::ottoman::Piece| {
+                p.tags.get("roof:shape").is_none_or(|v| v != "dome")
+                    || crate::gaps::circle(&p.outer).is_none_or(|(m, r)| {
+                        !minarets
+                            .iter()
+                            .any(|q| (q[0] - m[0]).hypot(q[1] - m[1]) < r + 1.6)
+                    })
+            };
+            let parts = plan.pieces.into_iter().filter(clear).map(|mut p| {
                 if !said {
                     let stone = format!("#{}", colour_key(C_STONE));
                     p.tags.insert("building:colour".into(), stone);
@@ -4529,6 +4555,7 @@ fn build_map(
         let twin = cands.iter().enumerate().any(|(k, c)| {
             let b = c.bbox;
             drawn_tops[k].is_some()
+                && !c.laid
                 && (b[2] - b[0]).max(b[3] - b[1]) < 12.0
                 && p[0] > b[0] - 2.0
                 && p[0] < b[2] + 2.0
