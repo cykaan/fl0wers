@@ -112,7 +112,7 @@ impl Engine {
 
 /// Parts given no collision by the engine scripts (see the manifest's `no_collision`).
 pub fn no_collision(part: &str) -> bool {
-    const LYING_ON: [&str; 10] = [
+    const LYING_ON: [&str; 12] = [
         "lane_markings",
         "zebra_crossings",
         "parking_lines",
@@ -123,6 +123,8 @@ pub fn no_collision(part: &str) -> bool {
         "vine_rows",
         "ground_grass",
         "ground_dry_grass",
+        "ground_water_",
+        "reeds",
     ];
     LYING_ON.iter().any(|p| part.starts_with(p))
         || part == "overhead_wires"

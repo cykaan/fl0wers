@@ -78,6 +78,8 @@ OPTIONS:
       --no-guessed-switch-machines
                               no point machines or levers at railway switches (otherwise one
                               beside each plain turnout, a lever where it is worked by hand)
+      --no-guessed-minarets   leave the slim round parts of a mosque that say nothing of
+                              themselves as plain towers (otherwise they are minarets)
       --no-closed-gaps        leave a building part that hangs in the air over the building
                               below it there (otherwise it is let down onto that)
       --no-sidewalks          no raised sidewalks along streets (otherwise drawn where the map
@@ -713,6 +715,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-substations" => opts.guess_substations = false,
             "--no-guessed-switch-machines" => opts.guess_switch_machines = false,
             "--no-closed-gaps" => opts.close_gaps = false,
+            "--no-guessed-minarets" => opts.guess_minarets = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {
@@ -1569,7 +1572,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let gc = st.ground_cover;
         if gc.grass + gc.dry_grass + gc.rock > 0 {
             println!(
-                "ground cover: {} grass, {} dry grass, {} rock patches on the open ground ({})",
+                "ground cover: {} m2 grass, {} m2 dry grass, {} m2 rock on the open ground ({})",
                 gc.grass,
                 gc.dry_grass,
                 gc.rock,

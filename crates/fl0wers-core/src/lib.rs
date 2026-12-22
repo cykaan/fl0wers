@@ -11,6 +11,7 @@ pub mod aero;
 pub mod build;
 pub mod canopy;
 pub mod catenary;
+pub mod contour;
 pub mod crossings;
 pub mod engine;
 pub mod evidence;
@@ -24,6 +25,7 @@ pub mod glb;
 pub mod groundcover;
 pub mod heightgrid;
 pub mod interior;
+pub mod landforms;
 pub mod lanes;
 pub mod mesh;
 pub mod openings;
@@ -50,6 +52,7 @@ pub mod switches;
 pub mod terrain;
 pub mod towers;
 pub mod trees;
+pub mod water;
 
 pub use build::{BuildOptions, Scene, Stats};
 
@@ -1187,7 +1190,7 @@ pub(crate) mod tests {
 </osm>"#;
         let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
         let gc = st.ground_cover;
-        assert!(gc.grass + gc.dry_grass > 20, "{gc:?}");
+        assert!(gc.grass + gc.dry_grass > 5000, "{gc:?}");
         assert_eq!(gc.rock, 0, "no rock without terrain");
         // no patch vertex on the road (11 m wide primary): every one at least ~5 m from its
         // centre line
@@ -1203,38 +1206,42 @@ pub(crate) mod tests {
             .iter()
             .filter(|p| p.name.starts_with("ground_grass"))
         {
-            for p in &part.mesh.positions {
+            // (past the road's ends the ground is open)
+            for p in part
+                .mesh
+                .positions
+                .iter()
+                .filter(|p| p[0].abs() < hi[0] - 8.0)
+            {
                 assert!(d(*p) > 4.0, "grass on the road at {p:?}");
             }
         }
-        // no two patches overlap: no patch centre lies inside another patch's fan
-        let fans: Vec<Vec<[f32; 3]>> = sc
-            .parts
-            .iter()
-            .filter(|p| {
-                ["ground_grass", "ground_dry_grass", "ground_rock"].contains(&p.name.as_str())
-            })
-            .flat_map(|p| {
-                p.mesh
-                    .positions
-                    .chunks(13)
-                    .map(|f| f.to_vec())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        for (i, a) in fans.iter().enumerate() {
-            let r = a[1..]
+        // the covers do not overlap: no middle of a piece of one lies inside the other
+        let tris = |name: &str| -> Vec<[[f32; 2]; 3]> {
+            sc.parts
                 .iter()
-                .map(|q| (q[0] - a[0][0]).hypot(q[1] - a[0][1]))
-                .fold(f32::MAX, f32::min);
-            for (j, b) in fans.iter().enumerate() {
-                if i != j {
-                    assert!(
-                        (b[0][0] - a[0][0]).hypot(b[0][1] - a[0][1]) > r,
-                        "patches overlap"
-                    );
-                }
-            }
+                .filter(|p| p.name == name)
+                .flat_map(|p| {
+                    p.mesh.indices.chunks(3).map(|t| {
+                        [0, 1, 2].map(|k| {
+                            let q = p.mesh.positions[t[k] as usize];
+                            [q[0], q[1]]
+                        })
+                    })
+                })
+                .collect()
+        };
+        let (grass, dry) = (tris("ground_grass"), tris("ground_dry_grass"));
+        for t in grass.iter().step_by(7) {
+            let c = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
+            let side = |a: [f32; 2], b: [f32; 2]| {
+                (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            };
+            assert!(
+                !dry.iter()
+                    .any(|d| (0..3).all(|k| side(d[k], d[(k + 1) % 3]) > 1e-3)),
+                "grass on dry grass at {c:?}"
+            );
         }
         // patches do not hang on the scene's edge: the same spot, far from a building added
         // at the edge, keeps its patch
@@ -1252,27 +1259,19 @@ pub(crate) mod tests {
         };
         let (sc1, _) = build_from_osm(osm, &fixed).unwrap();
         let (sc2, _) = build_from_osm(&more, &fixed).unwrap();
-        let centres = |sc: &Scene| -> Vec<[i64; 2]> {
-            let mut v: Vec<[i64; 2]> = sc
-                .parts
+        let corners = |sc: &Scene| -> std::collections::BTreeSet<[i64; 2]> {
+            sc.parts
                 .iter()
                 .filter(|p| p.name == "ground_grass")
-                .flat_map(|p| {
-                    p.mesh
-                        .positions
-                        .chunks(13)
-                        .map(|f| [f[0][0] as i64, f[0][1] as i64])
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            v.sort();
-            v
+                .flat_map(|p| p.mesh.positions.iter())
+                .map(|q| [(q[0] * 10.0) as i64, (q[1] * 10.0) as i64])
+                .collect()
         };
-        let (a, b) = (centres(&sc1), centres(&sc2));
-        let kept = a.iter().filter(|q| b.contains(q)).count();
+        let (a, b) = (corners(&sc1), corners(&sc2));
+        let kept = a.intersection(&b).count();
         assert!(
             kept * 10 >= a.len() * 8,
-            "{kept} of {} patches kept",
+            "{kept} of {} corners kept",
             a.len()
         );
         // switched off: none
@@ -1416,6 +1415,72 @@ pub(crate) mod tests {
   <way id="201"><nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
     <tag k="building:part" v="yes"/><tag k="height" v="12"/><tag k="roof:shape" v="dome"/><tag k="roof:height" v="5"/></way>
 </osm>"#;
+
+    #[test]
+    fn slim_round_parts_of_a_mosque_are_minarets() {
+        let mut nodes = String::new();
+        let mut ways = String::new();
+        for (k, (la, lo)) in [(38.0001, 38.0001), (38.0001, 38.0009)].iter().enumerate() {
+            let mut refs = String::new();
+            for n in 0..=12 {
+                let (s, c) = (n as f64 * std::f64::consts::TAU / 12.0).sin_cos();
+                let id = 20 + 20 * k + n % 12;
+                if n < 12 {
+                    let (la, lo) = (la + 2.7e-5 * s, lo + 3.4e-5 * c);
+                    nodes += &format!(r#"<node id="{id}" lat="{la}" lon="{lo}"/>"#);
+                }
+                refs += &format!(r#"<nd ref="{id}"/>"#);
+            }
+            ways += &format!(
+                r#"<way id="{}">{refs}<tag k="building:part" v="yes"/></way>"#,
+                200 + k
+            );
+        }
+        let osm = format!(
+            r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+            <node id="2" lat="38.0" lon="38.001"/><node id="3" lat="38.001" lon="38.001"/>
+            <node id="4" lat="38.001" lon="38.0"/>{nodes}
+            <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+            <tag k="building" v="mosque"/><tag k="religion" v="muslim"/></way>{ways}</osm>"#
+        );
+        let build = |on: bool| {
+            let o = BuildOptions {
+                guess_minarets: on,
+                ..Default::default()
+            };
+            build_from_osm(&osm, &o).unwrap().1
+        };
+        assert_eq!(build(true).roofs.get("cone"), Some(&2));
+        assert_eq!(build(false).roofs.get("cone"), None);
+    }
+
+    #[test]
+    fn landforms_of_the_map_are_drawn() {
+        let osm = r#"<osm version="0.6"><node id="1" lat="38.0" lon="38.0"/>
+            <node id="2" lat="38.0" lon="38.001"/><node id="3" lat="38.001" lon="38.001"/>
+            <node id="4" lat="38.001" lon="38.0"/><node id="5" lat="38.002" lon="38.0"/>
+            <node id="6" lat="38.002" lon="38.001"/><node id="7" lat="38.003" lon="38.001"/>
+            <node id="8" lat="38.003" lon="38.0"/>
+            <way id="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+            <tag k="natural" v="wetland"/></way>
+            <way id="2"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/>
+            <tag k="natural" v="bare_rock"/></way>
+            <way id="3"><nd ref="4"/><nd ref="5"/><tag k="natural" v="cliff"/></way>
+            <way id="4"><nd ref="3"/><nd ref="6"/><tag k="man_made" v="breakwater"/></way></osm>"#;
+        let (sc, st) = build_from_osm(osm, &BuildOptions::default()).unwrap();
+        for n in ["wetlands", "bare rock", "cliffs", "breakwaters and groynes"] {
+            assert_eq!(st.features.get(n), Some(&1), "{n}");
+        }
+        for n in [
+            "reeds",
+            "boulders",
+            "cliffs",
+            "breakwaters",
+            "ground_wetland",
+        ] {
+            assert!(sc.parts.iter().any(|p| p.name == n), "{n}");
+        }
+    }
 
     #[test]
     fn minarets_as_points_and_an_open_arena() {
