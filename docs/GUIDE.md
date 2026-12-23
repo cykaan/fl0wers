@@ -535,25 +535,27 @@ Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road spl
 
 ### The README demo GIF (docs/fl0wers_demo.gif)
 
-Rendered on 22 Dec 2026 with v0.11.2 from live OpenStreetMap data, one preview per place (the
-Sultanahmet orbit is 60 previews, `iso:150` to `iso:268` in 2-degree steps, with
-`--radius 300 --focus 41.0054,28.9768,200`). Times are the best of ten runs of
-`build --at ... --radius ... -o level.glb` once the map and heights were cached, on 2 cores:
+Rendered on 23 Dec 2026 with v0.12.0 from live OpenStreetMap data, one preview per place (the
+Sultanahmet orbit is 60 previews, `iso:0` to `iso:354` in 6-degree steps). Each map is the square
+of the given half width round the point, saved from the OpenStreetMap API. Times are the best of
+five runs of `build <map>.osm --height-grid auto -o level.glb`, heights cached, on 2 cores:
 
-| Place | Command (plus `--size 1080 -p frame.png`) | Buildings | Time |
-| --- | --- | --- | --- |
-| Sultanahmet | `build --at 41.0054,28.9768 --radius 225 --focus 41.0054,28.9768,150 --view iso:200` | 234 | 0.17 s |
-| Hagia Sophia | `build --at 41.0086,28.9802 --radius 210 --focus 41.0086,28.9802,140 --view iso:150` | 132 | 0.16 s |
-| Galata | `build --at 41.0256,28.9742 --radius 210 --focus 41.0256,28.9742,140 --view iso:160` | 439 | 0.29 s |
-| Kadıköy | `build --at 40.9905,29.0255 --radius 225 --focus 40.9905,29.0255,150 --view iso:200` | 729 | 0.35 s |
-| Ortaköy | `build --at 41.0473,29.0270 --radius 195 --focus 41.0473,29.0270,130 --view iso:300` | 86 | 0.08 s |
-| Levent | `build --at 41.0790,29.0110 --radius 330 --focus 41.0790,29.0110,220 --view iso:30` | 283 | 0.24 s |
-| Kızılay | `build --at 39.9208,32.8541 --radius 240 --focus 39.9208,32.8541,160 --view iso:40 --season autumn` | 196 | 0.16 s |
-| Venice | `build --at 45.4343,12.3395 --radius 195 --focus 45.4343,12.3395,130 --view iso:300` | 214 | 0.41 s |
+| Place | Map round | `--focus` and `--view` (plus `--size 1080 -p frame.png`) | Buildings | Time |
+| --- | --- | --- | --- | --- |
+| Sultanahmet | 41.0054,28.9768, 160 m | `41.0054,28.9768,85`, orbit | 81 | 0.10 s |
+| Dolmabahçe | 41.0392,29.0005, 209 m | `41.0394,29.0004,80`, `iso:160` | 26 | 0.20 s |
+| Rumeli Hisarı | 41.0850,29.0563, 260 m | `41.0848,29.0563,95`, `iso:100` | 17 | 0.20 s |
+| Mevlâna, Konya | 37.8707,32.5049, 150 m | `37.8707,32.5049,42`, `iso:200` | 44 | 0.08 s |
+| Anıtkabir, Ankara | 39.9251,32.8369, 330 m | `39.92563,32.8380,42`, `iso:200` | 84 | 0.22 s |
+| Kadıköy | 40.9880,29.0270, 610 m | `40.9905,29.0245,130`, `iso:30` | 3,491 | 1.7 s |
+| Porto | 41.1430,-8.6140, 610 m | `41.1405,-8.6110,150`, `iso:200` | 3,376 | 2.0 s |
+| Tower Bridge | 51.5055,-0.0754, 160 m | `51.5058,-0.0754,80`, `iso:60` | 18 | 0.23 s |
+| Statue of Liberty | 40.6892,-74.0445, 180 m | `40.68925,-74.04454,30`, `iso:330` | 21 | 0.22 s |
+| Himeji Castle | 34.8394,134.6939, 230 m | `34.8394,134.6939,50`, `iso:210` | 135 | 0.27 s |
+| Forbidden City | 39.9163,116.3907, 220 m | `39.9160,116.3907,130`, `iso:200` | 231 | 0.23 s |
 
-Two frames were taken from a wider level, so the sea and the streets behind fill the picture:
-Ortaköy with `--radius 450`, Levent with `--radius 700 --focus 41.0795,29.0112,260`. The first
-run for a new place adds about 8-10 s, mostly downloading its map and height grid.
+The nine places in [famous_places.jpg](famous_places.jpg) are the same pictures, with the Eiffel
+Tower (48.8584,2.2945, `--focus 48.8584,2.2945,110 --view iso:40`, 64 buildings, 0.25 s).
 
 ## Usage
 
