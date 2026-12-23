@@ -326,6 +326,8 @@ pub struct BuildOptions {
     pub guess_big_roofs: bool,
     /// Lean the towers known to lean (leaning.rs).
     pub known_leans: bool,
+    /// Famous buildings in their own shape (landmarks.rs).
+    pub known_landmarks: bool,
     /// Bridge decks lie at street level instead of 5 m and more above it, for games that walk
     /// on one level: no ramps, no stairs, and no railing across a street that passes below.
     pub low_bridges: bool,
@@ -414,6 +416,7 @@ impl Default for BuildOptions {
             guess_paving: true,
             guess_big_roofs: true,
             known_leans: true,
+            known_landmarks: true,
             low_bridges: false,
             cover: None,
             guess_mosques: true,
@@ -2609,6 +2612,49 @@ fn build_map(
             .min_by(f64::total_cmp)
     };
 
+    // famous buildings in their own shape, and what the map has within them, which they draw
+    let mut famous: Vec<Option<crate::landmarks::Built>> = Vec::new();
+    famous.resize_with(cands.len(), || None);
+    let mut in_famous = vec![false; cands.len()];
+    for i in 0..cands.len() {
+        let c = &cands[i];
+        let Some(what) = crate::landmarks::of(&c.tags) else {
+            continue;
+        };
+        // (the first of that name; a building drawn by its parts knows its own shape)
+        if !opts.known_landmarks || c.is_part || in_famous[i] || parts_in[i].len() > 3 {
+            continue;
+        }
+        let within = |r: &[P2]| r.len() > 2 && roof::contains(&c.outer, roof::centroid(r));
+        let inside: Vec<(&Tags, Vec<P2>)> = osm
+            .ways
+            .iter()
+            .filter(|w| w.id != c.way && w.refs.len() > 3 && w.refs.first() == w.refs.last())
+            .filter(|w| {
+                ["building", "building:part", "amenity"]
+                    .iter()
+                    .any(|k| w.tags.contains_key(*k))
+            })
+            .filter_map(|w| {
+                let mut r = pts_of(&w.refs)?;
+                r.pop();
+                within(&r).then_some((&w.tags, r))
+            })
+            .collect();
+        let site = crate::landmarks::Site {
+            outer: &c.outer,
+            holes: &c.holes,
+            inside: &inside,
+            xy: &|la, lo| proj.xy(la, lo),
+        };
+        famous[i] = crate::landmarks::build(what, &site);
+        if famous[i].is_some() {
+            for (j, o) in cands.iter().enumerate() {
+                in_famous[j] |= j != i && within(&o.outer);
+            }
+        }
+    }
+
     let mut g_buildings: Vec<crate::gameplay::GBuilding> = Vec::new();
     let (mut garage_doors, mut chimneys) = (0, 0);
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
@@ -3428,6 +3474,9 @@ fn build_map(
         }
     }
     for i in order {
+        if in_famous[i] {
+            continue;
+        }
         let c = &cands[i];
         if has_parts[i] {
             st.outlines_hidden_by_parts += 1;
@@ -3966,7 +4015,7 @@ fn build_map(
                 "wall_colour": [wall_c[0], wall_c[1], wall_c[2]],
                 "worship": worship,
                 "minaret": minaret,
-                "no_kit": no_kit(t) || forts.iter().any(|r| {
+                "no_kit": famous[i].is_some() || no_kit(t) || forts.iter().any(|r| {
                     c.is_part && point_in_ring(r, roof::centroid(&c.outer))
                 }),
                 "historic": t.contains_key("historic") || t.contains_key("heritage"),
@@ -4101,6 +4150,18 @@ fn build_map(
                     && p.bbox[1] < c.bbox[3]
                     && p.bbox[3] > c.bbox[1]
             });
+        if let Some(built) = &famous[i] {
+            for (skin, m) in &built.0 {
+                let mut m = m.clone();
+                m.lift(lift);
+                bins.get(mat(skin.0, skin.1, skin.2)).append(&m);
+            }
+            *st.features
+                .entry(crate::landmarks::COUNT.into())
+                .or_default() += 1;
+            st.buildings += 1;
+            continue;
+        }
         if plain_minaret {
             let r = (area / std::f64::consts::PI).sqrt();
             let h = wall_top + roof_h;

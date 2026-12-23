@@ -94,6 +94,8 @@ OPTIONS:
       --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
                               block (otherwise: arcaded court, stepped hall, half domes;
                               rows of domes on the oldest)
+      --no-known-landmarks    draw famous buildings (Burj Al Arab, the Golden Temple, the İshak
+                              Paşa palace) as their outline, not in their own shape
       --no-known-leans        stand towers known to lean (Pisa's) upright
       --no-closed-gaps        leave a building part that hangs in the air over the building
                               below it there (otherwise it is let down onto that)
@@ -739,6 +741,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-big-roofs" => opts.guess_big_roofs = false,
             "--low-bridges" => opts.low_bridges = true,
             "--no-known-leans" => opts.known_leans = false,
+            "--no-known-landmarks" => opts.known_landmarks = false,
             "--no-guessed-mosques" => opts.guess_mosques = false,
             "--no-guessed-gardens" => opts.guess_gardens = false,
             "--no-guessed-house-details" => opts.guess_house_details = false,

@@ -32,6 +32,7 @@ pub mod heightgrid;
 mod house;
 pub mod interior;
 pub mod landforms;
+mod landmarks;
 pub mod lanes;
 pub mod lattice;
 mod leaning;
