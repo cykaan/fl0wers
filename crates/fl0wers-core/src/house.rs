@@ -16,7 +16,7 @@ pub const GARAGES: &str = "garage doors, guessed (--no-guessed-house-details)";
 pub const DOOR: f64 = 2.15;
 
 /// The roof's surface over `p`: the highest of its faces there.
-fn roof_at(roof: &Mesh, p: P2) -> Option<f64> {
+pub fn roof_at(roof: &Mesh, p: P2) -> Option<f64> {
     let mut best: Option<f64> = None;
     for t in roof.indices.as_chunks::<3>().0 {
         let [a, b, c] = t.map(|i| roof.positions[i as usize].map(|v| v as f64));

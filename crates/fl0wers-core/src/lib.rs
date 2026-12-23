@@ -17,6 +17,7 @@ pub mod catenary;
 pub mod contour;
 pub mod crossings;
 mod cutwater;
+mod dormer;
 pub mod engine;
 pub mod evidence;
 pub mod facade;

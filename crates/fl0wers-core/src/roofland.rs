@@ -31,6 +31,8 @@ pub struct Habit {
     /// Of ten houses, how many have a chimney; whether it is of brick, and has pots.
     pub chimneys: f64,
     pub stack: Stack,
+    /// Of ten town buildings with a pitched roof, how many have dormers.
+    pub dormers: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,6 +94,11 @@ impl Habit {
         self
     }
 
+    const fn dormers(mut self, of_ten: f64) -> Habit {
+        self.dormers = of_ten;
+        self
+    }
+
     const fn with(mut self, garden: Garden) -> Habit {
         self.garden = garden;
         self
@@ -125,6 +132,7 @@ const fn habit(storeys: f64, area: f64, flats: bool, covers: &'static [[f32; 3]]
         two: 6.5,
         chimneys: 5.0,
         stack: Stack::Plaster,
+        dormers: 0.0,
     }
 }
 
@@ -137,6 +145,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [49.8, -11.0, 51.15, 1.5],
         habit(4.0, 600.0, false, &[SLATE, BROWN, OLD_TILE])
+            .dormers(4.0)
             .chimneys(9.0, Stack::Pots)
             .two(10.0)
             .with(Garden::Hedges),
@@ -144,6 +153,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [51.15, -11.0, 61.0, 1.9],
         habit(4.0, 600.0, false, &[SLATE, SLATE, BROWN, OLD_TILE])
+            .dormers(4.0)
             .chimneys(9.0, Stack::Pots)
             .two(10.0)
             .with(Garden::Hedges),
@@ -152,6 +162,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [50.7, 2.5, 53.7, 7.1],
         habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN])
+            .dormers(7.0)
             .chimneys(8.0, Stack::Brick)
             .two(9.0)
             .with(Garden::Hedges),
@@ -160,6 +171,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [46.0, -5.2, 51.15, 7.5],
         habit(7.0, 1200.0, true, &[ZINC, SLATE, ZINC, BROWN])
+            .dormers(9.0)
             .chimneys(9.0, Stack::Brick)
             .two(4.0)
             .with(Garden::Hedges),
@@ -167,18 +179,20 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [42.4, -1.8, 46.0, 7.4],
         habit(5.0, 1200.0, true, OLD_TILES)
+            .dormers(4.0)
             .chimneys(8.0, Stack::Plaster)
             .two(4.0),
     ),
     // Italy down to Rome; further south old houses have terraces
     (
         [41.3, 6.6, 46.0, 14.2],
-        habit(7.0, 2500.0, false, OLD_TILES),
+        habit(7.0, 2500.0, false, OLD_TILES).dormers(2.0),
     ),
     // Germany, the Alps, Bohemia, Poland
     (
         [45.8, 5.9, 55.0, 24.0],
         habit(6.0, 1200.0, true, &[TILE, OLD_TILE, TILE, BROWN, DARK])
+            .dormers(8.0)
             .chimneys(8.0, Stack::Brick)
             .two(5.0)
             .with(Garden::Hedges),
@@ -186,12 +200,13 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // the Balkans
     (
         [41.9, 13.4, 48.5, 28.5],
-        habit(6.0, 1200.0, false, OLD_TILES),
+        habit(6.0, 1200.0, false, OLD_TILES).dormers(4.0),
     ),
     // Scandinavia and Finland
     (
         [54.5, 4.5, 71.5, 31.0],
         habit(5.0, 1000.0, true, &[TILE, DARK, BROWN, DARK])
+            .dormers(7.0)
             .chimneys(9.0, Stack::Brick)
             .two(6.0)
             .with(Garden::Hedges),
@@ -200,6 +215,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [36.0, -9.6, 43.9, 3.4],
         habit(3.0, 500.0, false, OLD_TILES)
+            .dormers(4.0)
             .chimneys(6.0, Stack::Plaster)
             .two(5.0),
     ),

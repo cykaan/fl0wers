@@ -255,6 +255,8 @@ pub struct BuildOptions {
     pub nearby_roofs: bool,
     /// Turn the ridges of houses built wall to wall along the street (row.rs).
     pub row_roofs: bool,
+    /// Dormers on the pitched roofs of town buildings (dormer.rs). A guess.
+    pub guess_dormers: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -393,6 +395,7 @@ impl Default for BuildOptions {
             nearby_storeys: true,
             nearby_roofs: true,
             row_roofs: true,
+            guess_dormers: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -4770,6 +4773,57 @@ fn build_map(
                 };
                 bins.get(mat("house_chimneys", colour, 0.9)).append(&m);
                 chimneys += 1;
+            }
+        }
+        // windows of the rooms under the roof (guessed, dormer.rs)
+        let attic = parse_num(t, "roof:levels");
+        if opts.guess_dormers
+            && opts.facades
+            && matches!(
+                used,
+                RoofShape::Gabled | RoofShape::Hipped | RoofShape::Mansard
+            )
+            && !homely
+            && ordinary(c, area)
+            && parts_in[i].is_empty()
+            && lv_est >= 2.99
+            && area < 1500.0
+            && attic.is_none_or(|l| l > 0.0)
+            && choice.as_ref().is_none_or(|ch| {
+                matches!(
+                    ch.style.as_str(),
+                    "apartment"
+                        | "shop_apartment"
+                        | "town_block"
+                        | "european_block"
+                        | "plain"
+                        | "public"
+                        | "hotel"
+                        | "office"
+                )
+            })
+            && crate::seed::unit(bseed(c, "dormers"), "dormers") * 10.0 < land.dormers
+        {
+            let free = |m: P2, out: P2| {
+                let p = [m[0] + out[0] * 1.5, m[1] + out[1] * 1.5];
+                !grid.get(&cell(p[0], p[1])).is_some_and(|v| {
+                    v.iter()
+                        .any(|&j| j != i && roof::contains(&cands[j].outer, p))
+                })
+            };
+            // over every window, or every other
+            let apart = [3.0, 3.4, 5.2][(bseed(c, "dormers.apart") % 3) as usize];
+            let mut d = crate::dormer::along(&c.outer, &roof_mesh, wall_top, apart, &free);
+            if d.count > 0 {
+                for m in [&mut d.walls, &mut d.roofs, &mut d.glass] {
+                    m.lift(lift);
+                }
+                bins.get(mat(&format!("walls_{}", colour_key(wall_c)), wall_c, 0.9))
+                    .append(&d.walls);
+                bins.get(mat(&format!("roofs_{}", colour_key(roof_c)), roof_c, 0.85))
+                    .append(&d.roofs);
+                bins.get(mat("glass", C_GLASS, 0.15)).append(&d.glass);
+                *st.features.entry(crate::dormer::COUNT.into()).or_default() += d.count;
             }
         }
         // a building the map calls a garage: its doors, towards the road
