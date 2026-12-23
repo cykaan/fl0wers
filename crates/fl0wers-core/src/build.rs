@@ -2923,9 +2923,10 @@ fn build_map(
             let gate = is("historic", "city_gate") || is("building", "city_gate");
             // the towers and the bells of the temples of the south-east of Asia
             let [la, lo] = st.centre;
-            let there = (-11.0..29.0).contains(&la) && (78.0..125.0).contains(&lo);
-            let temple = is("building", "temple") || is("man_made", "stupa");
-            if opts.known_landmarks && there && temple && !in_famous[i] && !has_parts[i] {
+            let there = (-11.0..21.5).contains(&la) && (92.0..125.0).contains(&lo);
+            let buddhist = c.tags.get("religion").is_none_or(|r| r == "buddhist");
+            let temple = there && buddhist && is("building", "temple") || is("man_made", "stupa");
+            if opts.known_landmarks && temple && !in_famous[i] && !has_parts[i] {
                 let ring = &c.outer;
                 let r = (mesh::signed_area(ring).abs() / std::f64::consts::PI).sqrt();
                 let m = roof::centroid(ring);
@@ -7212,6 +7213,34 @@ mod tests {
         let on = "domes set on the body of their mosque or church";
         assert_eq!(st.features.get(on), Some(&1));
         assert_eq!(st.outlines_hidden_by_parts, 0);
+    }
+
+    #[test]
+    fn a_round_temple_is_a_stupa_only_where_they_are_built() {
+        let map = |lat: f64, lon: f64, more: &str| {
+            let k = 111_195.0;
+            let mut xml = String::from("<osm>");
+            for i in 0..16 {
+                let a = i as f64 * 22.5f64.to_radians();
+                let la = lat + 6.0 * a.sin() / k;
+                let lo = lon + 6.0 * a.cos() / (k * lat.to_radians().cos());
+                xml += &format!(r#"<node id="{}" lat="{la}" lon="{lo}"/>"#, i + 1);
+            }
+            xml += r#"<way id="50">"#;
+            for i in (1..17).chain([1]) {
+                xml += &format!(r#"<nd ref="{i}"/>"#);
+            }
+            xml += r#"<tag k="building" v="temple"/><tag k="height" v="12"/>"#;
+            xml += more;
+            xml += "</way></osm>";
+            let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+            st.features.contains_key(crate::landmarks::COUNT)
+        };
+        // Java and Varanasi
+        assert!(map(-7.6, 110.2, ""));
+        assert!(!map(25.3, 83.0, ""));
+        assert!(!map(-8.5, 115.2, r#"<tag k="religion" v="hindu"/>"#));
+        assert!(map(27.7, 85.3, r#"<tag k="man_made" v="stupa"/>"#));
     }
 
     #[test]
