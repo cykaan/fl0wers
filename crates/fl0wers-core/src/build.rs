@@ -1903,7 +1903,10 @@ fn build_map(
         })
     };
     let is_bld = |t: &Tags| {
-        (t.contains_key("building") || t.contains_key("building:part")) && !underground(t)
+        (t.contains_key("building")
+            || t.contains_key("building:part")
+            || opts.known_landmarks && crate::landmarks::unmarked(t))
+            && !underground(t)
     };
     let ways_by_id: BTreeMap<i64, &crate::osm::Way> = osm.ways.iter().map(|w| (w.id, w)).collect();
     for w in &osm.ways {

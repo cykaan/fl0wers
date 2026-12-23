@@ -7,6 +7,7 @@
 //! about an unknown building either: counted apart, and `--no-known-landmarks` draws the
 //! outline as any other.
 
+use crate::balyan::Work;
 use crate::mesh::{self, Mesh};
 use crate::osm::Tags;
 use crate::palaces::Palace;
@@ -24,6 +25,7 @@ pub enum Landmark {
     TajMahal,
     GalataTower,
     Palace(Palace),
+    Balyan(Work),
 }
 
 impl Landmark {
@@ -96,6 +98,21 @@ fn is_square(ring: &[P2]) -> bool {
     squared > 0.8 * all
 }
 
+/// The great gates of Dolmabahçe, which have a way through.
+pub fn is_gate(t: &Tags) -> bool {
+    let gate = |w| matches!(w, Work::TreasuryGate | Work::SultansGate);
+    t.contains_key("building")
+        && t.get("name")
+            .is_some_and(|n| crate::balyan::named(n).is_some_and(gate))
+}
+
+/// Known, but mapped as a museum only, with no `building`: the sea kiosks of Beylerbeyi.
+pub fn unmarked(t: &Tags) -> bool {
+    t.contains_key("tourism")
+        && of(t) == Some(Landmark::Balyan(Work::SeaKiosk))
+        && !t.contains_key("building")
+}
+
 pub fn of(t: &Tags) -> Option<Landmark> {
     // (the three buildings that make up Dolmabahçe have no number of their own, but a name)
     let name = t.get("name").map_or("", String::as_str);
@@ -108,7 +125,12 @@ pub fn of(t: &Tags) -> Option<Landmark> {
             Palace::Mabeyn
         }));
     }
+    if let Some(w) = crate::balyan::named(name) {
+        return Some(Landmark::Balyan(w));
+    }
     match t.get("wikidata")?.as_str() {
+        "Q1818013" => Some(Landmark::Balyan(Work::ClockTower)),
+        "Q794349" => Some(Landmark::Palace(Palace::Beylerbeyi)),
         // the heir's quarters of Dolmabahçe, a museum of painting
         "Q20051041" => Some(Landmark::Palace(Palace::Harem)),
         "Q273225" => Some(Landmark::Palace(Palace::Ciragan)),
@@ -161,6 +183,7 @@ pub fn build(what: Landmark, site: &Site) -> Option<Built> {
         Landmark::TajMahal => taj_mahal(site),
         Landmark::GalataTower => galata_tower(site),
         Landmark::Palace(p) => crate::palaces::build(p, site),
+        Landmark::Balyan(w) => crate::balyan::build(w, site),
     }
 }
 
@@ -230,7 +253,7 @@ fn dome(m: &mut Mesh, c: P2, r: f64, z: f64, tall: f64, seg: usize, ribs: f64) {
 }
 
 /// A square beam from `a` to `b`, `half` its half width.
-fn beam(m: &mut Mesh, a: [f64; 3], b: [f64; 3], half: f64) {
+pub fn beam(m: &mut Mesh, a: [f64; 3], b: [f64; 3], half: f64) {
     let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if l < 1e-6 {

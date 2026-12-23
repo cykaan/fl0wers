@@ -234,6 +234,7 @@ Early (v0.8). This is the first working slice:
 - [x] trees in parks the map has few or none of (144 of the 182 parks over 2,000 m² looked at), guessed: about one on 160 m² of lawn, in groves with open grass between, off paths, water and beds; parks with enough mapped trees are left alone, and none with `--canopy` (`--no-guessed-park-trees`)
 - [x] wild grass on the open ground of levels with water too (the bed under lowered water was taken for something that covers all of it)
 - [x] Dolmabahçe and Çırağan palaces in their own shape: storeys, parapets, pediments, stairs and the high Ceremonial Hall on the outlines of the map (`--no-known-landmarks`)
+- [x] Beylerbeyi palace and its sea kiosks, the clock tower of Dolmabahçe and its two great gates, which one can walk through (`--no-known-landmarks`)
 - [x] every kind of street object keeps its own colour (stop signs, hydrants, post boxes and posters took that of whatever was drawn first, often the black of traffic lights)
 - [x] houses get a chimney, as often as is usual in their country, and in the lands of front lawns a garage door where the driveway meets the wall; buildings mapped as garages get their doors on the side of the road (guesses, counted apart; `--no-guessed-house-details`)
 - [x] on a coast the level, and its sea, reach the edge of the area asked for, not only the last thing drawn
