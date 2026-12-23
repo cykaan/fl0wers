@@ -51,6 +51,7 @@ pub mod roadside;
 pub mod roof;
 mod roofland;
 pub mod rooftop;
+mod row;
 pub mod ruin;
 pub mod sea;
 pub mod seed;
