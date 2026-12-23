@@ -1978,10 +1978,23 @@ fn build_map(
                 shafts.push(s);
             }
         }
-        let inners: Vec<Vec<P2>> = assemble_rings(piece("inner"))
+        let mut inners: Vec<Vec<P2>> = assemble_rings(piece("inner"))
             .iter()
             .filter_map(|r| clean_ring(r, false))
             .collect();
+        // roles the wrong way round: a yard drawn round its building (Rumeli Hisarı)
+        if let ([o], [i]) = (&mut outers[..], &mut inners[..]) {
+            if mesh::signed_area(i).abs() > mesh::signed_area(o).abs()
+                && roof::contains(i, roof::centroid(o))
+            {
+                std::mem::swap(o, i);
+                o.reverse();
+                i.reverse();
+                *st.features
+                    .entry("yards mapped the wrong way round, turned".into())
+                    .or_default() += 1;
+            }
+        }
         if outers.is_empty() && shafts.len() > slender {
             continue;
         }
@@ -2329,6 +2342,12 @@ fn build_map(
             arena: None,
             laid: true,
         }));
+    }
+
+    // fortresses and towers of defence: bare stone, flat, with battlements (forts.rs)
+    let mut fort = vec![false; cands.len()];
+    for (c, fort) in cands.iter_mut().zip(&mut fort) {
+        *fort = !c.laid && crate::forts::is_fort(&c.tags) && crate::forts::dress(&mut c.tags);
     }
 
     // a museum whose parts say how high they are and nothing of their skin
@@ -2733,6 +2752,7 @@ fn build_map(
             holes: &c.holes,
             inside: &inside,
             xy: &|la, lo| proj.xy(la, lo),
+            ground: &|p| gz(p[0], p[1]),
         };
         let built = crate::landmarks::build(what, &site);
         if what.adds() {
@@ -4454,7 +4474,10 @@ fn build_map(
         if let Some(built) = &famous[i] {
             for (skin, m) in &built.0 {
                 let mut m = m.clone();
-                m.lift(lift);
+                // (one that goes with the ground has it in its heights)
+                if crate::landmarks::of(t) != Some(crate::landmarks::Landmark::RumeliHisari) {
+                    m.lift(lift);
+                }
                 bins.get(mat(skin.0, skin.1, skin.2)).append(&m);
             }
             *st.features
@@ -4516,6 +4539,14 @@ fn build_map(
         } else {
             roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh)
         };
+        if fort[i] && used == RoofShape::Flat {
+            for ring in std::iter::once(&c.outer).chain(&c.holes) {
+                crate::forts::merlons(&mut wall_mesh, ring, &|_| wall_top);
+            }
+            *st.features
+                .entry("fortress walls and towers with battlements".into())
+                .or_default() += 1;
+        }
         // seen from below, a part in the air has an underside (engines draw one side of a face)
         if min_z >= 2.0 && under[i].is_none() && !(shp.sheet > 0.0 && used == RoofShape::Skillion) {
             roof::flat_under(&c.outer, &c.holes, min_z, &mut wall_mesh);

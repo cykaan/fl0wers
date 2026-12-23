@@ -26,6 +26,7 @@ pub mod evidence;
 pub mod facade;
 pub mod features;
 pub mod footprints;
+mod forts;
 pub mod fuel;
 pub mod gameplay;
 pub mod gaps;

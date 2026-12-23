@@ -711,6 +711,7 @@ mod tests {
                 holes: &[],
                 inside: &[],
                 xy: &|_, _| [0.0, 0.0],
+                ground: &|_| 0.0,
             },
         )
     }

@@ -236,6 +236,7 @@ Early (v0.8). This is the first working slice:
 - [x] Dolmabahçe and Çırağan palaces in their own shape: storeys, parapets, pediments, stairs and the high Ceremonial Hall on the outlines of the map (`--no-known-landmarks`)
 - [x] Beylerbeyi palace and its sea kiosks, the clock tower of Dolmabahçe and its two great gates, which one can walk through (`--no-known-landmarks`)
 - [x] the Ortaköy mosque, the brick shell of the Esma Sultan mansion with its glass hall, the Küçüksu pavilion and the Mihrişah Sultan fountain in their own shape (`--no-known-landmarks`); a `building=pavilion` with storeys, or a museum, is a house and no open shelter
+- [x] fortresses and towers of defence are bare stone, flat, with battlements (`castle_type=fortress`, `tower:type=defensive`...; a `roof:shape` on the map stands); a yard mapped the wrong way round its building is turned; Rumeli Hisarı with its three great towers and the small ones read off the outline, going with the ground (`--no-known-landmarks`)
 - [x] every kind of street object keeps its own colour (stop signs, hydrants, post boxes and posters took that of whatever was drawn first, often the black of traffic lights)
 - [x] houses get a chimney, as often as is usual in their country, and in the lands of front lawns a garage door where the driveway meets the wall; buildings mapped as garages get their doors on the side of the road (guesses, counted apart; `--no-guessed-house-details`)
 - [x] on a coast the level, and its sea, reach the edge of the area asked for, not only the last thing drawn
