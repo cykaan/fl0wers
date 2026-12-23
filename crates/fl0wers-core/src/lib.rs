@@ -9,6 +9,7 @@
 
 pub mod aero;
 pub mod banks;
+mod beds;
 mod bigroof;
 pub mod build;
 mod busstop;

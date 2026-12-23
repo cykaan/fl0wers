@@ -386,9 +386,9 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "asphalt" | "asphalt_bridge" | "parking_asphalt" | "road_marking" | "cobblestone"
         | "wood_deck" | "metal_deck" => "yol".into(),
         "ground" | "dirt" | "sand" | "shore" | "mud" => "zemin".into(),
-        "grass" | "meadow" | "marsh" | "reed" | "pitch" | "orchard" | "orchard_rows"
-        | "vineyard" | "vine_rows" => "yesil".into(),
-        "farmland" | "furrows" => "bahce".into(),
+        "grass" | "scrub" | "shrub_ground" | "meadow" | "marsh" | "reed" | "pitch" | "orchard"
+        | "orchard_rows" | "vineyard" | "vine_rows" => "yesil".into(),
+        "farmland" | "furrows" | "flower_soil" => "bahce".into(),
         "water" | "pool_water" | "water_mid" | "water_deep" => "su".into(),
         "paving" | "bridge_concrete" | "stairs_concrete" | "concrete" | "kerb" | "pool_coping" => {
             "beton".into()
@@ -407,6 +407,7 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
                 "goods_",
                 "sign_",
                 "poster_paper",
+                "flowers_",
             ]
             .iter()
             .any(|k| p.starts_with(k)) =>

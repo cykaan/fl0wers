@@ -581,7 +581,7 @@ fn plant(plots: &Plots, gz: &dyn Fn(f64, f64) -> f64, out: &mut Gardens) {
 }
 
 /// A round bush: two rings of six points and a top.
-fn bush(m: &mut Mesh, p: P2, z: f64, r: f64) {
+pub fn bush(m: &mut Mesh, p: P2, z: f64, r: f64) {
     let ring = |r: f64, h: f64| -> [[f32; 3]; 6] {
         std::array::from_fn(|k| {
             let a = k as f64 * std::f64::consts::TAU / 6.0;
