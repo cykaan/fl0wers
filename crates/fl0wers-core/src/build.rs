@@ -2431,6 +2431,7 @@ fn build_map(
         };
         if no_height
             && is(t, "building", &["yes"])
+            && !is(t, "castle_type", &["shiro"])
             && (t.get("name").is_some_and(|n| n.contains('櫓')) || by_keep())
         {
             for (k, v) in [
@@ -7040,6 +7041,13 @@ mod tests {
         assert_eq!(map("80").features.get(towers), Some(&1));
         // a part that comes down near the ground is the body itself
         assert_eq!(map("3").features.get(towers), None);
+    }
+
+    #[test]
+    fn a_keep_of_no_height_is_not_taken_for_its_storehouse() {
+        let keep = [("building", "yes"), ("castle_type", "shiro")];
+        let st = counts(&[([0.0, 0.0, 15.0, 12.0], &keep)]);
+        assert!(st.size_m[2] > 20.0, "{:?}", st.size_m);
     }
 
     #[test]
