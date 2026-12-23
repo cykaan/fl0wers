@@ -9,6 +9,7 @@
 
 use crate::mesh::{self, Mesh};
 use crate::osm::Tags;
+use crate::palaces::Palace;
 use crate::roof::{self, P2};
 
 pub const COUNT: &str =
@@ -22,6 +23,7 @@ pub enum Landmark {
     SydneyOpera,
     TajMahal,
     GalataTower,
+    Palace(Palace),
 }
 
 impl Landmark {
@@ -95,7 +97,21 @@ fn is_square(ring: &[P2]) -> bool {
 }
 
 pub fn of(t: &Tags) -> Option<Landmark> {
+    // (the three buildings that make up Dolmabahçe have no number of their own, but a name)
+    let name = t.get("name").map_or("", String::as_str);
+    if name.starts_with("Dolmabahçe Sarayı") && t.get("building").is_some_and(|b| b == "palace") {
+        return Some(Landmark::Palace(if name.contains("Muayede") {
+            Palace::Hall
+        } else if name.contains("Harem") {
+            Palace::Harem
+        } else {
+            Palace::Mabeyn
+        }));
+    }
     match t.get("wikidata")?.as_str() {
+        // the heir's quarters of Dolmabahçe, a museum of painting
+        "Q20051041" => Some(Landmark::Palace(Palace::Harem)),
+        "Q273225" => Some(Landmark::Palace(Palace::Ciragan)),
         "Q62939" => Some(Landmark::BurjAlArab),
         "Q180422" => Some(Landmark::GoldenTemple),
         "Q1501534" => Some(Landmark::IshakPasha),
@@ -116,13 +132,13 @@ pub struct Site<'a> {
 }
 
 /// A part: material name, colour, roughness.
-type Skin = (&'static str, [f32; 3], f32);
+pub type Skin = (&'static str, [f32; 3], f32);
 
 #[derive(Default)]
 pub struct Built(pub Vec<(Skin, Mesh)>);
 
 impl Built {
-    fn of(&mut self, skin: Skin) -> &mut Mesh {
+    pub fn of(&mut self, skin: Skin) -> &mut Mesh {
         let i = self
             .0
             .iter()
@@ -144,18 +160,19 @@ pub fn build(what: Landmark, site: &Site) -> Option<Built> {
         Landmark::SydneyOpera => sydney_opera(site),
         Landmark::TajMahal => taj_mahal(site),
         Landmark::GalataTower => galata_tower(site),
+        Landmark::Palace(p) => crate::palaces::build(p, site),
     }
 }
 
-fn p3(p: P2, z: f64) -> [f32; 3] {
+pub fn p3(p: P2, z: f64) -> [f32; 3] {
     [p[0] as f32, p[1] as f32, z as f32]
 }
 
-fn lerp(a: P2, b: P2, t: f64) -> P2 {
+pub fn lerp(a: P2, b: P2, t: f64) -> P2 {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-fn unit(a: P2, b: P2) -> (P2, f64) {
+pub fn unit(a: P2, b: P2) -> (P2, f64) {
     let l = (b[0] - a[0]).hypot(b[1] - a[1]);
     (
         [(b[0] - a[0]) / l.max(1e-9), (b[1] - a[1]) / l.max(1e-9)],
@@ -164,7 +181,7 @@ fn unit(a: P2, b: P2) -> (P2, f64) {
 }
 
 /// The walls round `ring` (counterclockwise) from `z0` to `z1`.
-fn walls(m: &mut Mesh, ring: &[P2], z0: f64, z1: f64) {
+pub fn walls(m: &mut Mesh, ring: &[P2], z0: f64, z1: f64) {
     for k in 0..ring.len() {
         let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
         m.quad(p3(a, z0), p3(b, z0), p3(b, z1), p3(a, z1));
@@ -173,7 +190,7 @@ fn walls(m: &mut Mesh, ring: &[P2], z0: f64, z1: f64) {
 
 /// A solid turned round an upright axis: `profile` is (radius, height), from below up.
 /// `ribs` > 0 flutes it.
-fn lathe(m: &mut Mesh, c: P2, profile: &[(f64, f64)], seg: usize, ribs: f64) {
+pub fn lathe(m: &mut Mesh, c: P2, profile: &[(f64, f64)], seg: usize, ribs: f64) {
     let at = |r: f64, k: usize| {
         let a = (k % seg) as f64 / seg as f64 * std::f64::consts::TAU;
         let r = r * if k.is_multiple_of(2) { 1.0 } else { 1.0 - ribs };
@@ -263,7 +280,7 @@ fn panels(m: &mut Mesh, a: P2, b: P2, every: f64, wide: f64, (z0, z1): (f64, f64
 }
 
 /// A box `wide` along `u`, `deep` across it to both sides of `c`, from `z0` to `z1`.
-fn slab(m: &mut Mesh, c: P2, u: P2, wide: f64, deep: f64, z0: f64, z1: f64) {
+pub fn slab(m: &mut Mesh, c: P2, u: P2, wide: f64, deep: f64, z0: f64, z1: f64) {
     roof::block(c, z0, wide, deep, z1 - z0, u[1].atan2(u[0]), m);
 }
 
