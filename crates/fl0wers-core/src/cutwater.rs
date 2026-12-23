@@ -139,11 +139,16 @@ pub fn wet(sides: &[Rings; 2], land: &[P2], river: &[P2]) -> Option<usize> {
             .filter(|p| s.iter().any(|r| crate::roof::contains(r, **p)))
             .count()
     };
+    let land_on = [dry(&sides[0]), dry(&sides[1])];
     let (a, b) = (on(&sides[0]), on(&sides[1]));
     if a.max(b) >= 3 && a.min(b) * 5 <= a.max(b) {
-        return Some((b > a) as usize);
+        // (a river beside the moat of a castle is on the side of the town: not this water's)
+        let w = (b > a) as usize;
+        if land_on[w] <= land_on[1 - w] {
+            return Some(w);
+        }
     }
-    let (a, b) = (dry(&sides[0]), dry(&sides[1]));
+    let [a, b] = land_on;
     let (few, many, i) = if a < b { (a, b, 0) } else { (b, a, 1) };
     (many >= 5 && few * 5 <= many).then_some(i)
 }
@@ -176,6 +181,9 @@ mod tests {
         // but the line down the middle of the river tells, whatever stands on its piers
         let mid: Vec<P2> = (0..5).map(|k| [k as f64 * 20.0 + 5.0, 50.0]).collect();
         assert_eq!(wet(&sides, &both, &mid), Some(w));
+        // a river on the side where the town is runs beside this water, not in it
+        let beside: Vec<P2> = (0..5).map(|k| [k as f64 * 20.0 + 5.0, 20.0]).collect();
+        assert_eq!(wet(&sides, &land, &beside), Some(w));
     }
 
     #[test]
