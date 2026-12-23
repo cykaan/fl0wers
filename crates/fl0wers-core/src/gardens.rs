@@ -42,8 +42,130 @@ pub struct Site<'a> {
     pub drives: &'a [(P2, P2)],
     pub barriers: &'a [(P2, P2)],
     pub kind: Garden,
+    /// What `drives` planned for them.
+    pub spots: &'a [Option<Drive>],
     /// The trees that stand already; None: plant none.
     pub trees: Option<&'a [P2]>,
+}
+
+/// Where a house's driveway meets its wall, and the garage door, if it has one.
+#[derive(Clone, Debug)]
+pub struct Drive {
+    /// The wall, and how far along it.
+    pub edge: usize,
+    pub s: f64,
+    /// Half the width of the door.
+    pub half: f64,
+    pub p: P2,
+    /// The other end: the street's edge, or the end of a driveway the map has.
+    pub q: P2,
+}
+
+/// A driveway for each house that has room for one (`house`: which of `outlines` are).
+pub fn drives(
+    outlines: &[&[P2]],
+    house: &[bool],
+    ways: &[Way],
+    mapped: &[(P2, P2)],
+    kind: Garden,
+) -> Vec<Option<Drive>> {
+    let walls = Near::new(outlines.iter().map(|r| ring_box(r)));
+    let roads = Near::new(ways.iter().map(|w| line_box(w.a, w.b)));
+    let have = Near::new(mapped.iter().map(|(a, b)| line_box(*a, *b)));
+    let plan = |i: usize| -> Option<Drive> {
+        let ring = outlines[i];
+        let area = mesh::signed_area(ring).abs();
+        if !house[i] || area < 65.0 {
+            return None;
+        }
+        let c = roof::centroid(ring);
+        let key = crate::seed::key_xy(c[0], c[1]);
+        let double =
+            kind == Garden::Boards && area > 130.0 && crate::seed::unit(key, "garage.double") < 0.5;
+        let theirs: Vec<usize> = have
+            .at(c, 20.0)
+            .into_iter()
+            .filter(|&k| dist(mapped[k].0, mapped[k].1, c).0 < 20.0)
+            .collect();
+        let mut best: Option<(f64, Drive)> = None;
+        let n = ring.len();
+        for edge in 0..n {
+            let (a, b) = (ring[edge], ring[(edge + 1) % n]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if l < 3.4 {
+                continue;
+            }
+            let (u, out) = (
+                [(b[0] - a[0]) / l, (b[1] - a[1]) / l],
+                [(b[1] - a[1]) / l, (a[0] - b[0]) / l],
+            );
+            let half = if double && l > 8.5 { 2.4 } else { 1.25 };
+            // at one end of the wall, as garages are
+            let end = half + 0.55;
+            let s = if crate::seed::unit(key, "drive") < 0.5 {
+                end
+            } else {
+                l - end
+            };
+            let mut offer = |s: f64, q: P2, stop: f64, far: f64, near: f64| {
+                let p = [a[0] + u[0] * s, a[1] + u[1] * s];
+                let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+                let gap = d - stop;
+                let turn = (out[0] * (q[0] - p[0]) + out[1] * (q[1] - p[1])) / d.max(1e-9);
+                if (near..far).contains(&gap)
+                    && turn > 0.85
+                    && best.as_ref().is_none_or(|x| gap < x.0)
+                {
+                    // (a little into the street)
+                    let e = (gap + 0.3) / d;
+                    let q = [p[0] + (q[0] - p[0]) * e, p[1] + (q[1] - p[1]) * e];
+                    let drive = Drive {
+                        edge,
+                        s,
+                        half,
+                        p,
+                        q,
+                    };
+                    best = Some((gap, drive));
+                }
+            };
+            if theirs.is_empty() {
+                let p = [a[0] + u[0] * s, a[1] + u[1] * s];
+                for w in roads.at(p, 24.0).into_iter().map(|w| &ways[w]) {
+                    if w.cars {
+                        offer(s, dist(w.a, w.b, p).1, w.half, 20.0, 3.0);
+                    }
+                }
+            } else {
+                // the map's own driveway: the door is where it ends
+                for &k in &theirs {
+                    for e in [mapped[k].0, mapped[k].1] {
+                        let s = (e[0] - a[0]) * u[0] + (e[1] - a[1]) * u[1];
+                        if l > 2.0 * end {
+                            offer(s.clamp(end, l - end), e, 0.0, 9.0, 0.05);
+                        }
+                    }
+                }
+            }
+        }
+        let (gap, d) = best?;
+        let steps = (gap.ceil() as usize).max(1);
+        // nothing else built on it
+        let free = (1..steps).all(|k| {
+            let t = k as f64 / steps as f64;
+            let p = [
+                d.p[0] + (d.q[0] - d.p[0]) * t,
+                d.p[1] + (d.q[1] - d.p[1]) * t,
+            ];
+            let room = d.half + 0.35;
+            walls.at(p, room).into_iter().all(|j| {
+                let r = outlines[j];
+                j == i || !roof::contains(r, p) && roof::dist_to_ring(r, p) > room
+            })
+        });
+        free.then_some(d)
+    };
+    (0..outlines.len()).map(plan).collect()
 }
 
 #[derive(Default)]
@@ -201,7 +323,7 @@ pub fn plan(
     let walls = Near::new(site.outlines.iter().map(|r| ring_box(r)));
     let roads = Near::new(site.ways.iter().map(|w| line_box(w.a, w.b)));
     let kept = |v: &[(P2, P2)]| Near::new(v.iter().map(|(a, b)| line_box(*a, *b)));
-    let (drives, barriers) = (kept(site.drives), kept(site.barriers));
+    let barriers = kept(site.barriers);
     // no wall within `d` (other than `but`'s)
     let open = |p: P2, d: f64, but: usize| {
         walls.at(p, d).into_iter().all(|i| {
@@ -235,57 +357,22 @@ pub fn plan(
     // (`green` still reads the field in `out`)
     let mut trees = Gardens::default();
     // driveways: from a wall that faces a street, straight to it
-    for i in (0..mids.len()).filter(|&i| site.house[i]) {
-        let (ring, c) = (site.outlines[i], mids[i]);
-        if mesh::signed_area(ring).abs() < 65.0
-            || !green(c)
-            || drives
-                .at(c, 20.0)
-                .into_iter()
-                .any(|k| dist(site.drives[k].0, site.drives[k].1, c).0 < 20.0)
-        {
+    for (i, d) in site.spots.iter().enumerate() {
+        let Some(d) = d.as_ref().filter(|_| site.house[i] && green(mids[i])) else {
             continue;
-        }
-        let mut best: Option<(f64, P2, P2)> = None;
-        let n = ring.len();
-        for k in 0..n {
-            let (a, b) = (ring[k], ring[(k + 1) % n]);
-            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-            if l < 3.4 {
-                continue;
-            }
-            let normal = [(b[1] - a[1]) / l, (a[0] - b[0]) / l];
-            // at one end of the wall, as garages are
-            let f = if crate::seed::unit(crate::seed::key_xy(c[0], c[1]), "drive") < 0.5 {
-                1.8 / l
-            } else {
-                1.0 - 1.8 / l
-            };
-            let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-            for w in roads.at(p, 24.0).into_iter().map(|w| &site.ways[w]) {
-                let (d, q) = dist(w.a, w.b, p);
-                let gap = d - w.half;
-                let turn = (normal[0] * (q[0] - p[0]) + normal[1] * (q[1] - p[1])) / d.max(1e-9);
-                if w.cars
-                    && (3.0..20.0).contains(&gap)
-                    && turn > 0.85
-                    && best.is_none_or(|x| gap < x.0)
-                {
-                    let e = (d - w.half + 0.3) / d;
-                    best = Some((gap, p, [p[0] + (q[0] - p[0]) * e, p[1] + (q[1] - p[1]) * e]));
-                }
-            }
-        }
-        let Some((gap, p, q)) = best else { continue };
-        let steps = gap.ceil() as usize;
-        let clear = (1..steps).all(|k| {
+        };
+        let (p, q) = (d.p, d.q);
+        let gap = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let steps = (gap.ceil() as usize).max(1);
+        let bare = (1..steps).all(|k| {
             let t = k as f64 / steps as f64;
             let s = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-            open(s, 1.6, i) && cell(s).is_some_and(|k| !covers.cells[k])
+            cell(s).is_some_and(|k| !covers.cells[k])
         });
-        if clear {
+        if bare && gap > 0.5 {
             let up = if terrain { 0.2 } else { 0.035 };
-            let mut m = mesh::ribbon(&mesh::densify_on(&[p, q], 3.0, gz), 2.9, up);
+            let wide = 2.0 * d.half + 0.4;
+            let mut m = mesh::ribbon(&mesh::densify_on(&[p, q], 3.0, gz), wide, up);
             m.drape(gz);
             out.drives.append(&m);
             out.drive_count += 1;
@@ -618,5 +705,37 @@ mod tests {
             ..on
         };
         assert_eq!(run(&two), (0, 16));
+    }
+
+    #[test]
+    fn houses_get_chimneys_and_garage_doors_and_garages_their_doors() {
+        use crate::house::{CHIMNEYS, GARAGES};
+        let run = |lat: f64, lon: f64, tag: &str, on: bool| {
+            let o = crate::BuildOptions {
+                guess_house_details: on,
+                ..Default::default()
+            };
+            let (_, st) = crate::build_from_osm(&street(lat, lon, tag), &o).unwrap();
+            let n = |k: &str| st.features.get(k).copied().unwrap_or(0);
+            (n(CHIMNEYS), n(GARAGES))
+        };
+        let (chimneys, garages) = run(41.0, -87.9, "house", true);
+        assert!((3..=13).contains(&chimneys), "{chimneys}");
+        assert!((9..=16).contains(&garages), "{garages}");
+        // more chimneys in England; none in Japan, nor where there is no winter
+        assert!(run(53.8, -1.6, "house", true).0 > 11);
+        assert_eq!(run(35.6, 139.6, "house", true).0, 0);
+        assert_eq!(run(10.0, 106.7, "house", true), (0, 0));
+        assert_eq!(run(41.0, -87.9, "house", false), (0, 0));
+        // no driveway, no garage door on a house
+        let o = crate::BuildOptions {
+            guess_gardens: false,
+            ..Default::default()
+        };
+        let map = street(41.0, -87.9, "house");
+        let st = crate::build_from_osm(&map, &o).unwrap().1;
+        assert!(!st.features.contains_key(GARAGES) && st.features.contains_key(CHIMNEYS));
+        // a row of garages 12 m long: four doors each, anywhere
+        assert_eq!(run(38.4, 38.3, "garages", true), (0, 16 * 4));
     }
 }

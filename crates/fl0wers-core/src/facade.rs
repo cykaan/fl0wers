@@ -98,6 +98,7 @@ pub struct FacadeMeshes {
     pub door: Mesh,
     /// Unglazed openings (car park decks), drawn dark.
     pub void: Mesh,
+    pub garage: Mesh,
     /// Where the doors are: (x, y, outward normal x, y, half width, height above the
     /// wall's foot), for gameplay markers and door openings.
     pub doors_at: Vec<[f64; 6]>,
@@ -111,6 +112,7 @@ pub struct FacadeStats {
     pub doors: usize,
     pub shop_windows: usize,
     pub blind_walls: usize,
+    pub garages: usize,
     pub walls_from_photo: usize,
     pub windows_from_photo: usize,
 }
@@ -242,6 +244,9 @@ pub struct FacadeInput<'a> {
     pub open_doors: bool,
     /// Per outer-ring edge: does it face a street (seen across open ground)? Empty: unknown.
     pub fronts: &'a [bool],
+    /// A garage door in the outer ring: the wall, the middle of the door along it, half its
+    /// width. Windows and the front door keep clear of it.
+    pub garage: Option<(usize, f64, f64)>,
 }
 
 /// Small deterministic generator (SplitMix64).
@@ -349,6 +354,32 @@ fn wall_box(
             m,
             [p(s0, t0, z0), p(s0, t1, z0), p(s0, t1, z1), p(s0, t0, z1)],
             [-nu[0], -nu[1], 0.0],
+        );
+    }
+}
+
+/// A garage door of four panels, `s` along the wall at `base` (along `u`, out along `n`).
+pub fn garage_door(m: &mut Mesh, (base, u, n): (P2, P2, P2), s: f64, hw: f64, z: f64, top: f64) {
+    let h = crate::house::DOOR.min(top - z - 0.15);
+    if h < 1.5 {
+        return;
+    }
+    let panel = h / 4.0;
+    for k in 0..4 {
+        let z0 = z + k as f64 * panel;
+        let faces = FRONT | TOP | SIDES;
+        wall_box(
+            m,
+            base,
+            u,
+            n,
+            s,
+            hw,
+            0.0,
+            0.05,
+            z0,
+            z0 + panel - 0.03,
+            faces,
         );
     }
 }
@@ -702,7 +733,31 @@ pub fn build_facade(
             let bw = (l - 2.0 * margin) / bays as f64;
             let main = ri == 0 && Some(i) == main_wall;
             let balcony_wall = ri == 0 && balconies_on && (main || Some(i) == balcony_wall_2);
+            // a garage door, unless it leaves the main wall no room for the front door
+            let garage = inp
+                .garage
+                .filter(|g| ri == 0 && g.0 == i && inp.min_z < 0.5 && from <= inp.min_z)
+                .map(|g| (g.1, g.2))
+                .filter(|g| g.0 - g.1 > 0.2 && g.0 + g.1 < l - 0.2)
+                .filter(|g| !main || l - 2.0 * g.1 > 3.2);
             let door_bay = bays / 2;
+            let entry = match garage {
+                // in the middle of what the garage leaves of the wall, at most 3 m from it
+                Some((s, hw)) if s < l / 2.0 => ((s + hw + l) / 2.0).min(s + hw + 3.0),
+                Some((s, hw)) => ((s - hw) / 2.0).max(s - hw - 3.0),
+                None => door_s(margin, bw, door_bay),
+            };
+            if let Some((s, hw)) = garage {
+                garage_door(
+                    &mut out.garage,
+                    (base, u, n),
+                    s,
+                    hw,
+                    inp.min_z,
+                    inp.wall_top,
+                );
+                st.garages += 1;
+            }
             let shape = st_.shape;
 
             // entrance or portal in the middle bay of the main wall (unless the style lays
@@ -718,7 +773,7 @@ pub fn build_facade(
                                 base,
                                 u,
                                 n,
-                                door_s(margin, bw, door_bay),
+                                entry,
                                 0.55,
                                 inp.min_z,
                                 dz1 - arch_rise(shape, 0.55),
@@ -732,7 +787,7 @@ pub fn build_facade(
                                 base,
                                 u,
                                 n,
-                                door_s(margin, bw, door_bay),
+                                entry,
                                 0.9,
                                 0.0,
                                 0.9,
@@ -742,7 +797,7 @@ pub fn build_facade(
                             ); // canopy
                         }
                         st.doors += 1;
-                        let ds = door_s(margin, bw, door_bay);
+                        let ds = entry;
                         out.doors_at.push([
                             base[0] + u[0] * ds,
                             base[1] + u[1] * ds,
@@ -751,7 +806,9 @@ pub fn build_facade(
                             0.55,
                             dz1 - arch_rise(shape, 0.55) - inp.min_z,
                         ]);
-                        taken = door_bay;
+                        if garage.is_none() {
+                            taken = door_bay;
+                        }
                     }
                     Ground::Portal if bw >= 2.2 => {
                         let phw = (bw * 0.4).min(1.3);
@@ -974,6 +1031,12 @@ pub fn build_facade(
                 for k in 0..bays {
                     let s = margin + (k as f64 + 0.5) * bw;
                     if ground && k == taken {
+                        continue;
+                    }
+                    let half = (bw * st_.win_width / 2.0).min(st_.win_max / 2.0);
+                    let hits = |at: f64, wide: f64| (s - at).abs() < wide + half + 0.15;
+                    if ground && garage.is_some_and(|g| hits(g.0, g.1) || main && hits(entry, 0.55))
+                    {
                         continue;
                     }
                     let forced = rule.map(|r| r.bay(k, bays));
@@ -1217,6 +1280,7 @@ mod tests {
             evidence: &[],
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1276,6 +1340,7 @@ mod tests {
             evidence: &ev,
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1345,6 +1410,7 @@ mod tests {
             evidence: &evs,
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| 0.0, &mut out);
@@ -1371,6 +1437,7 @@ mod tests {
             evidence: &[],
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1405,6 +1472,7 @@ mod tests {
             evidence: &[],
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1448,6 +1516,7 @@ mod tests {
             evidence: &[],
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| 0.0, &mut out);
@@ -1472,6 +1541,7 @@ mod tests {
             evidence: &[],
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         // a neighbour on the east side (x > 10)
@@ -1502,6 +1572,7 @@ mod tests {
                 evidence: &[],
                 open_doors: false,
                 fronts: &[],
+                garage: None,
             };
             let mut out = FacadeMeshes::default();
             // a foot of the tower all round it
@@ -1547,6 +1618,7 @@ mod tests {
             evidence: &ev,
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1571,6 +1643,7 @@ mod tests {
             evidence: &[],
             open_doors: false,
             fronts: &[],
+            garage: None,
         };
         let (mut a, mut b) = (FacadeMeshes::default(), FacadeMeshes::default());
         build_facade(&inp, &|_| 0.0, &mut a);

@@ -29,6 +29,7 @@ mod gardens;
 pub mod glb;
 pub mod groundcover;
 pub mod heightgrid;
+mod house;
 pub mod interior;
 pub mod landforms;
 pub mod lanes;

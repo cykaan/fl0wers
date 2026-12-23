@@ -336,6 +336,8 @@ pub struct BuildOptions {
     pub guess_mosques: bool,
     /// Lawns, driveways and fences round detached houses (gardens.rs).
     pub guess_gardens: bool,
+    /// Chimneys and garage doors (house.rs).
+    pub guess_house_details: bool,
     /// On a level without terrain, let open water down below the ground (banks.rs).
     pub sink_water: bool,
     /// Canopy height map (Meta/WRI): adds the trees the map lacks and gives every tree its
@@ -416,6 +418,7 @@ impl Default for BuildOptions {
             cover: None,
             guess_mosques: true,
             guess_gardens: true,
+            guess_house_details: true,
             sink_water: true,
             canopy: None,
             settled: None,
@@ -1239,6 +1242,17 @@ fn shops_inside(
     }
     n
 }
+
+pub(crate) fn nearest_on(a: P2, b: P2, p: P2) -> P2 {
+    let e = [b[0] - a[0], b[1] - a[1]];
+    let l2 = (e[0] * e[0] + e[1] * e[1]).max(1e-12);
+    let t = (((p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1]) / l2).clamp(0.0, 1.0);
+    [a[0] + e[0] * t, a[1] + e[1] * t]
+}
+
+/// A neighbourhood is loose when what stands within 60 m of a building covers less than this
+/// (square metres).
+const LOOSE: f64 = 0.3 * std::f64::consts::PI * 60.0 * 60.0;
 
 pub(crate) fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -2497,7 +2511,106 @@ fn build_map(
         cands[i].outer.iter().filter(shared).count() > 1
     };
 
+    // the streets, driveways and barriers that gardens and garages go by (gardens.rs)
+    let lawns = land.garden != crate::roofland::Garden::None;
+    let mut ways = Vec::new();
+    let (mut drives, mut barriers) = (Vec::new(), Vec::new());
+    if opts.guess_gardens && lawns || opts.guess_house_details {
+        for w in &osm.ways {
+            let road = road_width(&w.tags).filter(|_| !w.tags.contains_key("area"));
+            let barrier = w.tags.contains_key("barrier");
+            if road.is_none() && !barrier || is_bld(&w.tags) {
+                continue;
+            }
+            let Some(line) = pts_of(&w.refs) else {
+                continue;
+            };
+            let drive = w.tags.get("service").is_some_and(|s| s == "driveway");
+            // (not off a motorway, nor along a back lane)
+            let street = matches!(
+                w.tags.get("highway").map(String::as_str),
+                Some(
+                    "residential"
+                        | "living_street"
+                        | "unclassified"
+                        | "tertiary"
+                        | "secondary"
+                        | "road"
+                        | "service"
+                )
+            ) && !w.tags.contains_key("service");
+            for s in line.windows(2) {
+                if let Some(width) = road {
+                    ways.push(crate::gardens::Way {
+                        a: s[0],
+                        b: s[1],
+                        half: width / 2.0,
+                        cars: street,
+                    });
+                }
+                if drive {
+                    drives.push((s[0], s[1]));
+                }
+                if barrier {
+                    barriers.push((s[0], s[1]));
+                }
+            }
+        }
+    }
+    let family_home = |t: &Tags, area: f64| {
+        (45.0..420.0).contains(&area)
+            && matches!(
+                t.get("building").map(String::as_str),
+                Some(
+                    "yes"
+                        | "house"
+                        | "detached"
+                        | "semidetached_house"
+                        | "bungalow"
+                        | "villa"
+                        | "residential"
+                        | "cabin"
+                )
+            )
+    };
+    let drive_spots = {
+        let outlines: Vec<&[P2]> = cands.iter().map(|c| &c.outer[..]).collect();
+        let homes: Vec<bool> = cands
+            .iter()
+            .zip(&cinfo)
+            .map(|(c, (_, area))| lawns && !c.is_part && family_home(&c.tags, *area))
+            .collect();
+        crate::gardens::drives(&outlines, &homes, &ways, &drives, land.garden)
+    };
+    // how far a road, of any kind, is from a wall that looks its way
+    let mut roads_near: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    let square = |v: f64| (v / 30.0).floor() as i64;
+    for (k, w) in ways.iter().enumerate() {
+        for x in square(w.a[0].min(w.b[0]))..=square(w.a[0].max(w.b[0])) {
+            for y in square(w.a[1].min(w.b[1]))..=square(w.a[1].max(w.b[1])) {
+                roads_near.entry((x, y)).or_default().push(k);
+            }
+        }
+    }
+    let road_before = |p: P2, normal: P2| -> Option<f64> {
+        let (cx, cy) = (square(p[0]), square(p[1]));
+        (cx - 1..=cx + 1)
+            .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+            .filter_map(|k| roads_near.get(&k))
+            .flatten()
+            .filter_map(|&k| {
+                let w = &ways[k];
+                let q = nearest_on(w.a, w.b, p);
+                let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+                let d = dx.hypot(dy);
+                let faces = dx * normal[0] + dy * normal[1] > 0.7 * d;
+                (faces && d < 25.0).then_some(d)
+            })
+            .min_by(f64::total_cmp)
+    };
+
     let mut g_buildings: Vec<crate::gameplay::GBuilding> = Vec::new();
+    let (mut garage_doors, mut chimneys) = (0, 0);
     let mut g_doors: Vec<(i64, String, [f64; 5])> = Vec::new();
     let mut g_roads: Vec<(Vec<P2>, f64)> = Vec::new();
     let mut r_buildings: Vec<(i64, Vec<P2>, f64, f64)> = Vec::new();
@@ -3477,7 +3590,7 @@ fn build_map(
                 }
             && nb_n > 3
             && nb_a < 260.0
-            && nb_n as f64 * nb_a < 0.3 * std::f64::consts::PI * 60.0 * 60.0
+            && nb_n as f64 * nb_a < LOOSE
             // (town houses in rows, but for lands where a row is a house and its annexe)
             && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i));
         let house_guess = opts.guess_styles
@@ -4337,6 +4450,66 @@ fn build_map(
                 st.rooftop[2] += n.antennas;
             }
         }
+        // a house's chimney (guessed, house.rs)
+        let homely = match choice.as_ref().map(|ch| ch.style.as_str()) {
+            Some("house" | "mediterranean_house") => true,
+            None => crate::roofland::is_house(kind) || suburban,
+            _ => suburban,
+        };
+        if opts.guess_house_details
+            && homely
+            && used.is_sloped()
+            && !c.is_part
+            && parts_in[i].is_empty()
+            && !worship
+            && (45.0..500.0).contains(&area)
+            && lv_est <= 4.01
+            && crate::seed::unit(bseed(c, "chimney"), "chimney") * 10.0 < land.chimneys
+        {
+            use crate::roofland::Stack;
+            let pots = land.stack == Stack::Pots;
+            let stack =
+                crate::house::chimney(&c.outer, &roof_mesh, wall_top, pots, bseed(c, "chimney.at"));
+            if let Some(mut m) = stack {
+                m.lift(lift);
+                let colour = match land.stack {
+                    Stack::Plaster => [0.80, 0.77, 0.71],
+                    _ => [0.52, 0.31, 0.24],
+                };
+                bins.get(mat("house_chimneys", colour, 0.9)).append(&m);
+                chimneys += 1;
+            }
+        }
+        // a building the map calls a garage: its doors, towards the road
+        if opts.guess_house_details
+            && opts.facades
+            && matches!(kind, "garage" | "garages")
+            && !c.is_part
+            && min_z < 0.5
+            && area < 1500.0
+        {
+            let taken = |p: P2| {
+                grid.get(&cell(p[0], p[1])).is_some_and(|v| {
+                    v.iter()
+                        .any(|&j| j != i && roof::contains(&cands[j].outer, p))
+                })
+            };
+            if let Some((k, n)) = crate::house::doors_of_garage(&c.outer, &road_before, &taken) {
+                let (a, b) = (c.outer[k], c.outer[(k + 1) % c.outer.len()]);
+                let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+                let mut m = Mesh::default();
+                let bay = l / n as f64;
+                for d in 0..n {
+                    let s = (d as f64 + 0.5) * bay;
+                    let hw = (bay / 2.0 - 0.2).min(1.25);
+                    facade::garage_door(&mut m, (a, u, [u[1], -u[0]]), s, hw, min_z, wall_top);
+                }
+                m.lift(lift);
+                facades.garage.append(&m);
+                garage_doors += n;
+            }
+        }
         // the great flat roof of a mall or a hall: machines and skylights (guessed, bigroof.rs)
         let style_name = choice.as_ref().map(|ch| ch.style.as_str());
         if opts.guess_big_roofs
@@ -4396,23 +4569,7 @@ fn build_map(
                 }
             }
         }
-        if !c.is_part
-            && lv_est <= 3.01
-            && (45.0..420.0).contains(&area)
-            && matches!(
-                t.get("building").map(String::as_str),
-                Some(
-                    "yes"
-                        | "house"
-                        | "detached"
-                        | "semidetached_house"
-                        | "bungalow"
-                        | "villa"
-                        | "residential"
-                        | "cabin"
-                )
-            )
-        {
+        if !c.is_part && lv_est <= 3.01 && family_home(t, area) {
             small_house[i] = true;
         }
         *st.roofs.entry(used.name().into()).or_default() += 1;
@@ -4568,6 +4725,23 @@ fn build_map(
                     evidence: &edge_ev,
                     open_doors: enter,
                     fronts: &fronts,
+                    garage: drive_spots[i]
+                        .as_ref()
+                        .filter(|_| {
+                            let of_ten = match land.garden {
+                                crate::roofland::Garden::Boards => 0.85,
+                                _ => 0.5,
+                            };
+                            // (a door needs its driveway)
+                            opts.guess_house_details
+                                && opts.guess_gardens
+                                && area >= 90.0
+                                && lv_est <= 3.01
+                                && sty.id == "house"
+                                && nb_n as f64 * nb_a < LOOSE
+                                && crate::seed::unit(bseed(c, "garage"), "garage") < of_ten
+                        })
+                        .map(|d| (d.edge, d.s, d.half)),
                 };
                 let mut fm = FacadeMeshes::default();
                 // A part of a building sees over the lower parts beside it, and so does a tower
@@ -4622,10 +4796,12 @@ fn build_map(
                     (&mut facades.frame, frame),
                     (&mut facades.slab, fm.slab),
                     (&mut facades.door, fm.door),
+                    (&mut facades.garage, fm.garage),
                 ] {
                     src.lift(lift);
                     dst.append(&src);
                 }
+                garage_doors += fs.garages;
                 st.windows += fs.windows;
                 st.doors += fs.doors;
                 st.shop_windows += fs.shop_windows;
@@ -5457,6 +5633,19 @@ fn build_map(
     );
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
     push(
+        "garage_doors",
+        mat("garage_door", [0.95, 0.95, 0.93], 0.6),
+        facades.garage,
+    );
+    for (what, n) in [
+        (crate::house::GARAGES, garage_doors),
+        (crate::house::CHIMNEYS, chimneys),
+    ] {
+        if n > 0 {
+            st.features.insert(what.into(), n);
+        }
+    }
+    push(
         "facade_openings",
         mat("open_void", [0.07, 0.07, 0.08], 1.0),
         facades.void,
@@ -5681,49 +5870,7 @@ fn build_map(
         // gardens first: the wild cover keeps off them (gardens.rs)
         let outlines: Vec<&[P2]> = cands.iter().map(|c| &c.outer[..]).collect();
         let mut field = Vec::new();
-        if opts.guess_gardens && land.garden != crate::roofland::Garden::None {
-            let mut ways = Vec::new();
-            let (mut drives, mut barriers) = (Vec::new(), Vec::new());
-            for w in &osm.ways {
-                let road = road_width(&w.tags).filter(|_| !w.tags.contains_key("area"));
-                let barrier = w.tags.contains_key("barrier");
-                if road.is_none() && !barrier || is_bld(&w.tags) {
-                    continue;
-                }
-                let Some(line) = pts_of(&w.refs) else {
-                    continue;
-                };
-                let drive = w.tags.get("service").is_some_and(|s| s == "driveway");
-                // (not off a motorway, nor along a back lane)
-                let street = matches!(
-                    w.tags.get("highway").map(String::as_str),
-                    Some(
-                        "residential"
-                            | "living_street"
-                            | "unclassified"
-                            | "tertiary"
-                            | "secondary"
-                            | "road"
-                            | "service"
-                    )
-                ) && !w.tags.contains_key("service");
-                for s in line.windows(2) {
-                    if let Some(width) = road {
-                        ways.push(crate::gardens::Way {
-                            a: s[0],
-                            b: s[1],
-                            half: width / 2.0,
-                            cars: street,
-                        });
-                    }
-                    if drive {
-                        drives.push((s[0], s[1]));
-                    }
-                    if barrier {
-                        barriers.push((s[0], s[1]));
-                    }
-                }
-            }
+        if opts.guess_gardens && lawns {
             let (off, covers) = crate::groundcover::plots(&scene, glo, ghi);
             let site = crate::gardens::Site {
                 outlines: &outlines,
@@ -5732,6 +5879,7 @@ fn build_map(
                 drives: &drives,
                 barriers: &barriers,
                 kind: land.garden,
+                spots: &drive_spots,
                 // (with the canopy map the real trees are known)
                 trees: opts.canopy.is_none().then_some(&placed[..]),
             };
