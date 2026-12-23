@@ -63,17 +63,17 @@ pub fn build(what: Work, site: &Site) -> Option<Built> {
 
 /// Seen from without: `s` metres to the right of the middle along the wall, `t` before it.
 #[derive(Clone, Copy)]
-struct Frame {
-    c: P2,
-    u: P2,
+pub struct Frame {
+    pub c: P2,
+    pub u: P2,
     /// Half sizes along `u` and across.
-    long: f64,
-    short: f64,
+    pub long: f64,
+    pub short: f64,
 }
 
 impl Frame {
     /// Square to the longest side of a four-sided outline, or near enough.
-    fn over(ring: &[P2]) -> Option<Frame> {
+    pub fn over(ring: &[P2]) -> Option<Frame> {
         let ring = roof::simplify(ring);
         let n = ring.len();
         if n < 3 {
@@ -116,13 +116,13 @@ impl Frame {
         [self.u[1], -self.u[0]]
     }
 
-    fn at(&self, s: f64, t: f64) -> P2 {
+    pub fn at(&self, s: f64, t: f64) -> P2 {
         let v = self.out();
         [0, 1].map(|k| self.c[k] + self.u[k] * s + v[k] * t)
     }
 
     /// The same, seen from the next side round.
-    fn turned(&self) -> Frame {
+    pub fn turned(&self) -> Frame {
         Frame {
             u: [-self.u[1], self.u[0]],
             long: self.short,
@@ -131,19 +131,19 @@ impl Frame {
         }
     }
 
-    fn sides(&self) -> [Frame; 4] {
+    pub fn sides(&self) -> [Frame; 4] {
         let b = self.turned();
         let c = b.turned();
         [*self, b, c, c.turned()]
     }
 
     /// A box round the middle, `s` by `t` half wide.
-    fn block(&self, m: &mut Mesh, s: f64, t: f64, z0: f64, z1: f64) {
+    pub fn block(&self, m: &mut Mesh, s: f64, t: f64, z0: f64, z1: f64) {
         slab(m, self.c, self.u, 2.0 * s, 2.0 * t, z0, z1);
     }
 
     /// A slanting ring between two boxes round the middle: half sizes and height of each.
-    fn slope(&self, m: &mut Mesh, a: [f64; 3], b: [f64; 3]) {
+    pub fn slope(&self, m: &mut Mesh, a: [f64; 3], b: [f64; 3]) {
         let ring = |[s, t, z]: [f64; 3]| {
             // counterclockwise: `at` counts t to the right of u
             [(-s, t), (s, t), (s, -t), (-s, -t)].map(|(s, t)| p3(self.at(s, t), z))
@@ -568,7 +568,7 @@ fn iron_wings(m: &mut Mesh, g: &Frame, open: f64, top: f64) {
     }
 }
 
-fn urn(m: &mut Mesh, c: P2, z: f64, r: f64) {
+pub fn urn(m: &mut Mesh, c: P2, z: f64, r: f64) {
     let line = [
         (0.6 * r, z),
         (0.3 * r, z + 0.5 * r),

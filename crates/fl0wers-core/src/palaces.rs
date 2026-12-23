@@ -13,7 +13,9 @@
 //! middle (kureansiklopedi.com); forty columns in all (ntv.com.tr). Beylerbeyi has two
 //! storeys on a basement, sea front and ends in three parts with the middle one forward, single
 //! and paired columns between the windows and at the corners, and a railing round the roof
-//! (islamansiklopedisi.org.tr). Heights of storeys, sizes of windows and the like are from the look of it.
+//! (islamansiklopedisi.org.tr). Küçüksu, 15 x 27 m, has two storeys on a basement and a sea
+//! front full of reliefs, its door over a double stair with a pool between the flights
+//! (islamansiklopedisi.org.tr; haberturk.com). Heights of storeys, sizes of windows and the like are from the look of it.
 
 use crate::landmarks::{lathe, p3, slab, unit, walls, Built, Site, Skin};
 use crate::mesh::{self, Mesh};
@@ -30,6 +32,8 @@ pub enum Palace {
     Ciragan,
     /// Two storeys on a high basement, columns towards the sea and on both ends.
     Beylerbeyi,
+    /// The pavilion of Küçüksu: two storeys on a low basement, much carved towards the sea.
+    Kucuksu,
 }
 
 const STONE: Skin = ("landmark_palace_stone", [0.93, 0.91, 0.85], 0.8);
@@ -50,6 +54,7 @@ const TIP: f64 = 39.0;
 const SEA: P2 = [0.36, -0.93];
 /// And from Beylerbeyi, on the other.
 const SEA_WEST: P2 = [-0.6, 0.8];
+const SEA_KUCUKSU: P2 = [-0.895, 0.446];
 
 pub fn build(what: Palace, site: &Site) -> Option<Built> {
     let mut ring = roof::simplify(site.outer);
@@ -64,7 +69,12 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
         _ => None,
     };
     let area = mesh::signed_area(&ring).abs();
-    if !(1500.0..12_000.0).contains(&area) || !site.holes.is_empty() {
+    let sizes = if what == Palace::Kucuksu {
+        300.0..700.0
+    } else {
+        1500.0..12_000.0
+    };
+    if !sizes.contains(&area) || !site.holes.is_empty() {
         return None;
     }
     let mut b = Built::default();
@@ -75,10 +85,10 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
         let (u, _) = unit(side(i).0, side(i).1);
         [u[1], -u[0]]
     };
-    let sea = if what == Palace::Beylerbeyi {
-        SEA_WEST
-    } else {
-        SEA
+    let sea = match what {
+        Palace::Beylerbeyi => SEA_WEST,
+        Palace::Kucuksu => SEA_KUCUKSU,
+        _ => SEA,
     };
     let to_sea = |i: usize| out(i)[0] * sea[0] + out(i)[1] * sea[1];
     // the bay in the middle of a front: of the long walls that look one way the one nearest to
@@ -92,7 +102,7 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
         (0..n)
             .filter(|&i| {
                 let l = unit(side(i).0, side(i).1).1;
-                to_sea(i) * way > 0.94 && l >= 13.0
+                to_sea(i) * way > 0.94 && l >= if what == Palace::Kucuksu { 5.0 } else { 13.0 }
             })
             .map(|i| {
                 let (p, q) = side(i);
@@ -105,7 +115,7 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
     };
     let portals: Vec<usize> = match what {
         Palace::Mabeyn => [middle(1.0), middle(-1.0)].into_iter().flatten().collect(),
-        Palace::Harem | Palace::Ciragan => middle(1.0).into_iter().collect(),
+        Palace::Harem | Palace::Ciragan | Palace::Kucuksu => middle(1.0).into_iter().collect(),
         Palace::Hall | Palace::Beylerbeyi => Vec::new(),
     };
     for i in 0..n {
@@ -114,6 +124,8 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
             Palace::Ciragan if to_sea(i) > 0.94 => 1,
             // (each end is a front of three parts too)
             Palace::Beylerbeyi if to_sea(i) > -0.5 => 2,
+            Palace::Kucuksu if to_sea(i) > 0.5 => CARVED,
+            Palace::Kucuksu => CARVED + 1,
             _ => 0,
         };
         // what of it is not behind the walls of the Hall proper
@@ -159,11 +171,21 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
     if let Some(block) = &block {
         hall(&mut b, block);
     }
+    if what == Palace::Kucuksu {
+        // a pavilion, not a palace: a low basement and lower storeys
+        let base = BANDS[0] + 0.35;
+        for p in b.0.iter_mut().flat_map(|(_, m)| &mut m.positions) {
+            let z = f64::from(p[2]);
+            p[2] = (z.min(base) * 0.58 + (z - base).max(0.0) * 0.9) as f32;
+        }
+    }
     Some(b)
 }
 
+const CARVED: usize = 3;
+
 /// One wall of three storeys, from `a` to `q`, outside on its right. `columns`: 0 for none, 1
-/// for single ones, 2 for pairs at the corners.
+/// for single ones, 2 for pairs at the corners, CARVED for none but reliefs round the windows.
 fn front(b: &mut Built, a: P2, q: P2, columns: usize, portal: bool) {
     let (u, l) = unit(a, q);
     if l < 0.3 {
@@ -184,6 +206,9 @@ fn front(b: &mut Built, a: P2, q: P2, columns: usize, portal: bool) {
         slab(trim, at(l / 2.0, 0.0), u, l + deep, deep, z0, z1);
     }
     // (two windows between columns, where there are any)
+    let carved = columns == CARVED;
+    // (nothing before the walls, only on them)
+    let columns = if columns >= CARVED { 0 } else { columns };
     let pairs = columns == 2;
     let columns = columns > 0 && l > if pairs { 5.0 } else { 9.0 };
     let bays = if columns {
@@ -231,6 +256,11 @@ fn front(b: &mut Built, a: P2, q: P2, columns: usize, portal: bool) {
         for (f, (z0, z1)) in STOREYS.into_iter().enumerate() {
             let w = (step - 1.3).clamp(0.7, 1.55);
             let foot = at(s, 0.0);
+            if carved && f > 0 {
+                let z = (z0 - 0.35, z1 + 0.5);
+                pane(b.of(RELIEF), foot, u, w + 1.1, z, true, 0.03);
+                disc(b.of(TRIM), at(s, 0.09), u, z1 + 0.42, 0.24);
+            }
             // a frame of marble, the glass in it round-headed above the ground floor
             pane(
                 b.of(TRIM),
@@ -246,6 +276,7 @@ fn front(b: &mut Built, a: P2, q: P2, columns: usize, portal: bool) {
         }
     }
     match (portal, columns) {
+        (true, false) if carved => horseshoe(b, at(l / 2.0, 0.0), u, out),
         (true, false) => temple(b, at(l / 2.0, 0.0), u, out),
         (true, true) => stair(b.of(TRIM), at(l / 2.0, 0.0), u, out),
         _ => {}
@@ -345,6 +376,71 @@ fn stair(m: &mut Mesh, c: P2, u: P2, out: P2) {
         top + 0.9,
         top + 1.05,
     );
+}
+
+/// The stairs of Küçüksu, where the map has them: from a landing before the door a flight
+/// curves down on either side and parts in two. (The pool between them is on the map.)
+fn horseshoe(b: &mut Built, c: P2, u: P2, out: P2) {
+    let at = |s: f64, t: f64| [0, 1].map(|k| c[k] + u[k] * s + out[k] * t);
+    let m = b.of(TRIM);
+    let top = BANDS[0] + 0.35;
+    slab(m, at(0.0, 1.2), u, 3.8, 2.4, 0.0, top);
+    let line = [(1.7, 1.4), (3.1, 1.8), (4.0, 2.8), (4.2, 4.1)];
+    for side in [-1.0, 1.0] {
+        let mut left = 10;
+        for (w, n) in line.windows(2).zip([4, 3, 3]) {
+            let (p, q) = (at(side * w[0].0, w[0].1), at(side * w[1].0, w[1].1));
+            let (d, l) = unit(p, q);
+            for k in 0..n {
+                let s = (k as f64 + 0.5) * l / n as f64;
+                let x = [0, 1].map(|j| p[j] + d[j] * s);
+                left -= 1;
+                let z = top * (5 + left) as f64 / 15.0;
+                slab(m, x, d, l / n as f64 + 0.25, 1.5, 0.0, z);
+                let o = [d[1] * side, -d[0] * side];
+                for r in [-0.68, 0.68] {
+                    slab(
+                        m,
+                        [x[0] + o[0] * r, x[1] + o[1] * r],
+                        d,
+                        0.14,
+                        0.14,
+                        z,
+                        z + 1.5,
+                    );
+                }
+            }
+        }
+        // the last five steps, to either side
+        slab(m, at(side * 4.2, 4.8), u, 1.5, 1.4, 0.0, top / 3.0);
+        for k in 0..5 {
+            for way in [-1.0, 1.0] {
+                let s = side * 4.2 + way * (0.75 + 0.3 * (k as f64 + 0.5));
+                slab(
+                    m,
+                    at(s, 4.8),
+                    u,
+                    0.3,
+                    1.4,
+                    0.0,
+                    top / 3.0 * (4 - k) as f64 / 5.0,
+                );
+            }
+        }
+    }
+    // (the rail of the landing)
+    for k in 0..=8 {
+        slab(
+            m,
+            at(k as f64 * 0.45 - 1.8, 2.3),
+            u,
+            0.16,
+            0.16,
+            top,
+            top + 0.9,
+        );
+    }
+    slab(m, at(0.0, 2.3), u, 3.8, 0.24, top + 0.9, top + 1.05);
 }
 
 /// Takes a round bay off the outline (a run of short sides): before the Hall the map has the
@@ -722,5 +818,44 @@ mod tests {
             .map(|p| (f64::from(p[0]) * SEA[0] + f64::from(p[1]) * SEA[1]) / l);
         let (lo, hi) = far.fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
         assert!((hi - 24.0).abs() < 0.1 && lo > -31.0, "{lo} {hi}");
+    }
+
+    #[test]
+    fn the_pavilion_of_kucuksu_is_low_and_has_its_stairs_to_the_sea() {
+        // as it is mapped, from its north-eastern corner
+        let ring = [
+            [0.0, 0.0],
+            [-4.5, -8.3],
+            [-4.1, -10.0],
+            [-4.3, -12.1],
+            [-5.5, -14.1],
+            [-7.5, -15.0],
+            [-12.3, -24.7],
+            [-26.0, -17.9],
+            [-25.9, -13.8],
+            [-23.8, -10.3],
+            [-21.3, -9.3],
+            [-19.7, -5.8],
+            [-18.1, -2.2],
+            [-18.8, 0.6],
+            [-18.1, 2.5],
+            [-16.2, 4.6],
+            [-14.6, 5.3],
+            [-13.5, 7.2],
+        ];
+        let b = made(Palace::Kucuksu, &ring).unwrap();
+        assert!((12.0..15.0).contains(&top(&b)), "{}", top(&b));
+        let far = |v: P2| {
+            let all = b.0.iter().flat_map(|(_, m)| &m.positions);
+            all.map(|p| f64::from(p[0]) * v[0] + f64::from(p[1]) * v[1])
+                .fold(f64::MIN, f64::max)
+        };
+        // the sea front stands 15 m from the first corner, the stairs 5.5 m before it
+        assert!(
+            (far(SEA_KUCUKSU) - 20.6).abs() < 0.5,
+            "{}",
+            far(SEA_KUCUKSU)
+        );
+        assert!(far(SEA_KUCUKSU.map(|x| -x)) < 2.6);
     }
 }
