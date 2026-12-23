@@ -33,6 +33,8 @@ pub struct Habit {
     pub stack: Stack,
     /// Of ten town buildings with a pitched roof, how many have dormers.
     pub dormers: f64,
+    /// Small buildings of no kind given are houses of one storey, however close they stand.
+    pub low: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,6 +96,11 @@ impl Habit {
         self
     }
 
+    const fn low(mut self) -> Habit {
+        self.low = true;
+        self
+    }
+
     const fn dormers(mut self, of_ten: f64) -> Habit {
         self.dormers = of_ten;
         self
@@ -115,6 +122,10 @@ const ZINC: [f32; 3] = [0.50, 0.54, 0.58];
 const SHINGLE: [f32; 3] = [0.44, 0.41, 0.38];
 const WARM_SHINGLE: [f32; 3] = [0.50, 0.42, 0.34];
 
+const IRON: [f32; 3] = [0.61, 0.62, 0.61];
+const RUSTY: [f32; 3] = [0.49, 0.36, 0.29];
+const OLD_IRON: [f32; 3] = [0.54, 0.50, 0.46];
+
 const TILES: &[[f32; 3]] = &[TILE];
 const OLD_TILES: &[[f32; 3]] = &[TILE, OLD_TILE, PALE_TILE];
 
@@ -133,6 +144,7 @@ const fn habit(storeys: f64, area: f64, flats: bool, covers: &'static [[f32; 3]]
         chimneys: 5.0,
         stack: Stack::Plaster,
         dormers: 0.0,
+        low: false,
     }
 }
 
@@ -161,7 +173,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // the Low Countries: orange and black pantiles
     (
         [50.7, 2.5, 53.7, 7.1],
-        habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN])
+        habit(5.0, 700.0, false, &[TILE, TILE, DARK, BROWN])
             .dormers(7.0)
             .chimneys(8.0, Stack::Brick)
             .two(9.0)
@@ -249,6 +261,11 @@ const LANDS: &[([f64; 4], Habit)] = &[
             .two(3.0)
             .with(Garden::Boards),
     ),
+    // the Cyclades: terraces
+    (
+        [36.3, 24.3, 37.75, 26.05],
+        habit(0.0, 0.0, false, TILES).chimneys(0.0, Stack::Plaster),
+    ),
     // the south-east of Turkey, Mardin, Midyat, Şanlıurfa: flat roofs of stone and earth
     (
         [36.6, 38.0, 37.75, 42.6],
@@ -256,6 +273,23 @@ const LANDS: &[([f64; 4], Habit)] = &[
     ),
     // Turkey
     ([35.8, 25.6, 42.2, 44.9], ELSEWHERE),
+    // Africa south of the Sahara: low houses under corrugated iron
+    (
+        [-22.0, -17.5, 12.0, 51.5],
+        habit(2.0, 400.0, false, &[IRON, OLD_IRON, RUSTY, IRON])
+            .two(1.0)
+            .chimneys(0.0, Stack::Plaster)
+            .low(),
+    ),
+    // India and its neighbours, the south coast of China: terraces
+    (
+        [5.0, 73.0, 30.5, 92.5],
+        habit(0.0, 0.0, false, TILES).chimneys(0.0, Stack::Plaster),
+    ),
+    (
+        [18.0, 105.0, 26.5, 122.5],
+        habit(0.0, 0.0, false, TILES).chimneys(0.0, Stack::Plaster),
+    ),
     // from the Sahara to the Gulf and the Indus, roofs are terraces
     (
         [12.0, -17.5, 35.8, 73.0],
@@ -274,6 +308,11 @@ pub fn at(lat: f64, lon: f64) -> Habit {
     land
 }
 
+/// The Cyclades, Santorini and Mykonos: whitewashed houses of one or two storeys.
+pub fn white_isles(lat: f64, lon: f64) -> bool {
+    (36.3..37.75).contains(&lat) && (24.3..26.05).contains(&lon)
+}
+
 /// Whether the open ground there is sand and gravel, not grass and soil: Egypt and the Sahara,
 /// Arabia, the Syrian desert. Coarse, as the rest: boxes without the Nile's delta and the coast.
 pub fn desert(lat: f64, lon: f64) -> bool {
@@ -289,6 +328,17 @@ pub fn desert(lat: f64, lon: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_houses_and_terraces() {
+        assert!(at(-1.313, 36.788).low && at(-1.313, 36.788).storeys > 0.0);
+        assert!(!at(41.0, 29.0).low);
+        // Hong Kong, Jaipur, Mardin: flat; Istanbul pitched
+        for (a, b) in [(22.3, 114.2), (26.9, 75.8), (37.31, 40.73)] {
+            assert_eq!(at(a, b).storeys, 0.0);
+        }
+        assert!(at(41.0, 29.0).storeys > 0.0);
+    }
 
     #[test]
     fn deserts() {

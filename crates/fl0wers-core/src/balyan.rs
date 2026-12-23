@@ -74,6 +74,13 @@ pub struct Frame {
 impl Frame {
     /// Square to the longest side of a four-sided outline, or near enough.
     pub fn over(ring: &[P2]) -> Option<Frame> {
+        // an outline that does not fill its box is something else
+        Frame::round(ring)
+            .filter(|f| mesh::signed_area(ring).abs() >= 0.85 * 4.0 * f.long * f.short)
+    }
+
+    /// The box round any outline, along its longest wall.
+    pub fn round(ring: &[P2]) -> Option<Frame> {
         let ring = roof::simplify(ring);
         let n = ring.len();
         if n < 3 {
@@ -99,10 +106,6 @@ impl Frame {
                 .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)))
         };
         let ((s0, s1), (t0, t1)) = (span(u), span(v));
-        // an outline that does not fill its box is something else
-        if mesh::signed_area(&ring).abs() < 0.85 * (s1 - s0) * (t1 - t0) {
-            return None;
-        }
         let (s, t) = ((s0 + s1) / 2.0, (t0 + t1) / 2.0);
         Some(Frame {
             c: [0, 1].map(|k| u[k] * s + v[k] * t),

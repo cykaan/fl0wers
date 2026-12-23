@@ -2101,7 +2101,9 @@ pub fn build(
                 continue;
             }
         }
-        if is(t, "waterway", &["weir", "dam"]) {
+        // (a dam mapped as an area is ground: cover_kind)
+        let dam_area = is(t, "waterway", &["dam"]) && w.refs.first() == w.refs.last();
+        if is(t, "waterway", &["weir", "dam"]) && !dam_area {
             for piece in cut(line.clone()) {
                 let m = wall(
                     &piece,
@@ -2425,6 +2427,15 @@ pub fn build(
                     "bare rock",
                 ));
             }
+            if is(t, "waterway", &["dam"]) {
+                return Some((
+                    "ground_dam",
+                    "rock",
+                    [0.64, 0.61, 0.55],
+                    SHOAL_Z,
+                    "weirs and dams",
+                ));
+            }
             if is(t, "natural", &["mud", "shoal"]) || is(t, "wetland", &["tidalflat", "mud"]) {
                 return Some((
                     "ground_mud",
@@ -2500,7 +2511,8 @@ pub fn build(
         .ways
         .iter()
         .filter(|w| {
-            is_building(&w.tags)
+            // (parts of buildings may well stand over the water: the London Eye)
+            w.tags.contains_key("building") && is_building(&w.tags)
                 || w.tags.contains_key("highway")
                     && !w.tags.contains_key("bridge")
                     && !is_tunnel(&w.tags)
@@ -2508,16 +2520,16 @@ pub fn build(
         .filter_map(|w| osm.nodes.get(w.refs.get(w.refs.len() / 2)?))
         .map(|n| proj.xy(n.lat, n.lon))
         .collect();
-    // points down the middle of the rivers
-    let river: Vec<P2> = osm
+    // points down the middle of the rivers and canals, with their names
+    let rivers: Vec<(Option<&String>, Vec<P2>)> = osm
         .ways
         .iter()
-        .filter(|w| is(&w.tags, "waterway", &["river"]) && !is_tunnel(&w.tags))
-        .filter_map(|w| line_of(&w.refs))
-        .flat_map(|l| {
+        .filter(|w| is(&w.tags, "waterway", &["river", "canal"]) && !is_tunnel(&w.tags))
+        .filter_map(|w| Some((w.tags.get("name"), line_of(&w.refs)?)))
+        .map(|(name, l)| {
             let mid = |s: &[P2]| [(s[0][0] + s[1][0]) / 2.0, (s[0][1] + s[1][1]) / 2.0];
             let mids: Vec<P2> = l.windows(2).map(mid).collect();
-            l.into_iter().chain(mids)
+            (name, l.into_iter().chain(mids).collect())
         })
         .collect();
     let mut cut_waters: HashSet<Vec<i64>> = HashSet::new();
@@ -2568,15 +2580,37 @@ pub fn build(
                 let (lo, hi) = (proj.xy(a, b), proj.xy(c, d));
                 [lo[0], lo[1], hi[0], hi[1]]
             });
+            // (in a town of canals, each by its own line)
+            let named = |n: &Option<&String>| n.is_some() && *n == r.tags.get("name");
+            let own = rivers.iter().any(|(n, _)| named(n));
+            let river: Vec<P2> = rivers
+                .iter()
+                .filter(|(n, _)| !own || named(n))
+                .flat_map(|(_, l)| l.iter().copied())
+                .collect();
             let told = |q: [f64; 4]| {
                 let (sides, islands) = crate::cutwater::close(&shores, q)?;
                 let w = crate::cutwater::wet(&sides, &dry_land, &river)?;
                 Some((sides, islands, w))
             };
             let wider = || {
-                let (mut sides, islands, w) = told(whole?)?;
+                let whole = whole?;
+                let (mut sides, islands, w) = told(whole)?;
+                // (the level is cut a little wider than the map: the water goes on to its edge)
+                let out = |p: &P2| {
+                    let mut p = *p;
+                    for k in 0..2 {
+                        if (p[k] - whole[k]).abs() < 1e-3 {
+                            p[k] = p[k].min(q[k]);
+                        } else if (p[k] - whole[k + 2]).abs() < 1e-3 {
+                            p[k] = p[k].max(q[k + 2]);
+                        }
+                    }
+                    p
+                };
                 for side in &mut sides {
-                    *side = side.iter().map(|r| clip_poly(r, q)).collect();
+                    let wide = side.iter().map(|r| r.iter().map(out).collect::<Vec<_>>());
+                    *side = wide.map(|r| clip_poly(&r, q)).collect();
                     side.retain(|r| r.len() >= 3);
                 }
                 Some((sides, islands, w))
