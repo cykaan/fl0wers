@@ -399,13 +399,27 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         | "wire" | "play_red" => "celik".into(),
         "play_yellow" | "play_blue" => "pano".into(),
         // (each colour a section of its own: signs and awnings are told apart by it)
-        p if ["shop_paint", "shop_lettering", "stall_cloth", "goods_"]
+        p if p != "sign_paint"
+            && [
+                "shop_paint",
+                "shop_lettering",
+                "stall_cloth",
+                "goods_",
+                "sign_",
+                "poster_paper",
+            ]
             .iter()
             .any(|k| p.starts_with(k)) =>
         {
             format!("pano_{p}")
         }
-        "sign_paint" | "kiosk_paint" => "pano".into(),
+        // (one paint, several colours: red, white and lamps at a level crossing)
+        "sign_paint" => {
+            let c = colour.map(|v| (v * 255.0).round() as u8);
+            format!("pano_{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+        }
+        "cabinet_metal" => "celik".into(),
+        "kiosk_paint" => "pano".into(),
         _ => m.to_string(),
     }
 }
