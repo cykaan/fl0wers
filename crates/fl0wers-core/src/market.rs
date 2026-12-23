@@ -118,15 +118,27 @@ fn rows(c: P2, u: P2, len: f64, wid: f64) -> Vec<Place> {
 
 /// Those with a neighbour beside, behind or before them: no stall stands alone.
 pub fn in_company(places: Vec<Place>) -> Vec<Place> {
-    let beside = |a: P2, b: P2| {
-        let d = (a[0] - b[0]).hypot(a[1] - b[1]);
-        d > 0.1 && d < FRONTS + 0.1
+    let reach = FRONTS + 0.1;
+    let cell = |p: P2| ((p[0] / reach).floor() as i64, (p[1] / reach).floor() as i64);
+    let mut cells: std::collections::HashMap<(i64, i64), Vec<P2>> = Default::default();
+    for (p, _) in &places {
+        cells.entry(cell(*p)).or_default().push(*p);
+    }
+    let near = |p: P2| {
+        let (x, y) = cell(p);
+        (x - 1..=x + 1)
+            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+            .filter_map(|k| cells.get(&k))
+            .flatten()
+            .map(|q| (p[0] - q[0]).hypot(p[1] - q[1]))
+            .filter(|d| *d > 0.1 && *d < reach)
+            .count()
     };
-    let near = |p: P2| places.iter().filter(|q| beside(p, q.0)).count();
     places.iter().copied().filter(|p| near(p.0) >= 2).collect()
 }
 
-/// Of more places than a market has stalls, those in some parts of it, close together.
+/// Of more places than a market has stalls, those in some patches of it, 18 m wide and spread
+/// over the whole: full rows here and open ground there, as on a large square.
 pub fn thin(places: Vec<Place>) -> Vec<Place> {
     if places.len() <= MOST {
         return places;
@@ -311,7 +323,13 @@ mod tests {
         assert!(in_company(ten[..2].to_vec()).is_empty());
         let big = over(&[[0.0, 0.0], [160.0, 0.0], [160.0, 130.0], [0.0, 130.0]]);
         assert!(big.len() > MOST);
-        assert_eq!(thin(big).len(), MOST);
+        let kept = thin(big);
+        assert_eq!(kept.len(), MOST);
+        // nearly all of them still in company
+        assert!(in_company(kept).len() > MOST * 9 / 10);
+        // a square kilometre takes no time
+        let vast = over(&[[0.0, 0.0], [1e3, 0.0], [1e3, 1e3], [0.0, 1e3]]);
+        assert_eq!(in_company(vast.clone()).len(), vast.len());
     }
 
     #[test]
