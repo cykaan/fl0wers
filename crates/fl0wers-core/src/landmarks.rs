@@ -28,6 +28,7 @@ pub enum Landmark {
     Palace(Palace),
     Balyan(Work),
     Shore(Shore),
+    RumeliHisari,
 }
 
 impl Landmark {
@@ -138,6 +139,7 @@ pub fn of(t: &Tags) -> Option<Landmark> {
         return Some(Landmark::Shore(Shore::Fountain));
     }
     match t.get("wikidata")?.as_str() {
+        "Q90801" => Some(Landmark::RumeliHisari),
         "Q176380" => Some(Landmark::Shore(Shore::Mosque)),
         "Q2073624" => Some(Landmark::Shore(Shore::Mansion)),
         "Q1755906" => Some(Landmark::Palace(Palace::Kucuksu)),
@@ -163,6 +165,8 @@ pub struct Site<'a> {
     /// Other outlines within it (a restaurant, a mosque) with their tags.
     pub inside: &'a [(&'a Tags, Vec<P2>)],
     pub xy: &'a dyn Fn(f64, f64) -> P2,
+    /// The height of the ground there.
+    pub ground: &'a dyn Fn(P2) -> f64,
 }
 
 /// A part: material name, colour, roughness.
@@ -197,6 +201,7 @@ pub fn build(what: Landmark, site: &Site) -> Option<Built> {
         Landmark::Palace(p) => crate::palaces::build(p, site),
         Landmark::Balyan(w) => crate::balyan::build(w, site),
         Landmark::Shore(w) => crate::ortakoy::build(w, site),
+        Landmark::RumeliHisari => crate::forts::rumeli(site),
     }
 }
 
@@ -1262,6 +1267,7 @@ pub fn unknown_shape(t: &Tags, outer: &[P2]) -> bool {
         holes: &[],
         inside: &[],
         xy: &|_, _| [0.0, 0.0],
+        ground: &|_| 0.0,
     };
     unmarked(t) && of(t).is_none_or(|w| build(w, &site).is_none())
 }
@@ -1287,6 +1293,7 @@ mod tests {
             holes,
             inside: &[],
             xy: &|la, lo| [(lo - 44.129) * 85_880.0, (la - 39.5204) * 111_195.0],
+            ground: &|_| 0.0,
         }
     }
 
@@ -1383,6 +1390,7 @@ mod tests {
             holes: &[],
             inside: &[],
             xy: &|la, lo| [(lo - 151.2151) * 92_400.0, (la + 33.8570) * 111_195.0],
+            ground: &|_| 0.0,
         };
         let b = build(Landmark::SydneyOpera, &at).unwrap();
         // 63 m over ground that is 4 m above the sea
