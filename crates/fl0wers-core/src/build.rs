@@ -3478,7 +3478,7 @@ fn build_map(
             continue;
         }
         let c = &cands[i];
-        if has_parts[i] {
+        if has_parts[i] && famous[i].is_none() {
             st.outlines_hidden_by_parts += 1;
             continue;
         }

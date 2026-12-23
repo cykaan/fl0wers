@@ -688,4 +688,50 @@ mod tests {
         assert!(b.0.iter().any(|(s, _)| s.0 == "landmark_darkstone"));
         assert!(build(Landmark::IshakPasha, &site(&ring, &[])).is_none());
     }
+
+    #[test]
+    fn a_famous_building_with_a_few_parts_still_stands() {
+        let map = |parts: usize| {
+            let (mut xml, mut id) = (String::from("<osm>"), 0);
+            let mut square = |x: f64, y: f64, half: f64, tags: &str| {
+                let first = id + 1;
+                for (a, b) in [(-half, -half), (half, -half), (half, half), (-half, half)] {
+                    id += 1;
+                    xml += &format!(
+                        r#"<node id="{id}" lat="{:.8}" lon="{:.8}"/>"#,
+                        31.62 + (y + b) / 111_195.0,
+                        74.8765 + (x + a) / 94_690.0
+                    );
+                }
+                let refs: String = (first..=id)
+                    .chain([first])
+                    .map(|r| format!(r#"<nd ref="{r}"/>"#))
+                    .collect();
+                xml += &format!(r#"<way id="{}">{refs}{tags}</way>"#, 1000 + id);
+            };
+            let shrine = r#"<tag k="building" v="gurdwara"/><tag k="wikidata" v="Q180422"/>"#;
+            square(0.0, 0.0, 8.0, shrine);
+            for k in 0..parts {
+                let part = r#"<tag k="building:part" v="yes"/><tag k="height" v="9"/>"#;
+                // (they cover the outline, so it is hidden by them)
+                square(k as f64 % 2.0 * 6.0 - 3.0, 0.0, 5.0, part);
+            }
+            xml + "</osm>"
+        };
+        let drawn = |parts: usize, on: bool| {
+            let o = crate::BuildOptions {
+                known_landmarks: on,
+                ..Default::default()
+            };
+            let (scene, st) = crate::build_from_osm(&map(parts), &o).unwrap();
+            let gold = scene.parts.iter().any(|p| p.name == "landmark_gold");
+            assert_eq!(gold, st.features.contains_key(COUNT));
+            (gold, st.buildings + st.building_parts)
+        };
+        assert_eq!(drawn(0, true), (true, 1));
+        assert_eq!(drawn(2, true), (true, 1));
+        // drawn by its parts, as the map has it
+        assert_eq!(drawn(5, true), drawn(5, false));
+        assert!(!drawn(2, false).0);
+    }
 }
