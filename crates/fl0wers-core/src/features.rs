@@ -3558,7 +3558,8 @@ pub fn build(
         if laid > 0 {
             f.counts.insert(crate::terrace::COUNT, laid);
         }
-        if none > 0 {
+        // (with props switched off none are laid, for want of a model and not of room)
+        if none > 0 && laid > 0 {
             f.counts.insert(crate::terrace::NONE, none);
         }
     }
