@@ -1663,6 +1663,7 @@ pub fn build(
     is_building: &dyn Fn(&Tags) -> bool,
     extra: &[([f64; 2], Tags)],
     guess_paving: bool,
+    guess_tables: bool,
     low_bridges: Option<f64>,
     claim: &mut dyn FnMut(crate::props::Spot) -> bool,
 ) -> Features {
@@ -3332,6 +3333,7 @@ pub fn build(
     }
     // (spot, away from the road, tags, size, the opening a barrier spans)
     let mut simple: Vec<Simple> = Vec::new();
+    let mut cafes: Vec<(P2, &Tags, String)> = Vec::new();
     for (p0, t, size, osm_id) in points {
         // (minarets, bell towers, chimneys...: towers.rs, once the buildings stand)
         if !in_clip(p0) || is(t, "power", &["tower"]) || crate::towers::kind(t).is_some() {
@@ -3343,6 +3345,11 @@ pub fn build(
             || is(t, "amenity", &["fountain", "drinking_water"])
             || is(t, "man_made", &["tower"]);
         if landmark && !t.contains_key("building") && near_solid(p0, 0.0).is_some() {
+            continue;
+        }
+        // (tables outside a cafe: in rows, once everything the map places stands)
+        if guess_tables && size.is_none() && crate::terrace::seated(t) {
+            cafes.push((p0, t, osm_id));
             continue;
         }
         let movable = size.is_none()
@@ -3376,6 +3383,178 @@ pub fn build(
         }
         let span = node_id.and_then(|id| line_dir.get(&id).copied());
         simple.push((p, away, t, size, span));
+    }
+    if guess_tables {
+        use crate::terrace::ROOM;
+        // what else the map has there: lamps, bins, trees and their like
+        let mut kept: Vec<P2> = simple.iter().map(|s| s.0).collect();
+        kept.extend(
+            osm.nodes
+                .values()
+                .filter(|n| is(&n.tags, "natural", &["tree"]))
+                .map(|n| proj.xy(n.lat, n.lon)),
+        );
+        let key = |p: P2| ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        let mut things: std::collections::HashMap<(i64, i64), Vec<P2>> = Default::default();
+        for p in kept {
+            things.entry(key(p)).or_default().push(p);
+        }
+        // streets people come along, those without cars too
+        let mut streets: std::collections::HashMap<(i64, i64), Vec<(P2, P2)>> = Default::default();
+        for w in &osm.ways {
+            let t = &w.tags;
+            if !t.contains_key("highway")
+                || is(
+                    t,
+                    "highway",
+                    &["service", "steps", "cycleway", "path", "corridor"],
+                )
+                || t.contains_key("tunnel")
+            {
+                continue;
+            }
+            for s in line_of(&w.refs).unwrap_or_default().windows(2) {
+                let (a, b) = (key(s[0]), key(s[1]));
+                for x in a.0.min(b.0)..=a.0.max(b.0) {
+                    for y in a.1.min(b.1)..=a.1.max(b.1) {
+                        streets.entry((x, y)).or_default().push((s[0], s[1]));
+                    }
+                }
+            }
+        }
+        let around = |p: P2| {
+            let (x, y) = key(p);
+            (x - 1..=x + 1).flat_map(move |x| (y - 1..=y + 1).map(move |y| (x, y)))
+        };
+        let street_d = |p: P2| {
+            around(p)
+                .filter_map(|k| streets.get(&k))
+                .flatten()
+                .map(|(a, b)| seg_d(p, *a, *b))
+                .fold(f64::MAX, f64::min)
+        };
+        let clear = |p: P2, room_for: f64| {
+            in_clip(p)
+                && road_d(p) > room_for - 0.1
+                && near_solid(p, room_for - 0.1).is_none()
+                && !room.crowded(p, room_for, 0.0)
+                && !around(p)
+                    .filter_map(|k| things.get(&k))
+                    .flatten()
+                    .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < room_for + 0.2)
+        };
+        let model: Tags = [("amenity", "cafe"), ("outdoor_seating", "yes")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+        let mut laid = 0;
+        let mut lay = |p: P2, out: Option<P2>, osm: &str, r: f64| {
+            let here = clear(p, r)
+                && claim(crate::props::Spot {
+                    p,
+                    tags: &model,
+                    size: None,
+                    away: out.map(|n| [-n[0], -n[1]]),
+                    osm: osm.to_string(),
+                    room: Some(&room),
+                });
+            laid += here as usize;
+            here
+        };
+        // the areas drawn for it
+        let mut areas: Vec<P2> = Vec::new();
+        for w in &osm.ways {
+            if !is(&w.tags, "leisure", &["outdoor_seating"])
+                || w.refs.len() < 4
+                || w.refs.first() != w.refs.last()
+            {
+                continue;
+            }
+            let Some(r) = line_of(&w.refs[..w.refs.len() - 1]) else {
+                continue;
+            };
+            for p in crate::terrace::over(&r) {
+                if lay(p, None, &format!("way/{}", w.id), ROOM) {
+                    areas.push(p);
+                }
+            }
+        }
+        let mut none = 0;
+        for (p, t, osm) in cafes {
+            // seated on an area of its own already
+            if areas
+                .iter()
+                .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < 12.0)
+            {
+                continue;
+            }
+            // the wall nearest to it with a street before it
+            let mut best: Option<(f64, P2, P2)> = None;
+            for i in bgrid.get(&key(p)).into_iter().flatten() {
+                let r = &bld[*i];
+                if !inside(r, p)
+                    && !(0..r.len()).any(|k| seg_d(p, r[k], r[(k + 1) % r.len()]) < 4.0)
+                {
+                    continue;
+                }
+                let turn = mesh::signed_area(r).signum();
+                for k in 0..r.len() {
+                    let (a, b) = (r[k], r[(k + 1) % r.len()]);
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                    if l < 2.5 {
+                        continue;
+                    }
+                    let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+                    let n = [u[1] * turn, -u[0] * turn];
+                    let s = ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]).clamp(1.2, l - 1.2);
+                    let foot = [a[0] + u[0] * s, a[1] + u[1] * s];
+                    let d = (p[0] - foot[0]).hypot(p[1] - foot[1]);
+                    let ahead = |x: f64| [foot[0] + n[0] * x, foot[1] + n[1] * x];
+                    if best.is_none_or(|b| d < b.0)
+                        && [1.0, 2.5]
+                            .iter()
+                            .all(|x| near_solid(ahead(*x), 0.1).is_none())
+                        && street_d(ahead(3.0)) < 14.0
+                    {
+                        best = Some((d, foot, n));
+                    }
+                }
+            }
+            let (want, places, out) = {
+                let n = crate::terrace::sets(t, crate::seed::key_xy(p[0], p[1]));
+                match best {
+                    Some((_, foot, out)) => (n, crate::terrace::before(foot, out), Some(out)),
+                    // a stand on open ground: round it
+                    None if near_solid(p, 0.1).is_none() => {
+                        let mut v = crate::terrace::before([p[0], p[1] + 1.9], [0.0, -1.0]);
+                        v.truncate(3);
+                        (n, v, None)
+                    }
+                    None => {
+                        none += 1;
+                        continue;
+                    }
+                }
+            };
+            let mut n = 0;
+            for q in places {
+                if n < want && lay(q, out, &osm, ROOM) {
+                    n += 1;
+                }
+            }
+            // a narrow street: a set or two close against the wall
+            if let (0, Some((_, foot, out))) = (n, best) {
+                for q in crate::terrace::close(foot, out) {
+                    n += (n < 2 && lay(q, Some(out), &osm, 0.75)) as usize;
+                }
+            }
+            none += (n == 0) as usize;
+        }
+        if laid > 0 {
+            f.counts.insert(crate::terrace::COUNT, laid);
+        }
+        if none > 0 {
+            f.counts.insert(crate::terrace::NONE, none);
+        }
     }
     // Pass 2: the simple shapes, except where a prop already stands.
     // (playground pieces drawn from the map, so their areas are not filled again)
