@@ -10,7 +10,10 @@
 //! frames and pilasters (islamansiklopedisi.org.tr; nalanyilmaz.blogspot.com, after
 //! G. Göncü's guide; msxlabs.org; wikipedia.org). Çırağan's sea front has the same order on
 //! both its storeys, arched windows between small columns, and a stair of two arms before the
-//! middle (kureansiklopedi.com); forty columns in all (ntv.com.tr). Heights of storeys, sizes of windows and the like are from the look of it.
+//! middle (kureansiklopedi.com); forty columns in all (ntv.com.tr). Beylerbeyi has two
+//! storeys on a basement, sea front and ends in three parts with the middle one forward, single
+//! and paired columns between the windows and at the corners, and a railing round the roof
+//! (islamansiklopedisi.org.tr). Heights of storeys, sizes of windows and the like are from the look of it.
 
 use crate::landmarks::{lathe, p3, slab, unit, walls, Built, Site, Skin};
 use crate::mesh::{self, Mesh};
@@ -25,6 +28,8 @@ pub enum Palace {
     /// The Ceremonial Hall (Muayede Salonu).
     Hall,
     Ciragan,
+    /// Two storeys on a high basement, columns towards the sea and on both ends.
+    Beylerbeyi,
 }
 
 const STONE: Skin = ("landmark_palace_stone", [0.93, 0.91, 0.85], 0.8);
@@ -41,8 +46,10 @@ const EAVES: f64 = 14.9;
 /// The Hall's walls, and the tip of its roof.
 const HALL: f64 = 29.0;
 const TIP: f64 = 39.0;
-/// Which way the sea is, from both palaces: a little east of south.
+/// Which way the sea is, from the palaces of the European shore: a little east of south.
 const SEA: P2 = [0.36, -0.93];
+/// And from Beylerbeyi, on the other.
+const SEA_WEST: P2 = [-0.6, 0.8];
 
 pub fn build(what: Palace, site: &Site) -> Option<Built> {
     let mut ring = roof::simplify(site.outer);
@@ -68,11 +75,16 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
         let (u, _) = unit(side(i).0, side(i).1);
         [u[1], -u[0]]
     };
-    let to_sea = |i: usize| out(i)[0] * SEA[0] + out(i)[1] * SEA[1];
+    let sea = if what == Palace::Beylerbeyi {
+        SEA_WEST
+    } else {
+        SEA
+    };
+    let to_sea = |i: usize| out(i)[0] * sea[0] + out(i)[1] * sea[1];
     // the bay in the middle of a front: of the long walls that look one way the one nearest to
     // the middle
     let middle = |way: f64| {
-        let along = [-SEA[1], SEA[0]];
+        let along = [-sea[1], sea[0]];
         let (lo, hi) = ring
             .iter()
             .map(|p| p[0] * along[0] + p[1] * along[1])
@@ -94,11 +106,16 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
     let portals: Vec<usize> = match what {
         Palace::Mabeyn => [middle(1.0), middle(-1.0)].into_iter().flatten().collect(),
         Palace::Harem | Palace::Ciragan => middle(1.0).into_iter().collect(),
-        Palace::Hall => Vec::new(),
+        Palace::Hall | Palace::Beylerbeyi => Vec::new(),
     };
     for i in 0..n {
         let (p, q) = side(i);
-        let columns = what == Palace::Ciragan && to_sea(i) > 0.94;
+        let columns = match what {
+            Palace::Ciragan if to_sea(i) > 0.94 => 1,
+            // (each end is a front of three parts too)
+            Palace::Beylerbeyi if to_sea(i) > -0.5 => 2,
+            _ => 0,
+        };
         // what of it is not behind the walls of the Hall proper
         let hidden = |t: f64| {
             let x = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -145,8 +162,9 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
     Some(b)
 }
 
-/// One wall of three storeys, from `a` to `q`, outside on its right.
-fn front(b: &mut Built, a: P2, q: P2, columns: bool, portal: bool) {
+/// One wall of three storeys, from `a` to `q`, outside on its right. `columns`: 0 for none, 1
+/// for single ones, 2 for pairs at the corners.
+fn front(b: &mut Built, a: P2, q: P2, columns: usize, portal: bool) {
     let (u, l) = unit(a, q);
     if l < 0.3 {
         return;
@@ -166,7 +184,8 @@ fn front(b: &mut Built, a: P2, q: P2, columns: bool, portal: bool) {
         slab(trim, at(l / 2.0, 0.0), u, l + deep, deep, z0, z1);
     }
     // (two windows between columns, where there are any)
-    let columns = columns && l > 9.0;
+    let pairs = columns == 2;
+    let columns = columns > 0 && l > if pairs { 5.0 } else { 9.0 };
     let bays = if columns {
         2 * (l / 6.2).round().max(1.0) as usize
     } else {
@@ -187,6 +206,10 @@ fn front(b: &mut Built, a: P2, q: P2, columns: bool, portal: bool) {
         if columns && k % 2 == 0 {
             for (z0, z1) in [(BANDS[0] + 0.35, BANDS[1]), (BANDS[1] + 0.35, EAVES - 0.7)] {
                 column(trim, at(s, 0.35), 0.3, z0, z1, 8);
+                if pairs && (k == 0 || k == bays) {
+                    let s = if k == 0 { s + 0.75 } else { s - 0.75 };
+                    column(trim, at(s, 0.35), 0.3, z0, z1, 8);
+                }
             }
         } else if l > 1.8 {
             slab(
@@ -509,7 +532,7 @@ fn hall(b: &mut Built, block: &[P2; 4]) {
 }
 
 /// A column with its base and capital.
-fn column(m: &mut Mesh, c: P2, r: f64, z0: f64, z1: f64, seg: usize) {
+pub fn column(m: &mut Mesh, c: P2, r: f64, z0: f64, z1: f64, seg: usize) {
     let profile = [
         (r * 1.35, z0),
         (r * 1.35, z0 + r * 0.6),
@@ -523,7 +546,7 @@ fn column(m: &mut Mesh, c: P2, r: f64, z0: f64, z1: f64, seg: usize) {
 
 /// A window on the wall whose foot is `c` (the wall runs along `u`, outside on its right),
 /// `off` before it: square, or with a round head.
-fn pane(m: &mut Mesh, c: P2, u: P2, wide: f64, (z0, z1): (f64, f64), round: bool, off: f64) {
+pub fn pane(m: &mut Mesh, c: P2, u: P2, wide: f64, (z0, z1): (f64, f64), round: bool, off: f64) {
     let out = [u[1], -u[0]];
     let half = wide / 2.0;
     let at = |s: f64, z: f64| {
@@ -555,15 +578,15 @@ fn pane(m: &mut Mesh, c: P2, u: P2, wide: f64, (z0, z1): (f64, f64), round: bool
     }
 }
 
-fn disc(m: &mut Mesh, c: P2, u: P2, z: f64, r: f64) {
+pub fn disc(m: &mut Mesh, c: P2, u: P2, z: f64, r: f64) {
     let at = |k: usize| {
-        let a = k as f64 / 10.0 * std::f64::consts::TAU;
+        let a = k as f64 / 20.0 * std::f64::consts::TAU;
         p3(
             [c[0] + u[0] * r * a.cos(), c[1] + u[1] * r * a.cos()],
             z + r * a.sin(),
         )
     };
-    for k in 0..10 {
+    for k in 0..20 {
         m.tri(p3(c, z), at(k), at(k + 1));
     }
 }
@@ -625,7 +648,7 @@ mod tests {
         let b = made(Palace::Mabeyn, &ring).unwrap();
         assert!((17.0..19.5).contains(&top(&b)), "{}", top(&b));
         // two pediments: before the bay to the sea, and on the one long wall to the garden
-        assert_eq!(triangles(&b, "landmark_palace_relief"), 20);
+        assert_eq!(triangles(&b, "landmark_palace_relief"), 40);
         let relief = b.0.iter().find(|(s, _)| s.0 == "landmark_palace_relief");
         let l = SEA[0].hypot(SEA[1]);
         for p in &relief.unwrap().1.positions {

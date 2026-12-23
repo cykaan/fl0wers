@@ -8,6 +8,7 @@
 //! exported as `.glb` and previewed as a PNG.
 
 pub mod aero;
+mod balyan;
 pub mod banks;
 mod beds;
 mod bigroof;

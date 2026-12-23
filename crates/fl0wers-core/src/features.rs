@@ -463,6 +463,50 @@ fn has_sport(t: &Tags, any: &[&str]) -> bool {
         .is_some_and(|v| v.split(';').any(|s| any.contains(&s.trim())))
 }
 
+/// The line without the parts of it inside these outlines. What is left reaches just into them,
+/// so there is no gap beside a gate, drawn in its own shape or as a plain block.
+fn clear_of(line: Vec<P2>, rings: &[Vec<P2>]) -> Vec<Vec<P2>> {
+    let inside = |p: P2| {
+        rings
+            .iter()
+            .any(|r| crate::roof::contains(r, p) || crate::roof::dist_to_ring(r, p) < 0.05)
+    };
+    if rings.is_empty() {
+        return vec![line];
+    }
+    let line = mesh::densify(&line, 0.25);
+    let hidden: Vec<bool> = line.iter().map(|&q| inside(q)).collect();
+    let mut out = vec![Vec::new()];
+    for k in 0..line.len() {
+        if !hidden[k] {
+            if k > 0 && hidden[k - 1] {
+                out.push(vec![line[k - 1]]);
+            }
+            out.last_mut().unwrap().push(line[k]);
+        } else if k > 0 && !hidden[k - 1] {
+            out.last_mut().unwrap().push(line[k]);
+        }
+    }
+    out.retain(|l| l.len() > 1);
+    out.iter().map(|l| straightened(l)).collect()
+}
+
+/// Without the points that lie on the straight between their neighbours.
+fn straightened(line: &[P2]) -> Vec<P2> {
+    let mut out: Vec<P2> = Vec::new();
+    for (k, &p) in line.iter().enumerate() {
+        if let (Some(a), Some(b)) = (out.last(), line.get(k + 1)) {
+            let (u, v) = ([p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]);
+            let turn = (u[0] * v[1] - u[1] * v[0]) / (u[0].hypot(u[1]) * v[0].hypot(v[1]));
+            if turn.abs() < 1e-4 {
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    out
+}
+
 /// A line with openings cut out: around point `k` of the line, `half` metres each way along
 /// it. Returns the pieces that remain (each at least two points).
 fn with_gaps(line: &[P2], gaps: &[(usize, f64)]) -> Vec<Vec<P2>> {
@@ -1999,6 +2043,14 @@ pub fn build(
     }
 
     // ---- barriers and waterways (lines) ---------------------------------------------------
+    // a wall does not run on through a palace gate that is drawn with its way through
+    let great_gates: Vec<Vec<P2>> = osm
+        .ways
+        .iter()
+        .filter(|w| crate::landmarks::is_gate(&w.tags))
+        .filter_map(|w| line_of(&w.refs))
+        .filter(|l| l.len() > 3)
+        .collect();
     for w in &osm.ways {
         let t = &w.tags;
         if is_building(t) {
@@ -2089,7 +2141,8 @@ pub fn build(
                     }
                 })
                 .collect();
-            for open in with_gaps(&line, &gaps) {
+            let stretches = with_gaps(&line, &gaps).into_iter();
+            for open in stretches.flat_map(|l| clear_of(l, &great_gates)) {
                 for piece in cut(open) {
                     let m = wall(&piece, th, h, gz);
                     let bin: &'static str = match bin {
@@ -4655,6 +4708,17 @@ mod tests {
             parking_bays(&tiny, 0.0, &flat, &all, &mut Mesh::default()),
             0
         );
+    }
+
+    #[test]
+    fn a_wall_stops_at_a_great_gate() {
+        let gate = vec![[4.0, 0.0], [8.0, 0.0], [8.0, 3.0], [4.0, 3.0]];
+        let l = vec![[0.0, 0.0], [12.0, 0.0], [12.0, 5.0]];
+        let parts = clear_of(l.clone(), &[gate]);
+        assert_eq!(parts.len(), 2);
+        assert!(parts[0].len() == 2 && (4.0..4.3).contains(&parts[0][1][0]));
+        assert!(parts[1].len() == 3 && (7.7..8.1).contains(&parts[1][0][0]));
+        assert_eq!(clear_of(l.clone(), &[]), vec![l]);
     }
 
     #[test]
