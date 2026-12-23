@@ -123,7 +123,8 @@ pub struct Fronts {
     pub door: Mesh,
     /// The letters on the signs and the light stripes of the awnings.
     pub light: Mesh,
-    pub count: usize,
+    /// The fronts made: which of the shops, in which wall, the middle along it, half the width.
+    pub made: Vec<(usize, (usize, f64, f64))>,
 }
 
 /// Where along a wall of `length` the fronts go: middle and width of each, in the order of the
@@ -224,6 +225,7 @@ pub fn fronts(
             .collect();
         let want: Vec<f64> = here.iter().map(|h| h.0).collect();
         for (k, s, w) in places(l, &want, &keep) {
+            out.made.push((here[k].1, (i, s, w / 2.0)));
             front((a, u, [u[1], -u[0]]), s, w, z, shops[here[k].1], plain, out);
         }
     }
@@ -294,7 +296,6 @@ fn front(
         z + SIGN.0,
         0.14,
     );
-    out.count += 1;
     if plain {
         return;
     }
@@ -399,7 +400,7 @@ mod tests {
             f
         };
         let f = run([3.0, 4.0], [true, false, true, false], false);
-        assert_eq!(f.count, 1);
+        assert_eq!(f.made.len(), 1);
         let (lo, hi) = f.glass.bounds().unwrap();
         assert!(lo[1] < 0.0 && hi[1] < 0.0 && lo[0] > 0.3 && hi[0] < 6.0);
         for n in &f.glass.normals {
@@ -414,7 +415,7 @@ mod tests {
                 .1[1]
                 < 0.0
         );
-        assert_eq!(run([3.0, 9.0], [false; 4], false).count, 0);
+        assert_eq!(run([3.0, 9.0], [false; 4], false).made.len(), 0);
         assert!(run([3.0, 4.0], [true; 4], true).light.positions.is_empty());
     }
 
@@ -424,5 +425,51 @@ mod tests {
         assert!(is(&[("shop", "bakery")]) && is(&[("shop", "bakery"), ("level", "0;1")]));
         assert!(!is(&[("shop", "bakery"), ("level", "1")]) && !is(&[("shop", "vacant")]));
         assert!(!is(&[("amenity", "bench")]) && !is(&[("shop", "yes"), ("indoor", "yes")]));
+    }
+
+    #[test]
+    fn a_shop_between_two_houses_goes_to_the_one_on_the_street() {
+        // a cafe in the yard wall of the house behind, 1 m from the back of the one in front,
+        // which alone looks onto the street; a bakery in the front house
+        let mut map = String::from("<osm version=\"0.6\">");
+        let mut node = |id: usize, x: f64, y: f64, tags: &str| {
+            map += &format!(
+                "<node id=\"{id}\" lat=\"{:.7}\" lon=\"{:.7}\">{tags}</node>",
+                48.1 + y / 111_320.0,
+                11.5 + x / 74_343.0
+            );
+        };
+        let ring = [[0.0, 0.0], [12.0, 0.0], [12.0, 10.0], [0.0, 10.0]];
+        for (k, p) in ring.iter().enumerate() {
+            node(k + 1, p[0], p[1] + 12.0, "");
+            node(k + 11, p[0], p[1], "");
+        }
+        node(21, -30.0, -6.0, "");
+        node(22, 40.0, -6.0, "");
+        node(31, 6.0, 11.0, "<tag k=\"amenity\" v=\"cafe\"/>");
+        node(32, 3.0, 4.0, "<tag k=\"shop\" v=\"bakery\"/>");
+        for (id, first) in [(100, 1), (101, 11)] {
+            map += &format!("<way id=\"{id}\">");
+            for k in [0, 1, 2, 3, 0] {
+                map += &format!("<nd ref=\"{}\"/>", first + k);
+            }
+            map += "<tag k=\"building\" v=\"retail\"/><tag k=\"building:levels\" v=\"3\"/></way>";
+        }
+        map += "<way id=\"102\"><nd ref=\"21\"/><nd ref=\"22\"/><tag k=\"highway\" v=\"residential\"/></way></osm>";
+        let run = |on: bool| {
+            let o = crate::BuildOptions {
+                guess_shop_fronts: on,
+                ..Default::default()
+            };
+            let st = crate::build_from_osm(&map, &o).unwrap().1;
+            (
+                st.features.get(COUNT).copied().unwrap_or(0),
+                st.shop_windows,
+            )
+        };
+        let ((n, own), (none, all)) = (run(true), run(false));
+        assert_eq!((n, none), (2, 0));
+        // the building's own shop windows make room
+        assert!(own < all, "{own} {all}");
     }
 }

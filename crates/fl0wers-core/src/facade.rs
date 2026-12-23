@@ -249,6 +249,9 @@ pub struct FacadeInput<'a> {
     pub garage: Option<(usize, f64, f64)>,
     /// Whether it has a front door of its own, not only those of its shops.
     pub entrance: bool,
+    /// Shop fronts put on the outer ring (shops.rs): the wall, the middle along it, half the
+    /// width. The ground floor has no windows of its own there.
+    pub shops: &'a [(usize, f64, f64)],
 }
 
 /// Small deterministic generator (SplitMix64).
@@ -1045,6 +1048,15 @@ pub fn build_facade(
                         continue;
                     }
                     let forced = rule.map(|r| r.bay(k, bays));
+                    // a mapped shop has its front here
+                    let glazed = forced == Some(Bay::Shop)
+                        || forced.is_none() && st_.ground == Ground::Shopfront;
+                    let half = if glazed { (bw * 0.42).min(2.2) } else { half };
+                    let shop_here =
+                        |f: &&(usize, f64, f64)| f.0 == i && (s - f.1).abs() < f.2 + half - 0.05;
+                    if ground && ri == 0 && inp.shops.iter().any(|f| shop_here(&f)) {
+                        continue;
+                    }
                     if forced == Some(Bay::Blank) {
                         continue;
                     }
@@ -1287,6 +1299,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1348,6 +1361,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1419,6 +1433,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| 0.0, &mut out);
@@ -1447,6 +1462,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1483,6 +1499,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1528,6 +1545,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         build_facade(&inp, &|_| 0.0, &mut out);
@@ -1554,6 +1572,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         // a neighbour on the east side (x > 10)
@@ -1586,6 +1605,7 @@ mod tests {
                 fronts: &[],
                 garage: None,
                 entrance: true,
+                shops: &[],
             };
             let mut out = FacadeMeshes::default();
             // a foot of the tower all round it
@@ -1633,6 +1653,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let mut out = FacadeMeshes::default();
         let st = build_facade(&inp, &|_| 0.0, &mut out);
@@ -1659,6 +1680,7 @@ mod tests {
             fronts: &[],
             garage: None,
             entrance: true,
+            shops: &[],
         };
         let (mut a, mut b) = (FacadeMeshes::default(), FacadeMeshes::default());
         build_facade(&inp, &|_| 0.0, &mut a);
