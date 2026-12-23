@@ -1357,7 +1357,10 @@ fn lay_squares(
         } else {
             c.4.max(ON_SQUARE)
         };
-        let soft = matches!(c.1, "ground_green" | "ground_flowers" | "ground_scrub");
+        let soft = matches!(
+            c.1,
+            "ground_green" | "ground_flowers" | "ground_scrub" | "ground_shrubs"
+        );
         if soft && mesh::signed_area(&c.0).abs() > 6.0 {
             let mut ring = c.0.clone();
             if mesh::signed_area(&ring) < 0.0 {
@@ -2262,6 +2265,28 @@ pub fn build(
             if is(t, "landuse", &["forest"]) || is(t, "natural", &["wood"]) {
                 return Some(("ground_woods", "woodland", C_WOOD_GROUND, 0.028, "woods"));
             }
+            // planted ground: its plants stand on it (drawn below)
+            if is(t, "landuse", &["flowerbed"]) {
+                return Some((
+                    "ground_flowers",
+                    "flower_soil",
+                    crate::beds::SOIL,
+                    0.045,
+                    "flower beds",
+                ));
+            }
+            if is(t, "natural", &["shrubbery"]) {
+                return Some((
+                    "ground_shrubs",
+                    "shrub_ground",
+                    crate::beds::SHRUB_GROUND,
+                    0.04,
+                    "shrubberies",
+                ));
+            }
+            if is(t, "natural", &["scrub", "heath"]) {
+                return Some(("ground_scrub", "scrub", crate::beds::SCRUB, 0.024, "scrub"));
+            }
             if is(t, "leisure", &["park", "garden", "dog_park"])
                 || is(
                     t,
@@ -2271,11 +2296,10 @@ pub fn build(
                         "meadow",
                         "village_green",
                         "recreation_ground",
-                        "flowerbed",
                         "allotments",
                     ],
                 )
-                || is(t, "natural", &["grassland", "scrub", "heath"])
+                || is(t, "natural", &["grassland"])
             {
                 return Some(("ground_green", "grass", C_GRASS, 0.02, "parks and grass"));
             }
@@ -2733,7 +2757,12 @@ pub fn build(
     let has_rows = covers.iter().any(|c| {
         matches!(
             c.1,
-            "ground_orchard" | "ground_vineyard" | "ground_farmland"
+            "ground_orchard"
+                | "ground_vineyard"
+                | "ground_farmland"
+                | "ground_flowers"
+                | "ground_shrubs"
+                | "ground_scrub"
         )
     });
     let all_paths: Vec<(P2, P2, f64)> = if has_cemetery || has_rows {
@@ -2761,7 +2790,9 @@ pub fn build(
         Vec::new()
     };
     let widest = all_paths.iter().map(|p| p.2).fold(0.0, f64::max);
-    let all_houses: Vec<Vec<P2>> = if has_cemetery {
+    let has_plants =
+        (covers.iter()).any(|c| matches!(c.1, "ground_flowers" | "ground_shrubs" | "ground_scrub"));
+    let all_houses: Vec<Vec<P2>> = if has_cemetery || has_plants {
         osm.ways
             .iter()
             .filter(|w| w.tags.contains_key("building") && w.refs.len() >= 4)
@@ -2785,7 +2816,14 @@ pub fn build(
             continue;
         }
         let m = cover(ring, *lift, gz);
-        bins.get(bin, mat, *col, 0.9).append(&m);
+        // (a bed too large to be all flowers is a lawn with a border of them)
+        let bordered =
+            *bin == "ground_flowers" && mesh::signed_area(ring).abs() > crate::beds::ALL_FLOWERS;
+        if bordered {
+            bins.get("ground_green", "grass", C_GRASS, 0.9).append(&m);
+        } else {
+            bins.get(bin, mat, *col, 0.9).append(&m);
+        }
         if *bin == "ground_cemetery" {
             // rows of graves 2.6 m apart along the plot's long side, a headstone every 1.6 m
             // at the head of each, standing across the row; none on the paths through it
@@ -2913,6 +2951,100 @@ pub fn build(
                         .or_default() += 1;
                 }
             }
+        }
+        // flowers, clipped shrubs, wild bushes: off the paths and out of the houses
+        let planted = match *bin {
+            // (step, widest step, most plants)
+            "ground_flowers" => Some((0.55, 600.0)),
+            "ground_shrubs" => Some((1.15, 500.0)),
+            "ground_scrub" => Some((3.0, 1100.0)),
+            _ => None,
+        };
+        if let Some((step, most)) = planted {
+            let area = if bordered {
+                crate::beds::BORDER
+                    * (0..ring.len())
+                        .map(|i| {
+                            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                            (b[0] - a[0]).hypot(b[1] - a[1])
+                        })
+                        .sum::<f64>()
+            } else {
+                mesh::signed_area(ring).abs()
+            };
+            let step = (area / most).sqrt().max(step);
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in ring.iter() {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            let over = |a: P2, b: P2, m: f64| {
+                a[0].min(b[0]) < hi[0] + m
+                    && a[0].max(b[0]) > lo[0] - m
+                    && a[1].min(b[1]) < hi[1] + m
+                    && a[1].max(b[1]) > lo[1] - m
+            };
+            let paths: Vec<&(P2, P2, f64)> = (all_paths.iter())
+                .filter(|(a, b, half)| over(*a, *b, half + 2.0))
+                .collect();
+            let houses: Vec<&Vec<P2>> = (all_houses.iter())
+                .filter(|r| {
+                    let (mut a, mut b) = ([f64::MAX; 2], [f64::MIN; 2]);
+                    for p in r.iter() {
+                        a = [a[0].min(p[0]), a[1].min(p[1])];
+                        b = [b[0].max(p[0]), b[1].max(p[1])];
+                    }
+                    over(a, b, 2.0)
+                })
+                .collect();
+            let colours = crate::beds::palette(crate::seed::key_xy(ring[0][0], ring[0][1]));
+            let mut n = 0;
+            for p in scattered(ring, step, "plants") {
+                let key = crate::seed::key_xy(p[0], p[1]);
+                let j = crate::seed::unit(key, "plant.r");
+                let size = match *bin {
+                    "ground_flowers" => (0.30 + 0.08 * j) * (step / 0.55).min(1.6),
+                    "ground_shrubs" => (0.52 + 0.12 * j) * (step / 1.15).min(1.6),
+                    // (a wild bush here, a thicket there)
+                    _ => (0.5 + 0.9 * j * j) * (step / 3.0).min(1.7),
+                };
+                if bordered && crate::roof::dist_to_ring(ring, p) > crate::beds::BORDER {
+                    continue;
+                }
+                let clear = paths
+                    .iter()
+                    .all(|(a, b, half)| seg_d(p, *a, *b) > half + size)
+                    && !houses
+                        .iter()
+                        .any(|r| inside(r, p) || crate::roof::dist_to_ring(r, p) < size);
+                if !clear {
+                    continue;
+                }
+                n += 1;
+                let z = gz(p[0], p[1]) + lift;
+                if *bin == "ground_flowers" {
+                    let edge = crate::roof::dist_to_ring(ring, p);
+                    let (name, colour) = crate::beds::BLOOMS[crate::beds::bloom(edge, colours)];
+                    let (mut leaves, mut bloom) = (Mesh::default(), Mesh::default());
+                    crate::beds::clump(&mut leaves, &mut bloom, p, z, size, j * 6.0);
+                    bins.get("flower_leaves", "flower_leaves", crate::beds::LEAVES, 1.0)
+                        .append(&leaves);
+                    bins.get(name, name, colour, 0.9).append(&bloom);
+                } else {
+                    let m = if *bin == "ground_shrubs" {
+                        bins.get("shrubs", "hedge", C_HEDGE, 1.0)
+                    } else {
+                        bins.get("shrubs_wild", "shrubs_wild", [0.32, 0.43, 0.21], 1.0)
+                    };
+                    crate::gardens::bush(m, p, z, size);
+                }
+            }
+            let what = if *bin == "ground_flowers" {
+                "clumps of flowers on flower beds"
+            } else {
+                "bushes on scrub and shrubberies"
+            };
+            *f.counts.entry(what).or_default() += n;
         }
         // stones on bare rock, reeds in a marsh: on a jittered grid, wider in a large one
         if *bin == "ground_outcrop" || *bin == "ground_wetland" {
