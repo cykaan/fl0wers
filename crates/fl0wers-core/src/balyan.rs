@@ -550,6 +550,91 @@ fn sultans_gate(f: &Frame) -> Built {
     b
 }
 
+/// Any arch of triumph on an outline of four sides: one way through, or three in a broad one,
+/// columns between them on both fronts, a cornice and an attic. The sizes of the ways and the
+/// order of the front are from the look of the Roman ones.
+pub fn triumphal(outer: &[P2], height: Option<f64>) -> Option<Built> {
+    let f = Frame::over(outer)?;
+    let (w, d) = (2.0 * f.long, 2.0 * f.short);
+    if !(5.0..60.0).contains(&w) || !(1.5..30.0).contains(&d) {
+        return None;
+    }
+    let h = height
+        .filter(|h| (4.0..70.0).contains(h))
+        .unwrap_or(w * 0.85);
+    let mut b = Built::default();
+    // (the columns stand on the outline, the wall behind them)
+    let out = (0.03 * w).min(0.2 * d);
+    let (deep, half) = (f.short - out, f.long - 0.5 * out);
+    let attic = h * 0.72;
+    let three = w > 16.0 && w > 1.05 * h;
+    let open = if three { 0.125 * w } else { 0.2 * w };
+    let spring = (0.55 * h - open).max(0.2 * h);
+    let small = (0.31 * w, 0.065 * w, (0.33 * h - 0.065 * w).max(0.12 * h));
+    if three {
+        // the middle and the two sides, each a wall with its own way
+        let edge = open + (small.0 - small.1 - open) / 2.0;
+        f.passage(b.of(STONE), edge, deep, attic, open, spring);
+        for s in [-1.0, 1.0] {
+            let g = Frame {
+                c: f.at(s * (edge + half) / 2.0, 0.0),
+                ..f
+            };
+            g.passage(
+                b.of(STONE),
+                (half - edge) / 2.0,
+                deep,
+                attic,
+                small.1,
+                small.2,
+            );
+        }
+    } else {
+        f.passage(b.of(STONE), half, deep, attic, open, spring);
+    }
+    f.block(b.of(STONE), half, deep, attic, h - 0.02 * h);
+    f.block(b.of(TRIM), f.long, f.short, attic - 0.05 * h, attic);
+    f.block(b.of(TRIM), half + 0.5 * out, deep + 0.5 * out, h * 0.97, h);
+    let r = 0.45 * out;
+    let columns: &[f64] = if three {
+        &[0.185, 0.445]
+    } else {
+        &[0.27, 0.445]
+    };
+    for g in [f, f.turned().turned()] {
+        for s in columns.iter().flat_map(|s| [-s * w, s * w]) {
+            slab(
+                b.of(TRIM),
+                g.at(s, deep + out / 2.0),
+                g.u,
+                2.6 * r,
+                out,
+                0.0,
+                0.16 * h,
+            );
+            column(
+                b.of(TRIM),
+                g.at(s, deep + out / 2.0),
+                r,
+                0.16 * h,
+                attic - 0.05 * h,
+                10,
+            );
+        }
+        g.arch_band(b.of(TRIM), open + 0.1, spring, deep);
+        slab(
+            b.of(RELIEF),
+            g.at(0.0, deep),
+            g.u,
+            0.5 * w,
+            0.2,
+            attic + 0.05 * h,
+            h * 0.92,
+        );
+    }
+    Some(b)
+}
+
 /// The two iron wings of a gate, standing open against the walls of the passage.
 fn iron_wings(m: &mut Mesh, g: &Frame, open: f64, top: f64) {
     for side in [-1.0, 1.0] {
@@ -716,6 +801,38 @@ mod tests {
                     assert!(!near || p.map(|p| p[2]).fold(f32::MAX, f32::min) > 5.0);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn an_arch_of_triumph_has_one_way_or_three() {
+        // Constantine's, 25.7 x 7.4 m and 21 m high, and Titus's, 13.5 x 4.75 m and 15.4 m
+        for (w, d, h, open, shut) in [
+            (25.7, 7.4, 21.0, vec![0.0, 0.31, -0.31], vec![0.19, 0.44]),
+            (13.5, 4.75, 15.4, vec![0.0, 0.15], vec![0.3, -0.4]),
+        ] {
+            let b = triumphal(&oblong(w, d, 0.0), Some(h)).unwrap();
+            assert!((high(&b) - h as f32).abs() < 1e-3);
+            // a wall stands at that place along the front, a man's height up
+            let wall = |s: f64| {
+                let (x, z) = ((50.0 + s * w) as f32, 1.7f32);
+                b.0.iter().any(|(_, m)| {
+                    m.indices.chunks(3).any(|t| {
+                        let p = [0, 1, 2].map(|k| m.positions[t[k] as usize]);
+                        // only faces that look along the way
+                        if (p[0][1] - p[1][1]).abs() + (p[0][1] - p[2][1]).abs() > 1e-3 {
+                            return false;
+                        }
+                        let side = |a: [f32; 3], b: [f32; 3]| {
+                            (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0])
+                        };
+                        let q = [side(p[0], p[1]), side(p[1], p[2]), side(p[2], p[0])];
+                        q.iter().all(|v| *v >= 0.0) || q.iter().all(|v| *v <= 0.0)
+                    })
+                })
+            };
+            assert!(open.iter().all(|s| !wall(*s)), "{w}");
+            assert!(shut.iter().all(|s| wall(*s)), "{w}");
         }
     }
 

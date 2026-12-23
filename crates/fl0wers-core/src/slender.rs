@@ -13,7 +13,8 @@ pub const COUNT: &str = "columns and other slender parts";
 
 /// Below this (m²) a part is slender; below `LEAST` it is a slip of the mapper's hand.
 pub const SLENDER: f64 = 1.0;
-pub const LEAST: f64 = 0.03;
+/// (The gilt pole of a cross on St Basil's is a decimetre thick.)
+pub const LEAST: f64 = 0.006;
 
 /// One such part: its outline (counter-clockwise) and tags.
 pub struct Shaft {
