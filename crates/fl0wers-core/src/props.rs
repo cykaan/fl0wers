@@ -1337,6 +1337,10 @@ impl<'a> Placer<'a> {
             }
         }
         let i = self.umbrella(i, &s.osm);
+        // the dark of the stairs lies over the paving that runs across it
+        if rule.name == "metro_girisi" {
+            z += 0.08;
+        }
         self.sets[i].instances.push(PropInstance {
             pos: [s.p[0], s.p[1], z],
             yaw,

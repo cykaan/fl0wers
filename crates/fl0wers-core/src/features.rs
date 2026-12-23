@@ -3335,6 +3335,66 @@ pub fn build(
     // (spot, away from the road, tags, size, the opening a barrier spans)
     let mut simple: Vec<Simple> = Vec::new();
     let mut cafes: Vec<(P2, &Tags, String)> = Vec::new();
+    // (what is left of a stop whose shelter is in the map by itself)
+    let no_roof: Tags = [("highway".to_string(), "bus_stop".to_string())].into();
+    // the carriageway nearest to a place: from it to the place, a unit vector
+    let from_road = |p: P2, most: f64| -> Option<P2> {
+        let (cx, cy) = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
+        let mut best: Option<(f64, P2)> = None;
+        for gx in cx - 1..=cx + 1 {
+            for gy in cy - 1..=cy + 1 {
+                for &i in cgrid.get(&(gx, gy)).map_or(&[][..], |v| v) {
+                    let (a, b, half) = carriage[i];
+                    let f = crate::build::nearest_on(a, b, p);
+                    let d = (p[0] - f[0]).hypot(p[1] - f[1]);
+                    if d > 0.2 && d - half < most && best.is_none_or(|x| d - half < x.0) {
+                        best = Some((d - half, [(p[0] - f[0]) / d, (p[1] - f[1]) / d]));
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    };
+    // stops the map has twice
+    let stops: Vec<(P2, &Tags, &String)> = points
+        .iter()
+        .filter(|(_, t, size, _)| {
+            crate::busstop::is_stop(t) || size.is_none() && crate::busstop::is_shelter(t)
+        })
+        .map(|(p, t, _, id)| (*p, *t, id))
+        .collect();
+    let again: HashMap<String, crate::busstop::Again> = {
+        let across = |a: P2, b: P2| {
+            // on either side of a street between them
+            let (na, nb) = (from_road(a, 15.0), from_road(b, 15.0));
+            matches!((na, nb), (Some(x), Some(y)) if x[0] * y[0] + x[1] * y[1] < -0.3)
+        };
+        let all: Vec<(P2, &Tags)> = stops.iter().map(|s| (s.0, s.1)).collect();
+        let found = crate::busstop::doubles(&all, &across);
+        stops
+            .iter()
+            .zip(found)
+            .filter_map(|(s, a)| Some((s.2.clone(), a?)))
+            .collect()
+    };
+    // the ways that meet at each subway entrance
+    let mut down: HashMap<i64, Vec<(&Tags, P2)>> = HashMap::new();
+    for w in osm.ways.iter().filter(|w| w.tags.contains_key("highway")) {
+        for (k, id) in w.refs.iter().enumerate() {
+            if !(osm.nodes.get(id)).is_some_and(|n| is(&n.tags, "railway", &["subway_entrance"])) {
+                continue;
+            }
+            for j in [k.checked_sub(1), Some(k + 1)].into_iter().flatten() {
+                if let (Some(a), Some(b)) = (xy(id), w.refs.get(j).and_then(xy)) {
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                    if l > 0.1 {
+                        let d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+                        down.entry(*id).or_default().push((&w.tags, d));
+                    }
+                }
+            }
+        }
+    }
     for (p0, t, size, osm_id) in points {
         // (minarets, bell towers, chimneys...: towers.rs, once the buildings stand)
         if !in_clip(p0) || is(t, "power", &["tower"]) || crate::towers::kind(t).is_some() {
@@ -3371,6 +3431,25 @@ pub fn build(
         let node_id = osm_id
             .strip_prefix("node/")
             .and_then(|n| n.parse::<i64>().ok());
+        let twice = again.get(&osm_id).copied();
+        if twice == Some(crate::busstop::Again::Nothing) {
+            continue;
+        }
+        // stops and taxi stands beside a road face it; the way down to the subway runs as the
+        // stairs in the map do
+        let away = if is(t, "railway", &["subway_entrance"]) {
+            node_id
+                .and_then(|id| crate::busstop::way_down(down.get(&id)?))
+                .or(away)
+        } else if away.is_none()
+            && (crate::busstop::is_stop(t)
+                || crate::busstop::is_shelter(t)
+                || is(t, "amenity", &["taxi"]))
+        {
+            from_road(p, 15.0)
+        } else {
+            away
+        };
         // a Sculta-TR prop stands here instead of the simple shape
         if claim(crate::props::Spot {
             p,
@@ -3382,6 +3461,7 @@ pub fn build(
         }) {
             continue;
         }
+        let t = if twice.is_some() { &no_roof } else { t };
         let span = node_id.and_then(|id| line_dir.get(&id).copied());
         simple.push((p, away, t, size, span));
     }
@@ -3728,55 +3808,34 @@ pub fn build(
                 yaw,
             );
             hit = Some("kiosks");
-        } else if is(t, "highway", &["bus_stop"])
-            || is(t, "public_transport", &["platform"]) && t.contains_key("bus")
-            || is(t, "amenity", &["shelter"])
-        {
-            if t.get("shelter").is_some_and(|v| v == "yes") || is(t, "amenity", &["shelter"]) {
-                let (q, yy) = (p, yaw);
-                let m = put!("bus_shelters", "shelter_metal", C_METAL);
-                for dx in [-1.4, 1.4] {
-                    let (c, s) = (yy.cos(), yy.sin());
-                    cube(m, q[0] + dx * c, q[1] + dx * s, g, 0.1, 0.1, 2.5, yy);
+        } else if crate::busstop::is_stop(t) || crate::busstop::is_shelter(t) {
+            let stop = crate::busstop::is_stop(t);
+            let roofed = !stop || t.get("shelter").is_some_and(|v| v == "yes");
+            // (its bin may be in the map by itself)
+            let own_bin = !osm.nodes.values().any(|n| {
+                is(&n.tags, "amenity", &["waste_basket"]) && {
+                    let q = proj.xy(n.lat, n.lon);
+                    (p[0] - q[0]).hypot(p[1] - q[1]) < 7.0
                 }
-                cube(m, q[0], q[1], g + 2.5, 3.4, 1.6, 0.1, yy);
-                let (c, s) = (yy.cos(), yy.sin());
-                cube(
-                    put!("bus_shelters_glass", "shelter_glass", C_GLASS),
-                    q[0] - 0.7 * s,
-                    q[1] + 0.7 * c,
-                    g + 0.2,
-                    3.0,
-                    0.04,
-                    2.2,
-                    yy,
-                );
-                cube(
-                    put!("street_furniture", "street_metal", C_METAL),
-                    q[0] - 0.4 * s,
-                    q[1] + 0.4 * c,
-                    g + 0.45,
-                    2.0,
-                    0.4,
-                    0.06,
-                    yy,
-                );
-                hit = Some("bus shelters");
-            } else {
-                let m = put!("street_furniture", "street_metal", C_METAL);
-                cube(m, p[0], p[1], g, 0.08, 0.08, 2.6, 0.0);
-                cube(
-                    put!("signs", "sign_paint", C_YELLOW),
-                    p[0],
-                    p[1],
-                    g + 2.1,
-                    0.5,
-                    0.04,
-                    0.5,
-                    yaw,
-                );
-                hit = Some("bus stops");
+            });
+            let mut t = t.clone();
+            if !own_bin {
+                t.remove("bin");
             }
+            let m = crate::busstop::draw(&t, p, yaw, g, roofed, stop);
+            for (name, material, colour, mesh) in [
+                ("bus_shelters", "shelter_metal", C_METAL, m.metal),
+                ("bus_shelters_glass", "shelter_glass", C_GLASS, m.glass),
+                ("stop_benches", "bench_wood", C_WOOD, m.wood),
+                ("signs_yellow", "sign_yellow", C_YELLOW, m.sign),
+                ("sign_plates", "sign_white", [0.93, 0.93, 0.90], m.white),
+                ("posters", "poster_paper", [0.62, 0.74, 0.78], m.poster),
+            ] {
+                if !mesh.indices.is_empty() {
+                    put!(name, material, colour).append(&mesh);
+                }
+            }
+            hit = Some(if roofed { "bus shelters" } else { "bus stops" });
         } else if is(t, "amenity", &["bench"]) {
             let m = put!("benches", "bench_wood", C_WOOD);
             cube(m, p[0], p[1], g + 0.42, 1.8, 0.45, 0.06, yaw);
@@ -3814,7 +3873,7 @@ pub fn build(
             let m = put!("street_furniture", "street_metal", C_METAL);
             cube(m, p[0], p[1], g, 0.12, 0.12, 3.2, 0.0);
             cube(
-                put!("signs", "sign_paint", [0.12, 0.12, 0.12]),
+                put!("traffic_lights", "sign_black", [0.12, 0.12, 0.12]),
                 p[0],
                 p[1],
                 g + 2.6,
@@ -3838,7 +3897,7 @@ pub fn build(
                 0.0,
             );
             cube(
-                put!("signs", "sign_paint", C_RED),
+                put!("signs_red", "sign_red", C_RED),
                 p[0],
                 p[1],
                 g + 2.0,
@@ -3916,7 +3975,7 @@ pub fn build(
                 yaw,
             );
             cube(
-                put!("signs", "sign_paint", [0.15, 0.55, 0.35]),
+                put!("signs_green", "sign_green", [0.15, 0.55, 0.35]),
                 p[0],
                 p[1],
                 g + 1.0,
@@ -4067,7 +4126,7 @@ pub fn build(
             hit = Some("bins");
         } else if is(t, "amenity", &["post_box"]) {
             cube(
-                put!("signs", "sign_paint", C_YELLOW),
+                put!("signs_yellow", "sign_yellow", C_YELLOW),
                 p[0],
                 p[1],
                 g,
@@ -4101,7 +4160,7 @@ pub fn build(
             hit = Some("clocks");
         } else if is(t, "advertising", &["column"]) {
             solid(
-                put!("signs", "sign_paint", [0.85, 0.8, 0.7]),
+                put!("signs_pale", "sign_pale", [0.85, 0.8, 0.7]),
                 &ngon(p[0], p[1], 0.6, 10),
                 g,
                 g + 3.0,
@@ -4117,7 +4176,7 @@ pub fn build(
             };
             cube(m, p[0], p[1], g, 0.2, 0.2, z, yaw);
             cube(
-                put!("signs", "sign_paint", [0.85, 0.8, 0.7]),
+                put!("signs_pale", "sign_pale", [0.85, 0.8, 0.7]),
                 p[0],
                 p[1],
                 g + z,
@@ -4129,7 +4188,7 @@ pub fn build(
             hit = Some("advertising");
         } else if is(t, "emergency", &["fire_hydrant"]) {
             cube(
-                put!("signs", "sign_paint", C_RED),
+                put!("signs_red", "sign_red", C_RED),
                 p[0],
                 p[1],
                 g,
@@ -4164,7 +4223,7 @@ pub fn build(
                 0.0,
             );
             cube(
-                put!("signs", "sign_paint", C_RED),
+                put!("signs_red", "sign_red", C_RED),
                 p[0] + 0.8,
                 p[1],
                 g + h - 1.1,
@@ -4212,7 +4271,7 @@ pub fn build(
             hit = Some("silos and tanks");
         } else if is(t, "man_made", &["water_tower"]) && !t.contains_key("building") {
             let h = num(t, "height").unwrap_or(20.0);
-            let m = put!("masts", "mast_steel", C_CONCRETE);
+            let m = put!("water_towers", "tower_concrete", C_CONCRETE);
             solid(m, &ngon(p[0], p[1], 1.5, 10), g, g + h * 0.7);
             solid(m, &ngon(p[0], p[1], 4.0, 12), g + h * 0.7, g + h);
             hit = Some("masts and towers");
@@ -4232,7 +4291,7 @@ pub fn build(
             || is(t, "power", &["transformer"]) && !t.contains_key("building")
         {
             cube(
-                put!("street_furniture", "street_metal", [0.6, 0.62, 0.6]),
+                put!("cabinets", "cabinet_metal", [0.6, 0.62, 0.6]),
                 p[0],
                 p[1],
                 g,
@@ -4709,6 +4768,52 @@ mod tests {
             (b.1[1] as f64) < wall_y && (b.0[1] as f64) > road_y + 2.0,
             "{b:?}, wall {wall_y}"
         );
+    }
+
+    #[test]
+    fn a_stop_beside_the_road_turns_its_back_from_it() {
+        // a road running east, a stop with a shelter 8 m north of it and one 8 m south
+        for side in [1.0, -1.0] {
+            let lat = 39.92 + side * 8.0 / 111_195.0;
+            let xml = format!(
+                r#"<osm><node id="1" lat="39.9200" lon="32.8500"/><node id="2" lat="39.9200" lon="32.8510"/>
+<node id="3" lat="{lat}" lon="32.8505"><tag k="highway" v="bus_stop"/><tag k="bin" v="yes"/><tag k="shelter" v="yes"/><tag k="name" v="Durak"/></node>
+<way id="100"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way></osm>"#
+            );
+            let (scene, _) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+            let y = |name: &str| {
+                let part = scene.parts.iter().find(|p| p.name == name).unwrap();
+                let (lo, hi) = part.mesh.bounds().unwrap();
+                ((lo[1] + hi[1]) / 2.0) as f64
+            };
+            // the glass behind, the name and the sign towards the road
+            assert!(side * (y("bus_shelters_glass") - y("sign_plates")) > 0.4);
+        }
+    }
+
+    #[test]
+    fn a_bin_has_one_colour() {
+        // the first to ask for a bin gives it its colour: a second colour under the same name
+        // would be lost (post boxes and stop signs were as black as the traffic lights)
+        let mut seen: HashMap<String, String> = HashMap::new();
+        let source: String = include_str!("features.rs").split_whitespace().collect();
+        for call in source.split("put!(\"").skip(1) {
+            let Some((name, rest)) = call.split_once("\",") else {
+                continue;
+            };
+            let end = if let Some(k) = rest.find(",[") {
+                rest[k..].find(']').map(|e| k + e)
+            } else {
+                None
+            };
+            let first = rest.find(')').unwrap_or(rest.len());
+            let look = &rest[..end.map_or(first, |e| e.min(first))];
+            let look = look.trim_end_matches([',', ']']);
+            if let Some(old) = seen.insert(name.to_string(), look.to_string()) {
+                assert_eq!(old, look, "bin {name}");
+            }
+        }
+        assert!(seen.len() > 20, "{}", seen.len());
     }
 
     #[test]

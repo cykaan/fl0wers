@@ -11,6 +11,7 @@ pub mod aero;
 pub mod banks;
 mod bigroof;
 pub mod build;
+mod busstop;
 mod cables;
 pub mod canopy;
 pub mod catenary;
