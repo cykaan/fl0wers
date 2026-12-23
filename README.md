@@ -161,7 +161,7 @@ conversation. Every option is in the [full guide](docs/GUIDE.md).
   `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
   `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`,
   `--no-guessed-substations`, `--no-guessed-switch-machines`,
-  `--no-closed-gaps`, `--no-guessed-minarets`, `--no-guessed-paving`, `--no-guessed-big-roofs`, `--no-known-leans`, `--no-guessed-mosques`, `--no-guessed-gardens`, `--no-guessed-house-details`).
+  `--no-closed-gaps`, `--no-guessed-minarets`, `--no-guessed-paving`, `--no-guessed-big-roofs`, `--no-known-leans`, `--no-known-landmarks`, `--no-guessed-mosques`, `--no-guessed-gardens`, `--no-guessed-house-details`).
 - **Heights it can't see, it measures from above.** Where the map gives a building no height,
   Google's GEM-15 grid (15 m, satellite surface minus terrain, CC BY 4.0) does: on by default,
   credited in the output, `--height-grid off` to leave it out. With no network, the map's
