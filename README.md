@@ -20,11 +20,11 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
 </p>
 
 <p align="center">
-  <img src="docs/fl0wers_demo.gif" alt="Fl0wers levels rendered straight from OpenStreetMap: Sultanahmet, Hagia Sophia, Galata, Kadıköy, Ortaköy, Levent, Kızılay and Venice" width="480"><br>
-  <sub>Sultanahmet, Hagia Sophia, Galata, Kadıköy, Ortaköy and Levent in Istanbul, Kızılay in Ankara with autumn trees (<code>--season autumn</code>), and Venice. Each was built in 0.1-0.4 s once its map is downloaded. Map data © OpenStreetMap contributors.</sub>
+  <img src="docs/fl0wers_demo.gif" alt="Fl0wers levels rendered straight from OpenStreetMap: Sultanahmet, Dolmabahçe, Rumeli Hisarı, Mevlâna, Anıtkabir, Kadıköy, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City" width="480"><br>
+  <sub>Sultanahmet, Dolmabahçe, Rumeli Hisarı and Kadıköy in Istanbul, Mevlâna in Konya, Anıtkabir in Ankara, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City. Each place was built in 0.1-0.3 s once its map is downloaded (Kadıköy and Porto, 3,400 buildings each, in 2 s). Map data © OpenStreetMap contributors.</sub>
 </p>
 
-> **Status: complete.** v0.11.2 is the finished version of Fl0wers. It is kept working (fixes and
+> **Status: complete.** v0.12.0 is the finished version of Fl0wers. It is kept working (fixes and
 > security updates), but its maintainer adds no new features. The open work in
 > [ROADMAP.md](ROADMAP.md) (Turkey's modern styles, learning style from street photos) is left to
 > other contributors: pick it up, pull requests are welcome. Replies may take a while.
@@ -52,17 +52,17 @@ evidence, with its storeys, windows and shop fronts where they really are.*
 
 ## A real run
 
-Measured on 19 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned. The
+Measured on 23 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned. The
 made-up samples run with `--height-grid off` (they are not real places, so the satellite
 heights under them mean nothing); Malatya runs with the defaults, its GEM-15 tiles already
 cached:
 
 | Place | What came out | Time |
 | --- | --- | --- |
-| Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 71 buildings, 9 roads (3.4 km), 80 trees, 41,404 triangles, a 2.6 MB `.glb` | **32 ms** |
-| Same, with `--interiors` | 67 buildings you can walk into: 261 floors, 1,605 rooms, shops fitted for their trade | 10.0 MB `.glb` |
-| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 132,680 triangles, 84 m of height, heights the map lacks measured from above | **126 ms** |
-| Konak Square, İzmir, with props | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **6 ms** |
+| Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 72 buildings, 9 roads (3.4 km), 80 trees, 50,309 triangles, a 3.3 MB `.glb` | **21 ms** |
+| Same, with `--interiors` | 67 buildings you can walk into: 281 floors, 1,704 rooms, shops fitted for their trade | 61 ms, an 11.2 MB `.glb` |
+| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 175,240 triangles, 85 m of height, heights the map lacks measured from above | **79 ms** |
+| Konak Square, İzmir, with props (19 December) | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **6 ms** |
 
 Building a whole city for a game (measured on 14 December): all of Malatya as one game scene went from **27 MB to 9.5 MB**. In Levent (1 km², 841
 buildings), fitting out only the buildings within 150 m of the player took the level from
@@ -85,6 +85,17 @@ fl0wers build --place "Kızılay, Ankara" --radius 300 --ruin apocalyptic -o kiz
 
 Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hint),
 `--built-by 1990` (leave out what was built later), `--tile i,j` (seamless 500 m tiles).
+
+## Places everyone knows
+
+![Nine places built from the map: Dolmabahçe, Mevlâna, Anıtkabir, Tower Bridge, the Statue of Liberty, the Eiffel Tower, Himeji Castle, Rumeli Hisarı and the Forbidden City](docs/famous_places.jpg)
+
+A map knows where the Statue of Liberty stands, not what she looks like. Some thirty buildings no
+tag can describe are drawn in their own shape, from published measures: Dolmabahçe and the
+other palaces of the Bosphorus, Mevlâna's green dome, Anıtkabir, Rumeli Hisarı, the library of
+Celsus, the Sydney Opera House, the Taj Mahal, Christ the Redeemer, the Hall of Prayer in
+Beijing... What the map does describe (Tower Bridge, the Eiffel Tower, the Forbidden City) comes
+from the map alone. `--no-known-landmarks` leaves all of them as mapped.
 
 ## What it draws
 
