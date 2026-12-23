@@ -82,6 +82,7 @@ pub mod theatres;
 pub mod towers;
 pub mod trees;
 pub mod water;
+mod wonders;
 
 pub use build::{BuildOptions, Scene, Stats};
 

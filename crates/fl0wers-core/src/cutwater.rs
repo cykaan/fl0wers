@@ -124,14 +124,25 @@ pub fn close(lines: &[Vec<P2>], q: [f64; 4]) -> Option<([Rings; 2], Rings)> {
     Some((sides, islands))
 }
 
-/// Which side is the water: the one that holds far fewer of `land` (points on buildings and
-/// streets). None where that does not tell.
-pub fn wet(sides: &[Rings; 2], land: &[P2]) -> Option<usize> {
+/// Which side is the water: the one the middle line of a river runs through (`river`, points on
+/// it), or else the one that holds far fewer of `land` (points on buildings and streets). None
+/// where that does not tell.
+pub fn wet(sides: &[Rings; 2], land: &[P2], river: &[P2]) -> Option<usize> {
     let dry = |s: &Rings| {
         land.iter()
             .filter(|p| s.iter().any(|r| crate::roof::contains(r, **p)))
             .count()
     };
+    let on = |s: &Rings| {
+        river
+            .iter()
+            .filter(|p| s.iter().any(|r| crate::roof::contains(r, **p)))
+            .count()
+    };
+    let (a, b) = (on(&sides[0]), on(&sides[1]));
+    if a.max(b) >= 3 && a.min(b) * 5 <= a.max(b) {
+        return Some((b > a) as usize);
+    }
     let (a, b) = (dry(&sides[0]), dry(&sides[1]));
     let (few, many, i) = if a < b { (a, b, 0) } else { (b, a, 1) };
     (many >= 5 && few * 5 <= many).then_some(i)
@@ -156,12 +167,15 @@ mod tests {
         let (sides, islands) = close(&banks, Q).unwrap();
         assert!(islands.is_empty());
         let land: Vec<P2> = (0..10).map(|k| [k as f64 * 10.0 + 5.0, 10.0]).collect();
-        let w = wet(&sides, &land).unwrap();
+        let w = wet(&sides, &land, &[]).unwrap();
         assert!((area(&sides[w]) - 4000.0).abs() < 1.0);
         assert!((area(&sides[1 - w]) - 6000.0).abs() < 1.0);
         // streets on both sides alike: not known
         let both: Vec<P2> = (0..20).map(|k| [50.0, k as f64 * 5.0 + 1.0]).collect();
-        assert_eq!(wet(&sides, &both), None);
+        assert_eq!(wet(&sides, &both, &[]), None);
+        // but the line down the middle of the river tells, whatever stands on its piers
+        let mid: Vec<P2> = (0..5).map(|k| [k as f64 * 20.0 + 5.0, 50.0]).collect();
+        assert_eq!(wet(&sides, &both, &mid), Some(w));
     }
 
     #[test]
@@ -178,7 +192,7 @@ mod tests {
         let (sides, islands) = close(&[shore, isle], Q).unwrap();
         assert_eq!(islands.len(), 1);
         let land: Vec<P2> = (0..8).map(|k| [50.0, k as f64 * 7.0 + 1.0]).collect();
-        let w = wet(&sides, &land).unwrap();
+        let w = wet(&sides, &land, &[]).unwrap();
         assert!((area(&sides[w]) - 8800.0).abs() < 1.0);
     }
 
