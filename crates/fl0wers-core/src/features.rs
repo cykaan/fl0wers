@@ -3335,8 +3335,6 @@ pub fn build(
     // (spot, away from the road, tags, size, the opening a barrier spans)
     let mut simple: Vec<Simple> = Vec::new();
     let mut cafes: Vec<(P2, &Tags, String)> = Vec::new();
-    // (what is left of a stop whose shelter is in the map by itself)
-    let no_roof: Tags = [("highway".to_string(), "bus_stop".to_string())].into();
     // the carriageway nearest to a place: from it to the place, a unit vector
     let from_road = |p: P2, most: f64| -> Option<P2> {
         let (cx, cy) = ((p[0] / 25.0).floor() as i64, (p[1] / 25.0).floor() as i64);
@@ -3377,6 +3375,21 @@ pub fn build(
             .filter_map(|(s, a)| Some((s.2.clone(), a?)))
             .collect()
     };
+    // what is left of a stop whose shelter is in the map by itself: its sign, bench and bin
+    let no_roof: HashMap<String, Tags> = stops
+        .iter()
+        .filter(|s| again.get(s.2) == Some(&crate::busstop::Again::Sign))
+        .map(|(_, t, id)| {
+            let mut t = (*t).clone();
+            t.remove("shelter");
+            ((*id).clone(), t)
+        })
+        .collect();
+    let baskets: Vec<P2> = points
+        .iter()
+        .filter(|(_, t, _, _)| is(t, "amenity", &["waste_basket"]))
+        .map(|x| x.0)
+        .collect();
     // the ways that meet at each subway entrance
     let mut down: HashMap<i64, Vec<(&Tags, P2)>> = HashMap::new();
     for w in osm.ways.iter().filter(|w| w.tags.contains_key("highway")) {
@@ -3435,6 +3448,7 @@ pub fn build(
         if twice == Some(crate::busstop::Again::Nothing) {
             continue;
         }
+        let t = no_roof.get(&osm_id).unwrap_or(t);
         // stops and taxi stands beside a road face it; the way down to the subway runs as the
         // stairs in the map do
         let away = if is(t, "railway", &["subway_entrance"]) {
@@ -3461,7 +3475,6 @@ pub fn build(
         }) {
             continue;
         }
-        let t = if twice.is_some() { &no_roof } else { t };
         let span = node_id.and_then(|id| line_dir.get(&id).copied());
         simple.push((p, away, t, size, span));
     }
@@ -3812,12 +3825,9 @@ pub fn build(
             let stop = crate::busstop::is_stop(t);
             let roofed = !stop || t.get("shelter").is_some_and(|v| v == "yes");
             // (its bin may be in the map by itself)
-            let basket_near = osm.nodes.values().any(|n| {
-                is(&n.tags, "amenity", &["waste_basket"]) && {
-                    let q = proj.xy(n.lat, n.lon);
-                    (p[0] - q[0]).hypot(p[1] - q[1]) < 7.0
-                }
-            });
+            let basket_near = baskets
+                .iter()
+                .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < 7.0);
             let mut t = t.clone();
             if basket_near {
                 t.remove("bin");
