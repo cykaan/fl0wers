@@ -8,7 +8,7 @@
 //! towards the mapped storeys nearby, and scaled by how it reads those, by 1.08. Where the
 //! grid says nothing, the storeys nearby are off by 0.92 and the default of three by 1.53.
 //! With half of the mapped storeys taken away and the whole builder run on 16 quarters, the
-//! hidden half is off by 1.45 instead of 1.88.
+//! hidden half is off by 1.44 instead of 1.88.
 
 use std::collections::HashMap;
 
@@ -146,5 +146,54 @@ mod tests {
         let s = Street::new(k);
         assert!(s.storeys([30.0, 6.0], 30.0, None) < Some(4.0));
         assert!(s.storeys([30.0, 6.0], 220.0, None) > Some(3.0));
+    }
+
+    #[test]
+    fn a_building_with_no_height_takes_after_its_street() {
+        // a row of eight, 20 m apart; the last two say nothing of their height
+        let mut x = String::from("<osm version=\"0.6\">");
+        let mut ways = String::new();
+        for i in 0..8 {
+            for (k, (dx, dy)) in [(0, 0), (12, 0), (12, 12), (0, 12)].iter().enumerate() {
+                let (n, e) = (*dy as f64, (i * 20 + dx) as f64);
+                x += &format!(
+                    "<node id=\"{}\" lat=\"{:.7}\" lon=\"{:.7}\"/>",
+                    i * 10 + k as i32 + 1,
+                    45.0 + n / 111_320.0,
+                    7.6 + e / 78_700.0
+                );
+            }
+            ways += &format!("<way id=\"{}\">", 1000 + i);
+            for k in [1, 2, 3, 4, 1] {
+                ways += &format!("<nd ref=\"{}\"/>", i * 10 + k);
+            }
+            ways += "<tag k=\"building\" v=\"apartments\"/>";
+            if i < 6 {
+                ways += "<tag k=\"building:levels\" v=\"6\"/>";
+            }
+            ways += "</way>";
+        }
+        let map = x + &ways + "</osm>";
+        let run = |on: bool| {
+            let o = crate::BuildOptions {
+                nearby_storeys: on,
+                pcg: true,
+                ..Default::default()
+            };
+            let (scene, st) = crate::build_from_osm(&map, &o).unwrap();
+            let top = |way: i64| {
+                let mut all = scene.pcg.as_ref().unwrap()["buildings"]
+                    .as_array()
+                    .unwrap()
+                    .iter();
+                all.find(|b| b["way"] == way).unwrap()["top_z"]
+                    .as_f64()
+                    .unwrap()
+            };
+            let n = st.features.get(COUNT).copied().unwrap_or(0);
+            (n, (top(1007) - top(1000)).abs() < 1.6)
+        };
+        assert_eq!(run(true), (2, true));
+        assert_eq!(run(false), (0, false));
     }
 }

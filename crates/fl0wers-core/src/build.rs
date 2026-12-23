@@ -3432,7 +3432,7 @@ fn build_map(
     let street = if opts.nearby_storeys {
         let known = cands.iter().zip(&cinfo).filter_map(|(c, (at, area))| {
             let storeys = parse_num(&c.tags, "building:levels")
-                .or_else(|| parse_num(&c.tags, "height").map(|h| on_grid_storeys(h).round()))
+                .or_else(|| parse_num(&c.tags, "height").map(|h| (h / lh).round()))
                 .filter(|l| *l >= 1.0)?;
             ordinary(c, *area).then(|| crate::street::Known {
                 at: *at,
@@ -3723,6 +3723,10 @@ fn build_map(
         let sty = resolved.as_ref();
         // storey height and assumed storeys of the chosen style (a factory floor is ~6 m)
         let lh = sty.and_then(|s| s.storey).unwrap_or(lh);
+        // (the fitted storeys stay the same number at this storey height)
+        if let (Some(n), Some(_)) = (fitted, ds_height) {
+            ds_height = Some(n * lh + 1.5);
+        }
         let def_lv = sty
             .and_then(|s| s.default_storeys)
             .unwrap_or(opts.default_levels as f64);
@@ -3759,8 +3763,11 @@ fn build_map(
             && nb_n as f64 * nb_a < LOOSE
             // (town houses in rows, but for lands where a row is a house and its annexe)
             && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i));
-        let from_street =
-            fitted.filter(|_| !grid_height && sty.is_none_or(|s| s.default_storeys.is_none()));
+        // (a measured height dropped as too tall for the style leaves the fitted storeys, up to
+        // the style's most)
+        let from_street = fitted
+            .filter(|_| ds_height.is_none() && sty.is_none_or(|s| s.default_storeys.is_none()))
+            .map(|n| max_storeys.map_or(n, |m: f64| n.min(m)));
         let house_guess = opts.guess_styles
             && from_street.is_none()
             && opts.guess_house_storeys
