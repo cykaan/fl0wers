@@ -60,6 +60,7 @@ mod skeleton;
 mod slender;
 pub mod speedsigns;
 pub mod statue;
+mod street;
 pub mod style;
 pub mod substation;
 pub mod switches;
