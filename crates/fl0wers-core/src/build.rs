@@ -2379,7 +2379,7 @@ fn build_map(
         }
     }
 
-    // a shop or a room by itself in a hall (`indoor=room`, or `level=1` in Cologne's station)
+    // a shop or a room mapped on a floor (`indoor=room`, or `level=1` in Cologne's station)
     // is as high as a room; a dome of a bazaar whose body is not on the map stands on a low one
     let halls: Vec<(Vec<P2>, f64, bool)> = cands
         .iter()
@@ -2409,11 +2409,17 @@ fn build_map(
         let at = roof::centroid(&c.outer);
         let within =
             |o: &(Vec<P2>, f64, bool)| !o.2 && o.1 > 1.5 * area && roof::contains(&o.0, at);
-        // (a building that is on the first floor of something stands in it)
-        let room = t.contains_key("indoor") || t.get("level").is_some_and(|l| l.trim() != "0");
+        // (what the map puts on the first floor or higher is in something, be it only a roof on
+        // posts, which is no building here; below the ground is another matter)
+        let room = t.get("indoor").is_some_and(|v| v != "no")
+            || t.get("level")
+                .and_then(|l| l.trim().parse::<f64>().ok())
+                .is_some_and(|l| l > 0.0);
         if !c.is_part && room && area < 250.0 {
             t.insert("height".into(), "3.2".into());
-            *st.features.entry("rooms inside a hall".into()).or_default() += 1;
+            *st.features
+                .entry("rooms and shops on a floor of a hall".into())
+                .or_default() += 1;
         } else if c.is_part && t.get("roof:shape").is_some_and(|v| v == "dome") {
             if let Some((_, r)) = crate::gaps::circle(&c.outer).filter(|k| k.1 < 8.0) {
                 if !halls.iter().any(within) {
@@ -7292,13 +7298,18 @@ mod tests {
     fn a_shop_in_a_station_is_one_storey_high() {
         let roof = [("building", "roof"), ("height", "20")];
         let shop = [("building", "yes"), ("level", "1"), ("shop", "kiosk")];
-        let rooms = "rooms inside a hall";
+        let rooms = "rooms and shops on a floor of a hall";
         let st = counts(&[
             ([0.0, 0.0, 30.0, 30.0], &roof),
             ([0.0, 0.0, 4.0, 5.0], &shop),
         ]);
         assert_eq!(st.features.get(rooms), Some(&1));
         // the same out in the street is a building like any other
+        let low = [("building", "yes"), ("level", "-1"), ("shop", "kiosk")];
+        assert_eq!(
+            counts(&[([0.0, 0.0, 4.0, 5.0], &low)]).features.get(rooms),
+            None
+        );
         let shop = [("building", "yes"), ("level", "0"), ("shop", "kiosk")];
         let st = counts(&[
             ([0.0, 0.0, 30.0, 30.0], &roof),
