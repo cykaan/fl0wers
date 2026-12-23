@@ -71,6 +71,33 @@ fn attr(e: &quick_xml::events::BytesStart, key: &str) -> Option<String> {
         })
 }
 
+/// Whether a number the map gives can be true. A slip of the hand (`layer=99999`, a road a
+/// thousand kilometres wide, `direction=nan`) is no fact: the tag is left out, as if it were not
+/// there. What is no number at all is left for whoever reads the tag.
+fn can_be(k: &str, v: &str) -> bool {
+    let most = match k {
+        // the highest building stands 828 m, the highest mast 700
+        "height" | "min_height" | "roof:height" | "est_height" | "building:height" => 1000.0,
+        "building:levels" | "building:min_level" | "roof:levels" => 250.0,
+        "layer" | "level" => 200.0,
+        "lanes" | "lanes:forward" | "lanes:backward" => 40.0,
+        "width" | "est_width" | "sidewalk:width" => 2000.0,
+        "direction" | "roof:direction" | "angle" | "roof:angle" => 720.0,
+        "capacity" | "step_count" | "rows" | "seats" | "voltage" | "cables" | "tracks" => 1e7,
+        "diameter" | "length" | "diameter_crown" | "circumference" => 1e5,
+        _ => return true,
+    };
+    match v
+        .trim()
+        .trim_end_matches(['m', '\'', '"', ' '])
+        .parse::<f64>()
+    {
+        // (`layer` and `level` go below the ground, the rest of them do not)
+        Ok(n) => n.is_finite() && n.abs() <= most,
+        Err(_) => true,
+    }
+}
+
 /// Parse an .osm XML document.
 pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
     let mut reader = Reader::from_str(xml);
@@ -175,7 +202,8 @@ pub fn parse(xml: &str) -> Result<OsmData, OsmError> {
                         }
                     }
                     "tag" => {
-                        if let (Some(k), Some(v)) = (attr(e, "k"), attr(e, "v")) {
+                        let tag = attr(e, "k").zip(attr(e, "v"));
+                        if let Some((k, v)) = tag.filter(|(k, v)| can_be(k, v)) {
                             if let Some(r) = cur_rel.as_mut() {
                                 r.tags.insert(k, v);
                             } else if let Some(w) = cur_way.as_mut() {
@@ -260,6 +288,31 @@ mod tests {
     const BLOCK: &str = r#"<node id="1" lat="38.35" lon="38.31"/><node id="2" lat="38.3502" lon="38.31"/>
 <node id="3" lat="38.3502" lon="38.3102"/><node id="4" lat="38.35" lon="38.3102"/>
 <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/><tag k="building" v="yes"/></way>"#;
+
+    #[test]
+    fn numbers_that_cannot_be_are_left_out() {
+        for (k, v) in [
+            ("layer", "99999"),
+            ("width", "1e9"),
+            ("direction", "nan"),
+            ("height", "inf"),
+            ("height", "99999 m"),
+            ("lanes", "1e9"),
+        ] {
+            assert!(!can_be(k, v), "{k}={v}");
+        }
+        for (k, v) in [
+            ("layer", "-2"),
+            ("width", "3.5 m"),
+            ("direction", "NE"),
+            ("height", "828"),
+            ("height", "12'6\""),
+            ("name", "99999999"),
+            ("addr:housenumber", "nan"),
+        ] {
+            assert!(can_be(k, v), "{k}={v}");
+        }
+    }
 
     #[test]
     fn coordinates_off_the_earth_drop_their_node() {

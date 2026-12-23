@@ -2379,6 +2379,50 @@ fn build_map(
         }
     }
 
+    // a shop or a room by itself in a hall (`indoor=room`, or `level=1` in Cologne's station)
+    // is as high as a room; a dome of a bazaar whose body is not on the map stands on a low one
+    let halls: Vec<(Vec<P2>, f64, bool)> = cands
+        .iter()
+        .filter(|c| !c.laid && c.outer.len() > 2)
+        .map(|c| {
+            (
+                c.outer.clone(),
+                mesh::signed_area(&c.outer).abs(),
+                c.is_part,
+            )
+        })
+        .collect();
+    for c in cands.iter_mut().filter(|c| !c.laid && c.outer.len() > 2) {
+        let t = &mut c.tags;
+        if [
+            "height",
+            "building:levels",
+            "min_height",
+            "building:min_level",
+        ]
+        .iter()
+        .any(|k| t.contains_key(*k))
+        {
+            continue;
+        }
+        let area = mesh::signed_area(&c.outer).abs();
+        let at = roof::centroid(&c.outer);
+        let within =
+            |o: &(Vec<P2>, f64, bool)| !o.2 && o.1 > 1.5 * area && roof::contains(&o.0, at);
+        // (a building that is on the first floor of something stands in it)
+        let room = t.contains_key("indoor") || t.get("level").is_some_and(|l| l.trim() != "0");
+        if !c.is_part && room && area < 250.0 {
+            t.insert("height".into(), "3.2".into());
+            *st.features.entry("rooms inside a hall".into()).or_default() += 1;
+        } else if c.is_part && t.get("roof:shape").is_some_and(|v| v == "dome") {
+            if let Some((_, r)) = crate::gaps::circle(&c.outer).filter(|k| k.1 < 8.0) {
+                if !halls.iter().any(within) {
+                    t.insert("height".into(), format!("{:.2}", 4.0 + 0.9 * r));
+                    t.insert("roof:height".into(), format!("{:.2}", 0.9 * r));
+                }
+            }
+        }
+    }
     let keeps: Vec<P2> = cands
         .iter()
         .filter(|c| c.tags.get("castle_type").is_some_and(|k| k == "shiro"))
@@ -4132,7 +4176,8 @@ fn build_map(
             && nb_a < 260.0
             && nb_n as f64 * nb_a < LOOSE
             // (town houses in rows, but for lands where a row is a house and its annexe)
-            && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i));
+            && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i))
+            || kind == "yes" && land.low && area < 200.0;
         // (a measured height dropped as too tall for the style leaves the fitted storeys, up to
         // the style's most)
         let from_street = fitted
@@ -7241,6 +7286,25 @@ mod tests {
         assert!(!map(25.3, 83.0, ""));
         assert!(!map(-8.5, 115.2, r#"<tag k="religion" v="hindu"/>"#));
         assert!(map(27.7, 85.3, r#"<tag k="man_made" v="stupa"/>"#));
+    }
+
+    #[test]
+    fn a_shop_in_a_station_is_one_storey_high() {
+        let roof = [("building", "roof"), ("height", "20")];
+        let shop = [("building", "yes"), ("level", "1"), ("shop", "kiosk")];
+        let rooms = "rooms inside a hall";
+        let st = counts(&[
+            ([0.0, 0.0, 30.0, 30.0], &roof),
+            ([0.0, 0.0, 4.0, 5.0], &shop),
+        ]);
+        assert_eq!(st.features.get(rooms), Some(&1));
+        // the same out in the street is a building like any other
+        let shop = [("building", "yes"), ("level", "0"), ("shop", "kiosk")];
+        let st = counts(&[
+            ([0.0, 0.0, 30.0, 30.0], &roof),
+            ([50.0, 0.0, 4.0, 5.0], &shop),
+        ]);
+        assert_eq!(st.features.get(rooms), None);
     }
 
     #[test]

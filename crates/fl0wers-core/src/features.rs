@@ -2101,7 +2101,8 @@ pub fn build(
                 continue;
             }
         }
-        if is(t, "waterway", &["weir", "dam"]) {
+        // (a dam mapped as an area is ground: cover_kind)
+        if is(t, "waterway", &["weir", "dam"]) && w.refs.first() != w.refs.last() {
             for piece in cut(line.clone()) {
                 let m = wall(
                     &piece,
@@ -2423,6 +2424,15 @@ pub fn build(
                     [0.60, 0.57, 0.51],
                     SHOAL_Z,
                     "bare rock",
+                ));
+            }
+            if is(t, "waterway", &["dam"]) {
+                return Some((
+                    "ground_dam",
+                    "rock",
+                    [0.64, 0.61, 0.55],
+                    SHOAL_Z,
+                    "weirs and dams",
                 ));
             }
             if is(t, "natural", &["mud", "shoal"]) || is(t, "wetland", &["tidalflat", "mud"]) {
