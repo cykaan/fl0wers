@@ -69,6 +69,110 @@ pub fn ridge(outer: &[P2], joined: &dyn Fn(P2) -> bool) -> Option<P2> {
     (filled > 0.7).then_some(d)
 }
 
+/// Of the walls of a building with more than one wing, or round a corner: those that stand
+/// against a neighbour's side, so that the roof runs up to them instead of falling towards them.
+/// None: there are none, or it is not clear which of the joined walls are sides.
+pub fn ends(outer: &[P2], joined: &dyn Fn(P2) -> bool) -> Option<Vec<bool>> {
+    let n = outer.len();
+    let dir = |i: usize| {
+        let (a, b) = (outer[i], outer[(i + 1) % n]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], l)
+    };
+    let met: Vec<bool> = (0..n)
+        .map(|i| {
+            let (a, (d, l)) = (outer[i], dir(i));
+            [0.1, 0.3, 0.5, 0.7, 0.9]
+                .iter()
+                .filter(|t| {
+                    let s = *t * l;
+                    joined([a[0] + d[0] * s + d[1] * 0.4, a[1] + d[1] * s - d[0] * 0.4])
+                })
+                .count()
+                >= 4
+        })
+        .collect();
+    let round: f64 = (0..n).map(|i| dir(i).1).sum();
+    let mut out = vec![false; n];
+    for i in (0..n).filter(|&i| met[i] && !met[(i + n - 1) % n]) {
+        // joined walls one after the other, in runs of about one direction
+        let mut runs: Vec<Vec<usize>> = Vec::new();
+        for k in (0..n).map(|k| (i + k) % n).take_while(|&k| met[k]) {
+            let d = dir(k).0;
+            match runs.last_mut() {
+                Some(r)
+                    if {
+                        let e = dir(r[r.len() - 1]).0;
+                        d[0] * e[0] + d[1] * e[1] > 0.9
+                    } =>
+                {
+                    r.push(k)
+                }
+                _ => runs.push(vec![k]),
+            }
+        }
+        // one run is a side; of three or more the first and last are, with the back between.
+        // Of two either may be the back.
+        let last = runs.len() - 1;
+        if runs.len() != 2 {
+            // (a long wall is no end but a back)
+            for r in [&runs[0], &runs[last]] {
+                if r.iter().map(|k| dir(*k).1).sum::<f64>() < 0.3 * round {
+                    r.iter().for_each(|k| out[*k] = true);
+                }
+            }
+        }
+    }
+    out.contains(&true).then_some(out)
+}
+
+/// Roof of a building with [`ends`]: one plane over each of its other walls.
+pub struct Wings {
+    roof: crate::skeleton::Roof,
+}
+
+impl Wings {
+    pub fn new(outer: &[P2], holes: &[Vec<P2>], ends: &[bool]) -> Option<Wings> {
+        let roof = crate::skeleton::roof_with_ends(outer, holes, ends, f64::MAX)?;
+        // deeper than a house: some wall taken for an end was not one
+        (roof.depth < 9.5).then_some(Wings { roof })
+    }
+
+    pub fn height(&self) -> f64 {
+        (self.roof.depth * 0.58).clamp(1.0, 5.5)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        &self,
+        outer: &[P2],
+        holes: &[Vec<P2>],
+        min_z: f64,
+        wall_top: f64,
+        h: f64,
+        wall: &mut Mesh,
+        roof: &mut Mesh,
+    ) {
+        for r in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+            roof::walls(r, min_z, &vec![wall_top; r.len()], wall);
+        }
+        let pitch = h / self.roof.depth.max(0.1);
+        let fan = |pieces: &[crate::skeleton::Piece], m: &mut Mesh| {
+            for p in pieces {
+                let at = |k: usize| {
+                    let (q, d) = p[k];
+                    [q[0] as f32, q[1] as f32, (wall_top + d * pitch) as f32]
+                };
+                for k in 1..p.len() - 1 {
+                    m.tri(at(0), at(k), at(k + 1));
+                }
+            }
+        };
+        fan(&self.roof.sides, roof);
+        fan(&self.roof.gables, wall);
+    }
+}
+
 /// How far the outline reaches square to the ridge.
 pub fn span(outer: &[P2], ridge: P2) -> f64 {
     let (lo, hi) = reach(outer, ridge);
@@ -206,6 +310,39 @@ mod tests {
         ];
         assert_eq!(ridge(&wings, &|p| p[0] > 20.0), None);
         assert_eq!(along(ridge(&house, &|p| p[1] > 15.0)), Some(false));
+    }
+
+    #[test]
+    fn a_corner_house_runs_up_to_its_neighbours() {
+        let l = [
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 8.0],
+            [8.0, 8.0],
+            [8.0, 22.0],
+            [0.0, 22.0],
+        ];
+        let e = ends(&l, &|p| p[0] > 20.0 || p[1] > 22.0).unwrap();
+        assert_eq!(e, [false, true, false, false, true, false]);
+        let w = Wings::new(&l, &[], &e).unwrap();
+        assert!((w.height() - 4.0 * 0.58).abs() < 1e-6);
+        let (mut wall, mut top) = (Mesh::default(), Mesh::default());
+        w.build(&l, &[], 0.0, 9.0, 2.0, &mut wall, &mut top);
+        assert!((plan(&top) - crate::mesh::signed_area(&l)).abs() < 1e-3);
+        assert!((wall.bounds().unwrap().1[2] - 11.0).abs() < 1e-4);
+        // the gables look at the neighbours
+        for (p, n) in wall.positions.iter().zip(&wall.normals) {
+            if p[2] > 10.9 {
+                assert!(n[0] > 0.99 || n[1] > 0.99, "{n:?}");
+            }
+        }
+        // free-standing; a side and the back joined, or is it the other way round
+        assert!(ends(&l, &|_| false).is_none());
+        let house = [[0.0, 0.0], [9.0, 0.0], [9.0, 9.0], [0.0, 9.0]];
+        assert!(ends(&house, &|p| p[0] > 9.0 || p[1] > 9.0).is_none());
+        // both sides and the back: the sides
+        let e = ends(&house, &|p| p[1] > 0.0).unwrap();
+        assert_eq!(e, [false, true, false, true]);
     }
 
     #[test]

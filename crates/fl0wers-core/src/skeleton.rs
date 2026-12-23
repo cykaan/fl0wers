@@ -7,6 +7,9 @@
 //! the outline in two, or joins a courtyard to it. What each edge sweeps between two such
 //! events is a flat piece of its plane. A roof deeper than `most` stops there with a flat top.
 //!
+//! A wall may be a gable end instead: it stays where it is while the others move, and the roof
+//! runs up to it (a wing that ends at a neighbour's wall).
+//!
 //! The pieces must cover the footprint exactly; where rounding makes them not, there is no
 //! roof (None) and the caller keeps the flat one.
 
@@ -26,6 +29,8 @@ pub type Piece = Vec<(P2, f64)>;
 #[derive(Debug)]
 pub struct Roof {
     pub sides: Vec<Piece>,
+    /// The upright pieces of wall over the gable ends.
+    pub gables: Vec<Piece>,
     /// Outlines of the flat top (outer rings counter-clockwise, holes clockwise), if cut off.
     pub top: Vec<Vec<P2>>,
     /// How deep the roof goes: the largest distance in from the walls.
@@ -37,6 +42,8 @@ struct Edge {
     dir: P2,
     n: P2, // inward
     c: f64,
+    /// How fast it moves inward: 1, or 0 for a gable end.
+    w: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -69,13 +76,16 @@ fn ahead(p: P2, v: P2, dt: f64) -> P2 {
     [p[0] + v[0] * dt, p[1] + v[1] * dt]
 }
 
-/// How a corner between two edges moves while both move inward by one metre a step.
+/// How a corner between two edges moves while they move inward by one metre a step.
 fn speed(a: &Edge, b: &Edge) -> P2 {
     let k = cross(a.n, b.n);
     if k.abs() < 1e-6 {
-        return a.n; // one wall in two pieces
+        return [a.n[0] * a.w, a.n[1] * a.w]; // one wall in two pieces
     }
-    [(b.n[1] - a.n[1]) / k, (a.n[0] - b.n[0]) / k]
+    [
+        (a.w * b.n[1] - b.w * a.n[1]) / k,
+        (b.w * a.n[0] - a.w * b.n[0]) / k,
+    ]
 }
 
 enum Event {
@@ -87,6 +97,11 @@ enum Event {
 
 /// The roof over `outer` (counter-clockwise) with `holes` (clockwise), at most `most` deep.
 pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
+    roof_with_ends(outer, holes, &[], most)
+}
+
+/// The same with gable ends: `ends` says of each wall of `outer` whether it is one.
+pub fn roof_with_ends(outer: &[P2], holes: &[Vec<P2>], ends: &[bool], most: f64) -> Option<Roof> {
     let rings: Vec<&[P2]> = std::iter::once(outer)
         .chain(holes.iter().map(|h| &h[..]))
         .collect();
@@ -97,7 +112,7 @@ pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
     let mut edges: Vec<Edge> = Vec::new();
     let mut loops: Vec<Vec<Corner>> = Vec::new();
     let mut next_id = 0;
-    for ring in &rings {
+    for (r, ring) in rings.iter().enumerate() {
         let (n, first) = (ring.len(), edges.len());
         for i in 0..n {
             let (a, b) = (ring[i], ring[(i + 1) % n]);
@@ -111,6 +126,11 @@ pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
                 dir,
                 n: nrm,
                 c: dot(nrm, a),
+                w: if r == 0 && ends.get(i) == Some(&true) {
+                    0.0
+                } else {
+                    1.0
+                },
             });
         }
         loops.push(
@@ -131,6 +151,7 @@ pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
     }
     let mut out = Roof {
         sides: Vec::new(),
+        gables: Vec::new(),
         top: Vec::new(),
         depth: 0.0,
     };
@@ -167,7 +188,13 @@ pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
         open.retain(|k, o| {
             let stays = now.contains_key(k);
             if !stays {
-                shut(o, t, &mut out.sides);
+                let gable = edges[k.0].w == 0.0;
+                let to = if gable {
+                    &mut out.gables
+                } else {
+                    &mut out.sides
+                };
+                shut(o, t, to);
             }
             stays
         });
@@ -207,8 +234,8 @@ pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
                             continue;
                         }
                         let e = &edges[w.edge];
-                        let far = dot(e.n, a.p) - e.c - t;
-                        let close = 1.0 - dot(e.n, a.v);
+                        let far = dot(e.n, a.p) - e.c - t * e.w;
+                        let close = e.w - dot(e.n, a.v);
                         if close <= 1e-9 || far < -1e-6 {
                             continue;
                         }
@@ -233,8 +260,14 @@ pub fn roof(outer: &[P2], holes: &[Vec<P2>], most: f64) -> Option<Roof> {
                 l.iter_mut().for_each(|c| c.p = ahead(c.p, c.v, dt));
                 out.top.push(l.iter().map(|c| c.p).collect());
             }
-            for o in open.values() {
-                shut(o, t, &mut out.sides);
+            for (k, o) in &open {
+                let gable = edges[k.0].w == 0.0;
+                let to = if gable {
+                    &mut out.gables
+                } else {
+                    &mut out.sides
+                };
+                shut(o, t, to);
             }
             open.clear();
             loops.clear();
@@ -336,6 +369,40 @@ mod tests {
             assert!(r.sides.iter().flatten().any(hit), "{want:?}");
         }
         assert_eq!(r.sides.len(), 4);
+    }
+
+    #[test]
+    fn a_wing_runs_up_to_its_gable_end() {
+        // a plain saddle roof
+        let r = roof_with_ends(
+            &rect(0.0, 0.0, 20.0, 10.0),
+            &[],
+            &[false, true, false, true],
+            99.0,
+        )
+        .unwrap();
+        assert!((r.depth - 5.0).abs() < 1e-6 && r.sides.len() == 2 && r.gables.len() == 2);
+        // a corner house, its two wings ending at neighbours
+        let l = [
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 8.0],
+            [8.0, 8.0],
+            [8.0, 22.0],
+            [0.0, 22.0],
+        ];
+        let ends = [false, true, false, false, true, false];
+        let r = roof_with_ends(&l, &[], &ends, 99.0).unwrap();
+        assert!((r.depth - 4.0).abs() < 1e-6, "{}", r.depth);
+        // the ridges reach both ends, and each gable is a triangle in its wall
+        for want in [[20.0, 4.0], [4.0, 22.0]] {
+            let hit = |c: &(P2, f64)| {
+                (c.0[0] - want[0]).hypot(c.0[1] - want[1]) < 1e-6 && (c.1 - 4.0).abs() < 1e-6
+            };
+            assert!(r.sides.iter().flatten().any(hit), "{want:?}");
+            assert!(r.gables.iter().flatten().any(hit), "{want:?}");
+        }
+        assert_eq!((r.sides.len(), r.gables.len()), (4, 2));
     }
 
     #[test]
