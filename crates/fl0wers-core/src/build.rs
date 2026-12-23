@@ -248,6 +248,9 @@ pub struct BuildOptions {
     /// Houses with no height get the storeys usual in their country (roofland.rs), not
     /// `default_levels`; turn it off when the caller chose `default_levels`.
     pub guess_house_storeys: bool,
+    /// Fit measured heights, and the default for all buildings, to the storeys the map gives
+    /// the buildings nearby (street.rs).
+    pub nearby_storeys: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -383,6 +386,7 @@ impl Default for BuildOptions {
             whole_file: false,
             default_levels: 3,
             guess_house_storeys: true,
+            nearby_storeys: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -3393,6 +3397,54 @@ fn build_map(
         }
         _ => vec![None; cands.len()],
     };
+    // the storeys the map gives the ordinary buildings (street.rs)
+    let ordinary = |c: &Candidate, area: f64| {
+        let is = |k: &str| c.tags.contains_key(k);
+        !c.is_part
+            && area >= 40.0
+            && !is_worship(&c.tags)
+            && !is_minaret(&c.tags)
+            && !no_kit(&c.tags)
+            && !is("man_made")
+            && !matches!(
+                c.tags.get("building").map(String::as_str),
+                Some(
+                    "garage"
+                        | "garages"
+                        | "shed"
+                        | "roof"
+                        | "carport"
+                        | "greenhouse"
+                        | "industrial"
+                        | "warehouse"
+                        | "hangar"
+                        | "stadium"
+                        | "grandstand"
+                        | "sports_hall"
+                        | "train_station"
+                        | "ruins"
+                        | "construction"
+                )
+            )
+    };
+    // (a grid height is a mean with the roof in it, some 2 m over the walls)
+    let on_grid_storeys = |h: f64| ((h - 2.0) / lh).max(1.0);
+    let street = if opts.nearby_storeys {
+        let known = cands.iter().zip(&cinfo).filter_map(|(c, (at, area))| {
+            let storeys = parse_num(&c.tags, "building:levels")
+                .or_else(|| parse_num(&c.tags, "height").map(|h| (h / lh).round()))
+                .filter(|l| *l >= 1.0)?;
+            ordinary(c, *area).then(|| crate::street::Known {
+                at: *at,
+                area: *area,
+                storeys,
+                grid: on_grid(c).ok().flatten().map(on_grid_storeys),
+            })
+        });
+        crate::street::Street::new(known.collect())
+    } else {
+        Default::default()
+    };
     // The slim round parts of a mosque that say nothing of their kind (Ankara's
     // Kocatepe has its four minarets so): taken for minarets. Two or more, as a single one
     // may be a stair or a fountain.
@@ -3568,6 +3620,18 @@ fn build_map(
             grid_height = ds_height.is_some();
         }
         let area = mesh::signed_area(&c.outer).abs();
+        // fitted to what the map says of the neighbours
+        let unsaid = levels.is_none() && parse_num(t, "height").is_none();
+        let fitted = (unsaid
+            && (grid_height || ds_height.is_none() && opts.guess_house_storeys)
+            && !worship
+            && !minaret
+            && ordinary(c, area))
+        .then(|| street.storeys(cinfo[i].0, area, ds_height.map(on_grid_storeys)))
+        .flatten();
+        if let Some(n) = fitted.filter(|_| grid_height) {
+            ds_height = Some(n * lh + 1.5);
+        }
 
         // Style: decided before the roof and colours, which it may set.
         let ctr = roof::centroid(&c.outer);
@@ -3659,6 +3723,10 @@ fn build_map(
         let sty = resolved.as_ref();
         // storey height and assumed storeys of the chosen style (a factory floor is ~6 m)
         let lh = sty.and_then(|s| s.storey).unwrap_or(lh);
+        // (the fitted storeys stay the same number at this storey height)
+        if let (Some(n), Some(_)) = (fitted, ds_height) {
+            ds_height = Some(n * lh + 1.5);
+        }
         let def_lv = sty
             .and_then(|s| s.default_storeys)
             .unwrap_or(opts.default_levels as f64);
@@ -3668,6 +3736,7 @@ fn build_map(
         let town_guess = choice.as_ref().is_some_and(|ch| {
             ch.style == "town_block" && !ch.reason.starts_with("set by the caller")
         }) && opts.guess_styles
+            && fitted.is_none()
             && levels.is_none()
             && parse_num(t, "height").is_none()
             && ds_height.is_none()
@@ -3694,7 +3763,13 @@ fn build_map(
             && nb_n as f64 * nb_a < LOOSE
             // (town houses in rows, but for lands where a row is a house and its annexe)
             && (land.garden == crate::roofland::Garden::Boards || !in_a_row(i));
+        // (a measured height dropped as too tall for the style leaves the fitted storeys, up to
+        // the style's most)
+        let from_street = fitted
+            .filter(|_| ds_height.is_none() && sty.is_none_or(|s| s.default_storeys.is_none()))
+            .map(|n| max_storeys.map_or(n, |m: f64| n.min(m)));
         let house_guess = opts.guess_styles
+            && from_street.is_none()
             && opts.guess_house_storeys
             && !town_guess
             && !c.is_part
@@ -3715,6 +3790,8 @@ fn build_map(
             };
         let def_lv = if town_guess {
             town_storeys(area, ctr, bseed(c, "town_storeys"))
+        } else if let Some(n) = from_street {
+            n
         } else if house_guess {
             let u = crate::seed::unit(bseed(c, "house_storeys"), "storeys");
             crate::roofland::storeys_of_house(&land, kind, area, in_a_row(i), u)
@@ -3878,9 +3955,13 @@ fn build_map(
                 } else {
                     0.0
                 };
-                let storeys = ((h - roof_mean.max(1.5) - on_top).max(lh) / lh)
+                let measured = ((h - roof_mean.max(1.5) - on_top).max(lh) / lh)
                     .round()
                     .max(1.0);
+                if fitted.is_some() {
+                    *st.features.entry(crate::street::COUNT.into()).or_default() += 1;
+                }
+                let storeys = fitted.unwrap_or(measured);
                 (storeys * lh).max(min_z + 0.5)
             } else {
                 if h - roof_h < min_z + 0.5 {
@@ -3913,7 +3994,9 @@ fn build_map(
             }
             (l.max(0.0) * lh).max(min_z + 0.5)
         } else {
-            if town_guess {
+            if from_street.is_some() {
+                *st.features.entry(crate::street::COUNT.into()).or_default() += 1;
+            } else if town_guess {
                 st.heights_town_guessed += 1;
             } else if house_guess {
                 *st.features

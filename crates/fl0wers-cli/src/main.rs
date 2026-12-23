@@ -94,6 +94,8 @@ OPTIONS:
       --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
                               block (otherwise: arcaded court, stepped hall, half domes;
                               rows of domes on the oldest)
+      --no-nearby-storeys     do not fit heights measured from above, or the default height, to
+                              the storeys the map gives the buildings nearby
       --no-known-landmarks    draw famous buildings (Burj Al Arab, Sydney Opera House, Taj Mahal,
                               Galata Tower, ...) as the map has them, not in their own shape
       --no-known-leans        stand towers known to lean (Pisa's) upright
@@ -741,6 +743,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-big-roofs" => opts.guess_big_roofs = false,
             "--low-bridges" => opts.low_bridges = true,
             "--no-known-leans" => opts.known_leans = false,
+            "--no-nearby-storeys" => opts.nearby_storeys = false,
             "--no-known-landmarks" => opts.known_landmarks = false,
             "--no-guessed-mosques" => opts.guess_mosques = false,
             "--no-guessed-gardens" => opts.guess_gardens = false,
