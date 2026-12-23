@@ -44,6 +44,7 @@ pub mod mesh;
 pub mod openings;
 pub mod osm;
 mod ottoman;
+mod parks;
 mod paving;
 pub mod piap;
 pub mod pier;

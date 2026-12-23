@@ -265,6 +265,8 @@ pub struct BuildOptions {
     pub guess_tables: bool,
     /// Stalls on open-air markets (market.rs). A guess.
     pub guess_stalls: bool,
+    /// Trees in parks the map has none of (parks.rs). A guess.
+    pub guess_park_trees: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -407,6 +409,7 @@ impl Default for BuildOptions {
             guess_shop_fronts: true,
             guess_tables: true,
             guess_stalls: true,
+            guess_park_trees: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -1096,6 +1099,21 @@ fn is_minaret(t: &Tags) -> bool {
 /// Join way pieces (node-id lists) into closed rings (for other modules).
 pub fn assemble_rings_pub(pieces: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
     assemble_rings(pieces)
+}
+
+/// Add trees to the parts of their kind already in the scene.
+fn merge_trees(scene: &mut Scene, trees: Vec<(String, Material, Mesh)>) {
+    for (name, material, mesh) in trees {
+        match scene.parts.iter_mut().find(|p| p.name == name) {
+            Some(p) => p.mesh.append(&mesh),
+            None if mesh.indices.is_empty() => {}
+            None => scene.parts.push(Part {
+                name,
+                material,
+                mesh,
+            }),
+        }
+    }
 }
 
 /// Join way pieces (node-id lists) into closed rings.
@@ -6425,18 +6443,51 @@ fn build_map(
                     &mut p_trees,
                 );
             }
-            for (name, material, mesh) in stand(wood) {
-                match scene.parts.iter_mut().find(|p| p.name == name) {
-                    Some(p) => p.mesh.append(&mesh),
-                    None if mesh.indices.is_empty() => {}
-                    None => scene.parts.push(Part {
-                        name,
-                        material,
-                        mesh,
-                    }),
-                }
-            }
+            merge_trees(&mut scene, stand(wood));
             field = g.field;
+        }
+        // trees in bare parks (parks.rs; with the canopy map the real ones are known)
+        if opts.guess_park_trees && opts.canopy.is_none() {
+            let ring_of = |ids: &[i64]| -> Option<Vec<P2>> {
+                (ids.len() > 3 && ids.first() == ids.last()).then_some(())?;
+                ids[..ids.len() - 1]
+                    .iter()
+                    .map(|id| osm.nodes.get(id).map(|n| proj.xy(n.lat, n.lon)))
+                    .collect()
+            };
+            let mut parks: Vec<Vec<P2>> = (osm.ways.iter())
+                .filter(|w| crate::parks::is_park(&w.tags))
+                .filter_map(|w| ring_of(&w.refs))
+                .collect();
+            for rel in osm
+                .relations
+                .iter()
+                .filter(|r| crate::parks::is_park(&r.tags))
+            {
+                let outer: std::collections::HashSet<i64> = (rel.members.iter())
+                    .filter(|m| m.kind == "way" && m.role != "inner")
+                    .map(|m| m.id)
+                    .collect();
+                let pieces = (osm.ways.iter())
+                    .filter(|w| outer.contains(&w.id))
+                    .map(|w| w.refs.clone())
+                    .collect();
+                parks.extend(assemble_rings(pieces).iter().filter_map(|r| ring_of(r)));
+            }
+            if !parks.is_empty() {
+                let taken = crate::groundcover::Taken::but(&scene, glo, ghi, Some("ground_green"));
+                let green = crate::groundcover::Taken::only(&scene, glo, ghi, "ground_green");
+                let found = crate::parks::trees(&parks, &taken, &green, &placed);
+                if !found.is_empty() {
+                    st.features.insert(crate::parks::COUNT.into(), found.len());
+                }
+                let mut wood = (Trunks::new(), Crowns::new());
+                for p in found {
+                    let into = (&mut wood.0, &mut wood.1);
+                    grow(p[0], p[1], &Tags::new(), None, &mut st, into, &mut p_trees);
+                }
+                merge_trees(&mut scene, stand(wood));
+            }
         }
         if opts.ground_cover {
             let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
