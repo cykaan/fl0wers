@@ -15,10 +15,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// A shelter open on its sides: a roof on posts, drawn as such even when the map calls it a
 /// building (`amenity=shelter` with `shelter_type` picnic_shelter, gazebo, sun_shelter,
-/// public_transport or pavilion, or `building=gazebo|pavilion`). A lean-to or hut keeps its walls.
+/// public_transport or pavilion, or `building=gazebo|pavilion` of one storey). A lean-to or hut keeps its walls.
 /// Only shelters mapped as ways: one mapped as a multipolygon relation stays a building.
 pub fn open_shelter(t: &Tags) -> bool {
-    is(t, "building", &["gazebo", "pavilion"])
+    // (a pavilion of several storeys, or one that is a museum, is a house: Küçüksu's)
+    let house = is(t, "tourism", &["museum", "gallery", "hotel"])
+        || num(t, "building:levels").is_some_and(|n| n > 1.0);
+    is(t, "building", &["gazebo", "pavilion"]) && !house
         || is(t, "amenity", &["shelter"])
             && is(
                 t,
@@ -4708,6 +4711,28 @@ mod tests {
             parking_bays(&tiny, 0.0, &flat, &all, &mut Mesh::default()),
             0
         );
+    }
+
+    #[test]
+    fn a_pavilion_with_storeys_is_a_house() {
+        let t = |p: &[(&str, &str)]| -> Tags {
+            p.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        assert!(open_shelter(&t(&[("building", "pavilion")])));
+        assert!(open_shelter(&t(&[
+            ("building", "pavilion"),
+            ("building:levels", "1")
+        ])));
+        assert!(!open_shelter(&t(&[
+            ("building", "pavilion"),
+            ("building:levels", "3")
+        ])));
+        assert!(!open_shelter(&t(&[
+            ("building", "pavilion"),
+            ("tourism", "museum")
+        ])));
     }
 
     #[test]

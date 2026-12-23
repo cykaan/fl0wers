@@ -9,6 +9,7 @@
 
 use crate::balyan::Work;
 use crate::mesh::{self, Mesh};
+use crate::ortakoy::Shore;
 use crate::osm::Tags;
 use crate::palaces::Palace;
 use crate::roof::{self, P2};
@@ -26,6 +27,7 @@ pub enum Landmark {
     GalataTower,
     Palace(Palace),
     Balyan(Work),
+    Shore(Shore),
 }
 
 impl Landmark {
@@ -106,11 +108,15 @@ pub fn is_gate(t: &Tags) -> bool {
             .is_some_and(|n| crate::balyan::named(n).is_some_and(gate))
 }
 
-/// Known, but mapped as a museum only, with no `building`: the sea kiosks of Beylerbeyi.
+/// Known, but mapped with no `building`: the sea kiosks of Beylerbeyi, museums to the map, and
+/// the fountain of Küçüksu.
 pub fn unmarked(t: &Tags) -> bool {
-    t.contains_key("tourism")
-        && of(t) == Some(Landmark::Balyan(Work::SeaKiosk))
-        && !t.contains_key("building")
+    !t.contains_key("building")
+        && (t.contains_key("tourism") || t.contains_key("amenity"))
+        && matches!(
+            of(t),
+            Some(Landmark::Balyan(Work::SeaKiosk) | Landmark::Shore(Shore::Fountain))
+        )
 }
 
 pub fn of(t: &Tags) -> Option<Landmark> {
@@ -128,7 +134,13 @@ pub fn of(t: &Tags) -> Option<Landmark> {
     if let Some(w) = crate::balyan::named(name) {
         return Some(Landmark::Balyan(w));
     }
+    if name == "Mihrişah Sultan Çeşmesi" && t.get("amenity").is_some_and(|a| a == "fountain") {
+        return Some(Landmark::Shore(Shore::Fountain));
+    }
     match t.get("wikidata")?.as_str() {
+        "Q176380" => Some(Landmark::Shore(Shore::Mosque)),
+        "Q2073624" => Some(Landmark::Shore(Shore::Mansion)),
+        "Q1755906" => Some(Landmark::Palace(Palace::Kucuksu)),
         "Q1818013" => Some(Landmark::Balyan(Work::ClockTower)),
         "Q794349" => Some(Landmark::Palace(Palace::Beylerbeyi)),
         // the heir's quarters of Dolmabahçe, a museum of painting
@@ -184,6 +196,7 @@ pub fn build(what: Landmark, site: &Site) -> Option<Built> {
         Landmark::GalataTower => galata_tower(site),
         Landmark::Palace(p) => crate::palaces::build(p, site),
         Landmark::Balyan(w) => crate::balyan::build(w, site),
+        Landmark::Shore(w) => crate::ortakoy::build(w, site),
     }
 }
 
@@ -1242,8 +1255,30 @@ fn galata_tower(site: &Site) -> Option<Built> {
     Some(b)
 }
 
+/// `unmarked`, but with an outline that its builder does not take.
+pub fn unknown_shape(t: &Tags, outer: &[P2]) -> bool {
+    let site = Site {
+        outer,
+        holes: &[],
+        inside: &[],
+        xy: &|_, _| [0.0, 0.0],
+    };
+    unmarked(t) && of(t).is_none_or(|w| build(w, &site).is_none())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_fountain_of_another_size_is_no_house() {
+        let t: Tags = [("name", "Mihrişah Sultan Çeşmesi"), ("amenity", "fountain")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+        let square = |a: f64| [[0.0, 0.0], [a, 0.0], [a, a], [0.0, a]];
+        assert!(unmarked(&t));
+        assert!(!unknown_shape(&t, &square(5.5)));
+        assert!(unknown_shape(&t, &square(12.0)));
+    }
+
     use super::*;
 
     fn site<'a>(outer: &'a [P2], holes: &'a [Vec<P2>]) -> Site<'a> {

@@ -43,6 +43,7 @@ mod leaning;
 mod market;
 pub mod mesh;
 pub mod openings;
+mod ortakoy;
 pub mod osm;
 mod ottoman;
 mod palaces;
