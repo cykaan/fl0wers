@@ -398,7 +398,12 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" | "pylon_steel"
         | "wire" | "play_red" => "celik".into(),
         "play_yellow" | "play_blue" => "pano".into(),
-        p if p.starts_with("shop_paint") => "pano".into(),
+        p if ["shop_paint", "stall_cloth", "goods_"]
+            .iter()
+            .any(|k| p.starts_with(k)) =>
+        {
+            "pano".into()
+        }
         "sign_paint" | "kiosk_paint" | "shop_lettering" => "pano".into(),
         _ => m.to_string(),
     }

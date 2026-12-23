@@ -37,6 +37,7 @@ mod landmarks;
 pub mod lanes;
 pub mod lattice;
 mod leaning;
+mod market;
 pub mod mesh;
 pub mod openings;
 pub mod osm;

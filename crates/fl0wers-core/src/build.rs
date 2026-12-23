@@ -263,6 +263,8 @@ pub struct BuildOptions {
     /// Rows of tables where the map says there is seating outside (terrace.rs), their number a
     /// guess.
     pub guess_tables: bool,
+    /// Stalls on open-air markets (market.rs). A guess.
+    pub guess_stalls: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -404,6 +406,7 @@ impl Default for BuildOptions {
             guess_dormers: true,
             guess_shop_fronts: true,
             guess_tables: true,
+            guess_stalls: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -2869,6 +2872,7 @@ fn build_map(
         &opts.street_objects,
         opts.guess_paving,
         opts.guess_tables,
+        opts.guess_stalls,
         // (just over the roads, which lie at 0.06 m, 0.25 m on terrain)
         opts.low_bridges
             .then_some(if base.is_some() { 0.27 } else { 0.08 }),
