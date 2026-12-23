@@ -21,7 +21,7 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
 
 <p align="center">
   <img src="docs/fl0wers_demo.gif" alt="Fl0wers levels rendered straight from OpenStreetMap: Sultanahmet, Dolmabahçe, Rumeli Hisarı, Mevlâna, Anıtkabir, Kadıköy, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City" width="480"><br>
-  <sub>Sultanahmet, Dolmabahçe, Rumeli Hisarı and Kadıköy in Istanbul, Mevlâna in Konya, Anıtkabir in Ankara, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City. Each place was built in 0.1-0.3 s once its map is downloaded (Kadıköy and Porto, 3,400 buildings each, in 2 s). Map data © OpenStreetMap contributors.</sub>
+  <sub>Sultanahmet, Dolmabahçe, Rumeli Hisarı and Kadıköy in Istanbul, Mevlâna in Konya, Anıtkabir in Ankara, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City. Once the map is downloaded, a place takes 0.1-0.3 s to build; the two whole districts, Kadıköy and Porto with 3,400 buildings each, 1.7-2 s. Map data © OpenStreetMap contributors.</sub>
 </p>
 
 > **Status: complete.** v0.12.0 is the finished version of Fl0wers. It is kept working (fixes and
