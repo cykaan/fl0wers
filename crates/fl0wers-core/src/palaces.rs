@@ -80,7 +80,7 @@ pub fn build(what: Palace, site: &Site) -> Option<Built> {
         (0..n)
             .filter(|&i| {
                 let l = unit(side(i).0, side(i).1).1;
-                to_sea(i) * way > 0.94 && (13.0..45.0).contains(&l)
+                to_sea(i) * way > 0.94 && l >= 13.0
             })
             .map(|i| {
                 let (p, q) = side(i);
@@ -624,16 +624,17 @@ mod tests {
         ]);
         let b = made(Palace::Mabeyn, &ring).unwrap();
         assert!((17.0..19.5).contains(&top(&b)), "{}", top(&b));
-        // one pediment: the garden side is one wall of 90 m
-        assert_eq!(triangles(&b, "landmark_palace_relief"), 10);
-        let relief =
-            b.0.iter()
-                .find(|(s, _)| s.0 == "landmark_palace_relief")
-                .unwrap();
-        let (lo, hi) = relief.1.bounds().unwrap();
-        let at = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0].map(f64::from);
+        // two pediments: before the bay to the sea, and on the one long wall to the garden
+        assert_eq!(triangles(&b, "landmark_palace_relief"), 20);
+        let relief = b.0.iter().find(|(s, _)| s.0 == "landmark_palace_relief");
         let l = SEA[0].hypot(SEA[1]);
-        assert!((at[0] * SEA[0] + at[1] * SEA[1]) / l > 24.0);
+        for p in &relief.unwrap().1.positions {
+            let [x, y] = [p[0], p[1]].map(f64::from);
+            let to_sea = (x * SEA[0] + y * SEA[1]) / l;
+            let along = (y * SEA[0] - x * SEA[1]) / l;
+            assert!(!(-20.0..=24.0).contains(&to_sea), "{to_sea}");
+            assert!(along.abs() < 0.7, "{along}");
+        }
         // a shed is no palace
         assert!(made(
             Palace::Mabeyn,
