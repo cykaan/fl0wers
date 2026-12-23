@@ -87,6 +87,8 @@ OPTIONS:
                               and the ground between close town buildings bare
       --no-guessed-big-roofs  leave the large flat roofs of malls, works and warehouses
                               without ventilation units and skylights
+      --no-guessed-house-details
+                              leave houses without chimneys and garage doors
       --no-guessed-gardens    leave the ground round detached houses without lawns,
                               driveways, hedges, fences, trees and bushes
       --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
@@ -739,6 +741,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-known-leans" => opts.known_leans = false,
             "--no-guessed-mosques" => opts.guess_mosques = false,
             "--no-guessed-gardens" => opts.guess_gardens = false,
+            "--no-guessed-house-details" => opts.guess_house_details = false,
             "--whole-file" => opts.whole_file = true,
             "--drop-flat-normals" => drop_flat_normals = true,
             "--facade-evidence" => {

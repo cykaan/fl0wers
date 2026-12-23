@@ -28,6 +28,16 @@ pub struct Habit {
     pub garden: Garden,
     /// Of ten detached houses, how many have two storeys rather than one.
     pub two: f64,
+    /// Of ten houses, how many have a chimney; whether it is of brick, and has pots.
+    pub chimneys: f64,
+    pub stack: Stack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stack {
+    Plaster,
+    Brick,
+    Pots,
 }
 
 /// Houses given the storeys usual for them.
@@ -49,9 +59,9 @@ pub fn is_house(kind: &str) -> bool {
     )
 }
 
-/// How many storeys a building the map calls a house has where it does not say. Counted in
-/// eleven suburbs: nearly all have one or two, a loft not among them; which of the two is
-/// more common depends on the country. `u` is the house's own draw, 0..1.
+/// How many storeys a building the map calls a house has where it does not say. In a sample of
+/// suburbs on three continents nearly all have one or two, a loft not among them; which of the
+/// two is more common depends on the country. `u` is the house's own draw, 0..1.
 pub fn storeys_of_house(h: &Habit, kind: &str, area: f64, attached: bool, u: f64) -> f64 {
     match kind {
         "bungalow" | "cabin" | "hut" => 1.0,
@@ -71,6 +81,12 @@ pub fn storeys_of_house(h: &Habit, kind: &str, area: f64, attached: bool, u: f64
 }
 
 impl Habit {
+    const fn chimneys(mut self, of_ten: f64, stack: Stack) -> Habit {
+        self.chimneys = of_ten;
+        self.stack = stack;
+        self
+    }
+
     const fn two(mut self, two: f64) -> Habit {
         self.two = two;
         self
@@ -107,6 +123,8 @@ const fn habit(storeys: f64, area: f64, flats: bool, covers: &'static [[f32; 3]]
         covers,
         garden: Garden::None,
         two: 6.5,
+        chimneys: 5.0,
+        stack: Stack::Plaster,
     }
 }
 
@@ -119,12 +137,14 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [49.8, -11.0, 51.15, 1.5],
         habit(4.0, 600.0, false, &[SLATE, BROWN, OLD_TILE])
+            .chimneys(9.0, Stack::Pots)
             .two(10.0)
             .with(Garden::Hedges),
     ),
     (
         [51.15, -11.0, 61.0, 1.9],
         habit(4.0, 600.0, false, &[SLATE, SLATE, BROWN, OLD_TILE])
+            .chimneys(9.0, Stack::Pots)
             .two(10.0)
             .with(Garden::Hedges),
     ),
@@ -132,6 +152,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [50.7, 2.5, 53.7, 7.1],
         habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN])
+            .chimneys(8.0, Stack::Brick)
             .two(9.0)
             .with(Garden::Hedges),
     ),
@@ -139,12 +160,15 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [46.0, -5.2, 51.15, 7.5],
         habit(7.0, 1200.0, true, &[ZINC, SLATE, ZINC, BROWN])
+            .chimneys(9.0, Stack::Brick)
             .two(4.0)
             .with(Garden::Hedges),
     ),
     (
         [42.4, -1.8, 46.0, 7.4],
-        habit(5.0, 1200.0, true, OLD_TILES).two(4.0),
+        habit(5.0, 1200.0, true, OLD_TILES)
+            .chimneys(8.0, Stack::Plaster)
+            .two(4.0),
     ),
     // Italy down to Rome; further south old houses have terraces
     (
@@ -155,6 +179,7 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [45.8, 5.9, 55.0, 24.0],
         habit(6.0, 1200.0, true, &[TILE, OLD_TILE, TILE, BROWN, DARK])
+            .chimneys(8.0, Stack::Brick)
             .two(5.0)
             .with(Garden::Hedges),
     ),
@@ -167,50 +192,65 @@ const LANDS: &[([f64; 4], Habit)] = &[
     (
         [54.5, 4.5, 71.5, 31.0],
         habit(5.0, 1000.0, true, &[TILE, DARK, BROWN, DARK])
+            .chimneys(9.0, Stack::Brick)
             .two(6.0)
             .with(Garden::Hedges),
     ),
     // Iberia inland and north; its town blocks are flat
     (
         [36.0, -9.6, 43.9, 3.4],
-        habit(3.0, 500.0, false, OLD_TILES).two(5.0),
+        habit(3.0, 500.0, false, OLD_TILES)
+            .chimneys(6.0, Stack::Plaster)
+            .two(5.0),
     ),
     // the United States and Canada: asphalt shingles
     (
         [32.5, -125.0, 60.0, -52.0],
         habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, DARK, BROWN])
+            .chimneys(5.0, Stack::Brick)
             .two(3.5)
             .with(Garden::Boards),
     ),
     (
         [25.0, -98.0, 32.5, -79.0],
         habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, BROWN])
+            .chimneys(2.0, Stack::Brick)
             .two(3.5)
             .with(Garden::Boards),
     ),
     // Japan: dark glazed tiles
     (
         [30.0, 129.0, 46.0, 146.5],
-        habit(3.0, 300.0, false, &[SLATE, DARK, BROWN, SLATE]).two(10.0),
+        habit(3.0, 300.0, false, &[SLATE, DARK, BROWN, SLATE])
+            .chimneys(0.0, Stack::Plaster)
+            .two(10.0),
     ),
     // Australia and New Zealand
     (
         [-47.5, 112.0, -27.0, 179.0],
         habit(3.0, 550.0, false, &[TILE, BROWN, SHINGLE, DARK])
+            .chimneys(3.0, Stack::Brick)
             .two(3.0)
             .with(Garden::Boards),
     ),
     // Turkey
     ([35.8, 25.6, 42.2, 44.9], ELSEWHERE),
     // from the Sahara to the Gulf and the Indus, roofs are terraces
-    ([12.0, -17.5, 35.8, 73.0], habit(0.0, 0.0, false, TILES)),
+    (
+        [12.0, -17.5, 35.8, 73.0],
+        habit(0.0, 0.0, false, TILES).chimneys(0.0, Stack::Plaster),
+    ),
 ];
 
 pub fn at(lat: f64, lon: f64) -> Habit {
-    LANDS
+    let mut land = LANDS
         .iter()
         .find(|(b, _)| lat >= b[0] && lon >= b[1] && lat < b[2] && lon < b[3])
-        .map_or(ELSEWHERE, |l| l.1)
+        .map_or(ELSEWHERE, |l| l.1);
+    if lat.abs() < 23.5 {
+        land.chimneys = 0.0; // no winter
+    }
+    land
 }
 
 #[cfg(test)]
