@@ -463,22 +463,28 @@ fn has_sport(t: &Tags, any: &[&str]) -> bool {
         .is_some_and(|v| v.split(';').any(|s| any.contains(&s.trim())))
 }
 
-/// The line without the parts of it inside these outlines.
+/// The line without the parts of it inside these outlines. What is left reaches just into them,
+/// so there is no gap beside a gate, drawn in its own shape or as a plain block.
 fn clear_of(line: Vec<P2>, rings: &[Vec<P2>]) -> Vec<Vec<P2>> {
     let inside = |p: P2| {
         rings
             .iter()
-            .any(|r| crate::roof::contains(r, p) || crate::roof::dist_to_ring(r, p) < 0.3)
+            .any(|r| crate::roof::contains(r, p) || crate::roof::dist_to_ring(r, p) < 0.05)
     };
     if rings.is_empty() {
         return vec![line];
     }
+    let line = mesh::densify(&line, 0.25);
+    let hidden: Vec<bool> = line.iter().map(|&q| inside(q)).collect();
     let mut out = vec![Vec::new()];
-    for q in mesh::densify(&line, 0.25) {
-        if inside(q) {
-            out.push(Vec::new());
-        } else if let Some(l) = out.last_mut() {
-            l.push(q);
+    for k in 0..line.len() {
+        if !hidden[k] {
+            if k > 0 && hidden[k - 1] {
+                out.push(vec![line[k - 1]]);
+            }
+            out.last_mut().unwrap().push(line[k]);
+        } else if k > 0 && !hidden[k - 1] {
+            out.last_mut().unwrap().push(line[k]);
         }
     }
     out.retain(|l| l.len() > 1);
@@ -4710,8 +4716,8 @@ mod tests {
         let l = vec![[0.0, 0.0], [12.0, 0.0], [12.0, 5.0]];
         let parts = clear_of(l.clone(), &[gate]);
         assert_eq!(parts.len(), 2);
-        assert!(parts[0].len() == 2 && (parts[0][1][0] - 3.6).abs() < 0.2);
-        assert!(parts[1].len() == 3 && (parts[1][0][0] - 8.4).abs() < 0.2);
+        assert!(parts[0].len() == 2 && (4.0..4.3).contains(&parts[0][1][0]));
+        assert!(parts[1].len() == 3 && (7.7..8.1).contains(&parts[1][0][0]));
         assert_eq!(clear_of(l.clone(), &[]), vec![l]);
     }
 
