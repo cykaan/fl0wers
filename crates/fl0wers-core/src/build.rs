@@ -7051,10 +7051,13 @@ mod tests {
             ([0.0, 0.0, 6.0, 5.0], &ruin),
             ([40.0, 0.0, 6.0, 5.0], &known),
             ([20.0, 0.0, 0.8, 0.5], &stone),
+            // an outcrop as large as a house is one too
+            ([20.0, 20.0, 10.0, 10.0], &stone),
+            ([60.0, 30.0, 6.0, 5.0], &known),
         ]);
         let n = |k: &str| st.features.get(k).copied();
         assert_eq!(n("ruins, their walls without a roof"), Some(1));
-        assert_eq!(n("single stones"), Some(1));
+        assert_eq!(n("single stones"), Some(2));
     }
 
     #[test]

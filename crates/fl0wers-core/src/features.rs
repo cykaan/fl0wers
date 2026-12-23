@@ -2067,7 +2067,7 @@ pub fn build(
             let ring = &line[..line.len() - 1];
             let wide = mesh::signed_area(ring).abs().sqrt();
             let c = crate::roof::centroid(ring);
-            if (0.4..12.0).contains(&wide) && in_clip(c) {
+            if wide > 0.4 && in_clip(c) {
                 let set_up = t.contains_key("historic") || t.contains_key("megalith_type");
                 let high = num(t, "height").unwrap_or(if set_up {
                     (2.0 * wide).clamp(0.8, 4.2)
