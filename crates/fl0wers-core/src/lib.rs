@@ -57,6 +57,7 @@ pub mod ruin;
 pub mod sea;
 pub mod seed;
 pub mod settled;
+mod shops;
 pub mod sidewalks;
 mod skeleton;
 mod slender;
