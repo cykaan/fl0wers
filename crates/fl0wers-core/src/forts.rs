@@ -26,6 +26,27 @@ pub fn is_fort(t: &Tags) -> bool {
         || is("tower:type", &["defensive"])
 }
 
+/// What is known of a few towers beyond their tags: the Red Tower of Alanya, eight-sided, 33 m
+/// high, of red stone and brick, is a castle and a museum to the map. The Sheikh Zayed mosque is
+/// all white marble, its domes too.
+pub fn known(t: &mut Tags) {
+    if t.get("name").is_some_and(|n| n == "جامع الشيخ زايد الكبير") {
+        for k in ["building:colour", "roof:colour"] {
+            t.entry(k.into()).or_insert_with(|| "#efece4".into());
+        }
+    }
+    if t.get("name").is_some_and(|n| n == "Kızıl Kule") && t.contains_key("building") {
+        for (k, v) in [
+            ("castle_type", "fortress"),
+            ("height", "33"),
+            ("building:colour", "#b98468"),
+            ("roof:colour", "#9c8a72"),
+        ] {
+            t.entry(k.into()).or_insert_with(|| v.into());
+        }
+    }
+}
+
 /// What its tags leave out: no windows, no roof over it, stone.
 /// False: the map says otherwise, and it has a roof.
 pub fn dress(t: &mut Tags) -> bool {

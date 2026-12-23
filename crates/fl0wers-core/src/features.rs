@@ -2508,6 +2508,18 @@ pub fn build(
         .filter_map(|w| osm.nodes.get(w.refs.get(w.refs.len() / 2)?))
         .map(|n| proj.xy(n.lat, n.lon))
         .collect();
+    // points down the middle of the rivers
+    let river: Vec<P2> = osm
+        .ways
+        .iter()
+        .filter(|w| is(&w.tags, "waterway", &["river"]) && !is_tunnel(&w.tags))
+        .filter_map(|w| line_of(&w.refs))
+        .flat_map(|l| {
+            let mid = |s: &[P2]| [(s[0][0] + s[1][0]) / 2.0, (s[0][1] + s[1][1]) / 2.0];
+            let mids: Vec<P2> = l.windows(2).map(mid).collect();
+            l.into_iter().chain(mids)
+        })
+        .collect();
     let mut cut_waters: HashSet<Vec<i64>> = HashSet::new();
     for r in &osm.relations {
         if !is(&r.tags, "type", &["multipolygon"]) {
@@ -2550,8 +2562,27 @@ pub fn build(
             }
             let shores: Vec<Vec<P2>> = have.iter().filter_map(|id| line_of(way_refs[id])).collect();
             let shores = crate::sea::chain_any(shores);
-            if let Some((sides, islands)) = crate::cutwater::close(&shores, q) {
-                if let Some(w) = crate::cutwater::wet(&sides, &dry_land) {
+            // no shore in sight in a small piece of the map (the middle of the Thames): by the
+            // whole of it, then
+            let whole = osm.bounds.map(|[a, b, c, d]| {
+                let (lo, hi) = (proj.xy(a, b), proj.xy(c, d));
+                [lo[0], lo[1], hi[0], hi[1]]
+            });
+            let told = |q: [f64; 4]| {
+                let (sides, islands) = crate::cutwater::close(&shores, q)?;
+                let w = crate::cutwater::wet(&sides, &dry_land, &river)?;
+                Some((sides, islands, w))
+            };
+            let wider = || {
+                let (mut sides, islands, w) = told(whole?)?;
+                for side in &mut sides {
+                    *side = side.iter().map(|r| clip_poly(r, q)).collect();
+                    side.retain(|r| r.len() >= 3);
+                }
+                Some((sides, islands, w))
+            };
+            if let Some((sides, islands, w)) = told(q).or_else(wider) {
+                {
                     for ring in &sides[w] {
                         let in_it: Vec<Vec<P2>> = islands
                             .iter()

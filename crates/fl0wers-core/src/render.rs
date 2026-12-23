@@ -95,6 +95,25 @@ pub fn render_focus(
 
     // Fit all vertices to the frame.
     let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    // (the circle asked for is in the frame even where few corners are: out on the open sea)
+    if let Some((c, rad)) = focus {
+        let near = parts
+            .iter()
+            .flat_map(|p| p.mesh.positions.iter())
+            .min_by(|a, b| {
+                let d = |p: &V3| (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2);
+                d(a).total_cmp(&d(b))
+            });
+        if let Some(z) = near.map(|p| p[2]) {
+            for k in 0..8 {
+                let (s, t) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                let p = [c[0] + 0.7 * rad * t, c[1] + 0.7 * rad * s, z];
+                let (sx, sy) = (dot(p, r), dot(p, u));
+                (x0, x1) = (x0.min(sx), x1.max(sx));
+                (y0, y1) = (y0.min(sy), y1.max(sy));
+            }
+        }
+    }
     for p in parts.iter().flat_map(|p| p.mesh.positions.iter()) {
         if let Some((c, rad)) = focus {
             if (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) > rad * rad {
@@ -264,6 +283,28 @@ pub fn to_png(rgb: &[u8], size: u32, credits: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod png_tests {
+    #[test]
+    fn a_view_of_the_open_sea_is_not_blank() {
+        // one wide plate, its corners far out of the circle asked for
+        let mut mesh = crate::mesh::Mesh::default();
+        let c = |x: f32, y: f32| [x, y, 0.0];
+        mesh.quad(
+            c(-900., -900.),
+            c(900., -900.),
+            c(900., 900.),
+            c(-900., 900.),
+        );
+        let material = crate::build::material("sea", [0.1, 0.2, 0.6], 1.0);
+        let mut scene = crate::build::Scene::default();
+        scene.parts.push(crate::build::Part {
+            name: "ground_sea".into(),
+            material,
+            mesh,
+        });
+        let rgb = super::render_focus(&scene, super::View::Top, 16, Some(([50.0, 20.0], 60.0)));
+        assert!(rgb.chunks(3).all(|p| p[2] > p[0]), "blank");
+    }
+
     #[test]
     fn preview_png_is_signed_in_its_text_fields() {
         let png = super::to_png(

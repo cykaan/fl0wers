@@ -14,6 +14,7 @@ use crate::ortakoy::Shore;
 use crate::osm::Tags;
 use crate::palaces::Palace;
 use crate::roof::{self, P2};
+use crate::wonders::Wonder;
 
 pub const COUNT: &str =
     "famous buildings in their own shape, not from the map (--no-known-landmarks)";
@@ -31,6 +32,7 @@ pub enum Landmark {
     Shore(Shore),
     RumeliHisari,
     Monument(Monument),
+    Wonder(Wonder),
 }
 
 impl Landmark {
@@ -47,15 +49,22 @@ impl Landmark {
     pub fn adds(self) -> bool {
         matches!(
             self,
-            Landmark::TajMahal | Landmark::Monument(Monument::Liberty)
+            Landmark::TajMahal
+                | Landmark::Monument(Monument::Liberty)
+                | Landmark::Wonder(Wonder::Atakule)
         )
     }
 
     /// Parts of the map that what it adds stands in for.
     pub fn stands_for(self, t: &Tags) -> bool {
         // (the great dome, as a half ball, and its finial)
-        self == Landmark::TajMahal
-            && matches!(t.get("height").map(String::as_str), Some("60" | "68"))
+        let high = t.get("height").map(String::as_str);
+        match self {
+            Landmark::TajMahal => matches!(high, Some("60" | "68")),
+            // (the tower as one fat cylinder)
+            Landmark::Wonder(Wonder::Atakule) => high == Some("125"),
+            _ => false,
+        }
     }
 }
 
@@ -147,6 +156,9 @@ pub fn of(t: &Tags) -> Option<Landmark> {
     if let Some(w) = crate::balyan::named(name) {
         return Some(Landmark::Balyan(w));
     }
+    if let Some(w) = crate::wonders::named(name).filter(|_| t.contains_key("building")) {
+        return Some(Landmark::Wonder(w));
+    }
     if name == "Anıtkabir Şeref Holü" {
         return Some(Landmark::Monument(Monument::Anitkabir));
     }
@@ -231,6 +243,7 @@ pub fn build(what: Landmark, site: &Site) -> Option<Built> {
         Landmark::Shore(w) => crate::ortakoy::build(w, site),
         Landmark::RumeliHisari => crate::forts::rumeli(site),
         Landmark::Monument(w) => crate::monuments::build(w, site),
+        Landmark::Wonder(w) => crate::wonders::build(w, site),
     }
 }
 

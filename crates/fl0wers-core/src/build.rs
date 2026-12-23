@@ -2385,6 +2385,11 @@ fn build_map(
         .filter(|c| c.tags.contains_key("building") && c.outer.len() > 2)
         .map(|c| roof::centroid(&c.outer))
         .collect();
+    for c in cands.iter_mut().filter(|c| c.is_part) {
+        if c.tags.get("building:shape").is_some_and(|v| v == "sphere") {
+            c.tags.insert("windows".into(), "no".into());
+        }
+    }
     for c in cands.iter_mut().filter(|c| !c.is_part && !c.laid) {
         let t = &mut c.tags;
         let is = |t: &Tags, k: &str, v: &[&str]| t.get(k).is_some_and(|x| v.contains(&x.as_str()));
@@ -2408,6 +2413,15 @@ fn build_map(
                         .or_default() += 1;
                 }
             }
+        }
+        // a ball has no windows, nor has a great stupa of stone (Borobudur)
+        if is(t, "building:shape", &["sphere"])
+            || is(t, "building", &["temple"])
+                && is(t, "building:material", &["stone"])
+                && crate::gaps::circle(&c.outer).is_none()
+                && mesh::signed_area(&c.outer).abs() > 4000.0
+        {
+            t.entry("windows".into()).or_insert_with(|| "no".into());
         }
         // a monument has no rooms (Queen Victoria's in London)
         if is(t, "historic", &["monument", "memorial"])
@@ -2455,6 +2469,9 @@ fn build_map(
     // fortresses and towers of defence: bare stone, flat, with battlements (forts.rs)
     let mut fort = vec![false; cands.len()];
     for (c, fort) in cands.iter_mut().zip(&mut fort) {
+        if opts.known_landmarks && !c.is_part {
+            crate::forts::known(&mut c.tags);
+        }
         *fort = !c.laid && crate::forts::is_fort(&c.tags) && crate::forts::dress(&mut c.tags);
     }
 
@@ -2495,6 +2512,49 @@ fn build_map(
     // Parts of a mosque or church outline are parts of a place of worship too: the
     // courtyard arcade of a mosque must not get apartment windows and balconies.
     let mut in_worship: Vec<Option<usize>> = vec![None; cands.len()];
+    // A dome drawn as a part with its height alone stands on the building, not on the ground
+    // (the 57 domes of the Sheikh Zayed mosque, whose outline says how high the body is).
+    {
+        let bodies: Vec<(Vec<P2>, f64, Option<String>)> = cands
+            .iter()
+            .filter(|c| !c.is_part && is_worship(&c.tags))
+            .filter_map(|c| {
+                let colour = c.tags.get("roof:colour").cloned();
+                Some((c.outer.clone(), parse_num(&c.tags, "height")?, colour))
+            })
+            .collect();
+        for c in cands.iter_mut().filter(|c| c.is_part && !c.laid) {
+            let is_dome = c.tags.get("building:part").is_some_and(|v| v == "dome");
+            let low = ["min_height", "building:min_level"];
+            if !is_dome || low.iter().any(|k| c.tags.contains_key(*k)) {
+                continue;
+            }
+            let Some((m, r)) = crate::gaps::circle(&c.outer) else {
+                continue;
+            };
+            let Some(h) = parse_num(&c.tags, "height") else {
+                continue;
+            };
+            let body = bodies
+                .iter()
+                .find(|(o, z, _)| *z < h - 1.0 && *z >= 3.0 && roof::contains(o, m));
+            if let Some((_, z, colour)) = body {
+                if let Some(k) = colour {
+                    c.tags
+                        .entry("roof:colour".into())
+                        .or_insert_with(|| k.clone());
+                }
+                c.tags.insert("min_height".into(), format!("{z:.2}"));
+                c.tags.insert("roof:shape".into(), "dome".into());
+                c.tags
+                    .insert("roof:height".into(), format!("{:.2}", r.min(h - z)));
+                *st.features
+                    .entry("domes set on the body of their mosque or church".into())
+                    .or_default() += 1;
+            }
+        }
+    }
+
     // The outline each part stands in, where it says what the building is: the smallest
     // such one (Anıtkabir's columns stand in two, and the inner one is only building=yes).
     let mut outline_of: Vec<Option<usize>> = vec![None; cands.len()];
@@ -2605,12 +2665,16 @@ fn build_map(
         if !has_parts[i] || parts_in[i].iter().any(|&p| cands[p].laid) {
             continue;
         }
+        // (minarets beside the body, from the ground up, are not it)
+        let slim = |p: usize| mesh::signed_area(&cands[p].outer).abs() < 45.0;
         let low = parts_in[i]
             .iter()
-            .map(|&p| parse_num(&cands[p].tags, "min_height").unwrap_or(0.0))
+            .map(|&p| (p, parse_num(&cands[p].tags, "min_height").unwrap_or(0.0)))
+            .filter(|&(p, z)| z > 0.0 || !slim(p))
+            .map(|(_, z)| z)
             .fold(f64::MAX, f64::min);
         let top = parse_num(&cands[i].tags, "height").unwrap_or(0.0);
-        if low >= 8.0 && low > 0.4 * top && low <= top + 1.0 {
+        if (8.0..f64::MAX).contains(&low) && low > 0.4 * top && low <= top + 1.0 {
             has_parts[i] = false;
             cands[i].tags.insert("height".into(), format!("{low:.2}"));
             cands[i].tags.insert("roof:shape".into(), "flat".into());
@@ -2857,6 +2921,36 @@ fn build_map(
             let hadrian = is("wikidata", "Q1283114");
             let arch = is("building", "triumphal_arch") || hadrian;
             let gate = is("historic", "city_gate") || is("building", "city_gate");
+            // the towers and the bells of the temples of the south-east of Asia
+            let [la, lo] = st.centre;
+            let there = (-11.0..21.5).contains(&la) && (92.0..125.0).contains(&lo);
+            let buddhist = c.tags.get("religion").is_none_or(|r| r == "buddhist");
+            let temple = there && buddhist && is("building", "temple") || is("man_made", "stupa");
+            if opts.known_landmarks && temple && !in_famous[i] && !has_parts[i] {
+                let ring = &c.outer;
+                let r = (mesh::signed_area(ring).abs() / std::f64::consts::PI).sqrt();
+                let m = roof::centroid(ring);
+                let h = parse_num(&c.tags, "height");
+                let on = parse_num(&c.tags, "min_height").unwrap_or(0.0);
+                if is("tower:type", "pagoda") && r < 12.0 && on == 0.0 {
+                    famous[i] = crate::wonders::prang(m, r, h.unwrap_or(5.2 * r), None);
+                } else if let Some((m, r)) = crate::gaps::circle(ring).filter(|k| k.1 < 9.0) {
+                    // what it stands on: the highest of the terraces under it
+                    let under = cands
+                        .iter()
+                        .filter(|o| o.outer.len() > 3 && roof::contains(&o.outer, m))
+                        .filter(|o| mesh::signed_area(&o.outer).abs() > 6.0 * r * r)
+                        .filter_map(|o| parse_num(&o.tags, "height"))
+                        .fold(0.0, f64::max);
+                    let foot = if under > 0.0 { under } else { on };
+                    let high = h.filter(|h| *h > foot + r).map_or(2.0 * r, |h| h - foot);
+                    let mut b = crate::landmarks::Built::default();
+                    let skin = crate::wonders::STUPA;
+                    crate::wonders::stupa(&mut b, m, r, foot, high, skin);
+                    famous[i] = Some(b);
+                }
+                continue;
+            }
             if opts.known_landmarks
                 && (arch || gate)
                 && !c.is_part
@@ -4160,7 +4254,13 @@ fn build_map(
                 guessed = s != RoofShape::Flat;
                 hips_nearby = s == RoofShape::Hipped;
                 *st.features.entry(crate::street::ROOFS.into()).or_default() += 1;
-            } else if let Some((s_, _)) = style_roof {
+            } else if let Some((s_, _)) = style_roof.filter(|_| {
+                // (where every roof is a terrace, a style guessed for its walls brings no tiles)
+                land.storeys > 0.0
+                    || choice
+                        .as_ref()
+                        .is_some_and(|ch| ch.reason.starts_with("set by the caller"))
+            }) {
                 shape = s_;
                 guessed = s_ != RoofShape::Flat;
             } else if !worship
@@ -4693,7 +4793,15 @@ fn build_map(
                 0.0
             },
         };
-        let used = if let Some(r) = ridge.filter(|_| roof_h > 0.01) {
+        let sphere = t.get("building:shape").is_some_and(|v| v == "sphere") && wall_top > min_z;
+        let used = if sphere {
+            let m = crate::wonders::ball(ctr, min_z, wall_top + roof_h);
+            wall_mesh.append(&m);
+            *st.features
+                .entry("balls (building:shape=sphere)".into())
+                .or_default() += 1;
+            RoofShape::Dome
+        } else if let Some(r) = ridge.filter(|_| roof_h > 0.01) {
             let (w, m) = (&mut wall_mesh, &mut roof_mesh);
             crate::row::saddle(&c.outer, &c.holes, r, min_z, wall_top, roof_h, w, m);
             shape
@@ -4713,7 +4821,11 @@ fn build_map(
                 .or_default() += 1;
         }
         // seen from below, a part in the air has an underside (engines draw one side of a face)
-        if min_z >= 2.0 && under[i].is_none() && !(shp.sheet > 0.0 && used == RoofShape::Skillion) {
+        if min_z >= 2.0
+            && !sphere
+            && under[i].is_none()
+            && !(shp.sheet > 0.0 && used == RoofShape::Skillion)
+        {
             roof::flat_under(&c.outer, &c.holes, min_z, &mut wall_mesh);
         }
         // the faces of a steel lattice tower: bars, not plates
@@ -4811,6 +4923,12 @@ fn build_map(
         if worship
             && choice.as_ref().is_none_or(|ch| ch.style == "mosque")
             && !c.is_part
+            // (a temple in Java or a church is no mosque)
+            && t.get("religion").is_none_or(|r| r == "muslim")
+            && !matches!(
+                t.get("building").map(String::as_str),
+                Some("temple" | "church" | "chapel" | "cathedral" | "synagogue" | "shrine")
+            )
             // (unless its dome is mapped, as a part on it; a minaret is not one)
             && !parts_in[i].iter().any(|&p| {
                 let p = &cands[p];
@@ -6700,8 +6818,10 @@ fn build_map(
                 merge_trees(&mut scene, stand(wood));
             }
         }
+        let desert = crate::roofland::desert(st.centre[0], st.centre[1]);
         if opts.ground_cover {
-            let (cover, n) = crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some());
+            let (cover, n) =
+                crate::groundcover::patches(&scene, glo, ghi, &gz, base.is_some(), desert);
             st.ground_cover = n;
             scene.parts.extend(cover);
             if opts.guess_paving {
@@ -6725,7 +6845,11 @@ fn build_map(
             0,
             Part {
                 name: "ground".into(),
-                material: mat("ground", C_GROUND, 1.0),
+                material: if desert {
+                    mat("ground", crate::groundcover::DESERT_GROUND, 1.0)
+                } else {
+                    mat("ground", C_GROUND, 1.0)
+                },
                 mesh: g,
             },
         );
@@ -7048,6 +7172,75 @@ mod tests {
         let keep = [("building", "yes"), ("castle_type", "shiro")];
         let st = counts(&[([0.0, 0.0, 15.0, 12.0], &keep)]);
         assert!(st.size_m[2] > 20.0, "{:?}", st.size_m);
+    }
+
+    #[test]
+    fn domes_with_a_height_alone_stand_on_their_mosque() {
+        let mosque = [("building", "mosque"), ("height", "33")];
+        let temple = [
+            ("building", "temple"),
+            ("height", "12"),
+            ("religion", "hindu"),
+        ];
+        let st = counts(&[([0.0, 0.0, 40.0, 40.0], &mosque)]);
+        assert_eq!(st.roofs.get("dome"), Some(&1));
+        // no lead dome on a temple
+        let st = counts(&[([0.0, 0.0, 20.0, 20.0], &temple)]);
+        assert_eq!(st.roofs.get("dome"), None);
+        // a round part, its height all that is said of it
+        let (dlat, dlon) = (
+            1.0 / 111_195.0,
+            1.0 / (111_195.0 * 24.4f64.to_radians().cos()),
+        );
+        let mut xml = String::from("<osm>");
+        let square = [(-30.0, -30.0), (30.0, -30.0), (30.0, 30.0), (-30.0, 30.0)];
+        let round = (0..16).map(|k| {
+            let a = k as f64 * 22.5f64.to_radians();
+            (6.0 * a.cos(), 6.0 * a.sin())
+        });
+        for (id, (x, y)) in square.into_iter().chain(round).enumerate() {
+            let (la, lo) = (24.4 + y * dlat, 54.4 + x * dlon);
+            xml += &format!(r#"<node id="{}" lat="{la}" lon="{lo}"/>"#, id + 1);
+        }
+        let nd = |k: usize| format!(r#"<nd ref="{k}"/>"#);
+        let body: String = [1, 2, 3, 4, 1].into_iter().map(nd).collect();
+        let dome: String = (5..21).chain([5]).map(nd).collect();
+        xml += &format!(
+            r#"<way id="100">{body}<tag k="building" v="mosque"/><tag k="height" v="20"/></way>
+            <way id="101">{dome}<tag k="building:part" v="dome"/><tag k="height" v="30"/></way></osm>"#
+        );
+        let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+        let on = "domes set on the body of their mosque or church";
+        assert_eq!(st.features.get(on), Some(&1));
+        assert_eq!(st.outlines_hidden_by_parts, 0);
+    }
+
+    #[test]
+    fn a_round_temple_is_a_stupa_only_where_they_are_built() {
+        let map = |lat: f64, lon: f64, more: &str| {
+            let k = 111_195.0;
+            let mut xml = String::from("<osm>");
+            for i in 0..16 {
+                let a = i as f64 * 22.5f64.to_radians();
+                let la = lat + 6.0 * a.sin() / k;
+                let lo = lon + 6.0 * a.cos() / (k * lat.to_radians().cos());
+                xml += &format!(r#"<node id="{}" lat="{la}" lon="{lo}"/>"#, i + 1);
+            }
+            xml += r#"<way id="50">"#;
+            for i in (1..17).chain([1]) {
+                xml += &format!(r#"<nd ref="{i}"/>"#);
+            }
+            xml += r#"<tag k="building" v="temple"/><tag k="height" v="12"/>"#;
+            xml += more;
+            xml += "</way></osm>";
+            let (_, st) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+            st.features.contains_key(crate::landmarks::COUNT)
+        };
+        // Java and Varanasi
+        assert!(map(-7.6, 110.2, ""));
+        assert!(!map(25.3, 83.0, ""));
+        assert!(!map(-8.5, 115.2, r#"<tag k="religion" v="hindu"/>"#));
+        assert!(map(27.7, 85.3, r#"<tag k="man_made" v="stupa"/>"#));
     }
 
     #[test]

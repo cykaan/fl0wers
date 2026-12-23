@@ -26,6 +26,13 @@ pub const KINDS: [(&str, &str, [f32; 3]); 3] = [
     ("ground_rock", "ground_rock", [0.55, 0.52, 0.47]),
 ];
 
+/// The same in a desert (roofland.rs), and the ground between them.
+const DESERT: [(&str, [f32; 3]); 2] = [
+    ("sand_pale", [0.78, 0.69, 0.51]),
+    ("sand_coarse", [0.66, 0.56, 0.41]),
+];
+pub const DESERT_GROUND: [f32; 3] = [0.72, 0.63, 0.46];
+
 /// What the ground at one spot is, from its slope (degrees), how much lower it lies than the
 /// ground around it (m; positive in a hollow), and a noise value in 0..1. Two values: above
 /// zero where it is bare rock, and how wet it is (0..1), which says grass, dry grass or soil.
@@ -383,6 +390,7 @@ pub fn patches(
     hi: P2,
     gz: &dyn Fn(f64, f64) -> f64,
     terrain: bool,
+    desert: bool,
 ) -> (Vec<Part>, Counts) {
     // the raster (4 m) is anchored to whole multiples of 44 m in the level's frame, not to the
     // scene's edge: removing a building at the edge must not move the cover in the level
@@ -454,7 +462,11 @@ pub fn patches(
         if m.indices.is_empty() {
             continue;
         }
-        let (name, mat, col) = KINDS[k];
+        let (name, mut mat, mut col) = KINDS[k];
+        // where next to nothing grows, the patches are sand, finer and coarser
+        if desert && k < 2 {
+            (mat, col) = DESERT[k];
+        }
         parts.push(Part {
             name: name.into(),
             material: crate::build::material(mat, col, 1.0),

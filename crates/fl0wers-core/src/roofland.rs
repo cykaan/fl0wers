@@ -249,6 +249,11 @@ const LANDS: &[([f64; 4], Habit)] = &[
             .two(3.0)
             .with(Garden::Boards),
     ),
+    // the south-east of Turkey, Mardin, Midyat, Şanlıurfa: flat roofs of stone and earth
+    (
+        [36.6, 38.0, 37.75, 42.6],
+        habit(0.0, 0.0, false, TILES).chimneys(0.0, Stack::Plaster),
+    ),
     // Turkey
     ([35.8, 25.6, 42.2, 44.9], ELSEWHERE),
     // from the Sahara to the Gulf and the Indus, roofs are terraces
@@ -269,9 +274,38 @@ pub fn at(lat: f64, lon: f64) -> Habit {
     land
 }
 
+/// Whether the open ground there is sand and gravel, not grass and soil: Egypt and the Sahara,
+/// Arabia, the Syrian desert. Coarse, as the rest: boxes without the Nile's delta and the coast.
+pub fn desert(lat: f64, lon: f64) -> bool {
+    [
+        [15.0, -16.0, 30.1, 60.0],
+        [30.1, 36.2, 34.5, 48.0],
+        [30.1, -2.0, 32.5, 24.0],
+    ]
+    .iter()
+    .any(|b| lat >= b[0] && lon >= b[1] && lat < b[2] && lon < b[3])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deserts() {
+        // Giza, Mecca, Abu Dhabi, Riyadh; not Istanbul, Şanlıurfa, Jerusalem, Alexandria, Delhi
+        for (a, b) in [(29.98, 31.13), (21.42, 39.83), (24.41, 54.47), (24.7, 46.7)] {
+            assert!(desert(a, b));
+        }
+        for (a, b) in [
+            (41.0, 29.0),
+            (37.2, 38.9),
+            (31.78, 35.23),
+            (31.2, 29.9),
+            (28.6, 77.2),
+        ] {
+            assert!(!desert(a, b));
+        }
+    }
 
     #[test]
     fn houses_are_low_and_how_low_depends_on_the_country() {
