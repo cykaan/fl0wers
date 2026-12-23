@@ -1017,7 +1017,7 @@ pub fn build_shape(s: &BuildingShape, wall: &mut Mesh, roof: &mut Mesh) -> RoofS
     used
 }
 
-fn face(m: &mut Mesh, q: &[[f64; 3]], want: [f64; 3]) {
+pub fn face(m: &mut Mesh, q: &[[f64; 3]], want: [f64; 3]) {
     let v = |p: [f64; 3]| [p[0] as f32, p[1] as f32, p[2] as f32];
     let nn = crate::mesh::normal(v(q[0]), v(q[1]), v(q[2]));
     let ok = (nn[0] as f64) * want[0] + (nn[1] as f64) * want[1] + (nn[2] as f64) * want[2] >= 0.0;
