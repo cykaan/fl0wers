@@ -257,6 +257,9 @@ pub struct BuildOptions {
     pub row_roofs: bool,
     /// Dormers on the pitched roofs of town buildings (dormer.rs). A guess.
     pub guess_dormers: bool,
+    /// Fronts with sign and awning for the shops the map has as points (shops.rs). Their looks
+    /// are a guess.
+    pub guess_shop_fronts: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -396,6 +399,7 @@ impl Default for BuildOptions {
             nearby_roofs: true,
             row_roofs: true,
             guess_dormers: true,
+            guess_shop_fronts: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -2759,6 +2763,25 @@ fn build_map(
                 .push((p, in_some));
         }
     }
+    // the same with what they are called and sell, for their fronts; each is drawn once
+    let mut front_shops: HashMap<(i64, i64), Vec<crate::shops::Shop>> = HashMap::new();
+    let mut shops_drawn: std::collections::HashSet<[u64; 2]> = Default::default();
+    let mut shop_fronts = crate::shops::Fronts::default();
+    if opts.guess_shop_fronts && opts.facades {
+        for n in osm.nodes.values() {
+            let p = proj.xy(n.lat, n.lon);
+            let Some(mut s) = crate::shops::shop(&n.tags, p, false) else {
+                continue;
+            };
+            s.inside = cands.iter().any(|c| {
+                (c.bbox[0]..=c.bbox[2]).contains(&p[0])
+                    && (c.bbox[1]..=c.bbox[3]).contains(&p[1])
+                    && roof::contains(&c.outer, p)
+            });
+            let at = ((p[0] / 50.0).floor() as i64, (p[1] / 50.0).floor() as i64);
+            front_shops.entry(at).or_default().push(s);
+        }
+    }
     // shops and cafes mapped as points inside buildings
     let pois: Vec<(P2, &'static str)> = osm
         .nodes
@@ -5070,7 +5093,7 @@ fn build_map(
                         .map(|(e, _)| e)
                         .collect::<Vec<_>>());
                 }
-                let inp = facade::FacadeInput {
+                let mut inp = facade::FacadeInput {
                     rings: &rings,
                     min_z: podium.map_or(min_z, |(_, h)| h.max(min_z)),
                     wall_top,
@@ -5099,6 +5122,7 @@ fn build_map(
                                 && crate::seed::unit(bseed(c, "garage"), "garage") < of_ten
                         })
                         .map(|d| (d.edge, d.s, d.half)),
+                    entrance: true,
                 };
                 let mut fm = FacadeMeshes::default();
                 // A part of a building sees over the lower parts beside it, and so does a tower
@@ -5126,7 +5150,70 @@ fn build_map(
                             .fold(0.0, f64::max)
                     })
                 };
-                let fs = facade::build_facade(&inp, &cover, &mut fm);
+                let mut fs = facade::build_facade(&inp, &cover, &mut fm);
+                // the fronts of the shops in it, on the ground floor
+                let floor = inp.min_z;
+                if !front_shops.is_empty()
+                    && podium.is_none()
+                    && floor < 0.5
+                    && wall_top - floor >= 2.9
+                    && !worship
+                    && !sty.open_bays
+                {
+                    let cell = |v: f64| (v / 50.0).floor() as i64;
+                    let b = c.bbox;
+                    let mine: Vec<&crate::shops::Shop> = (cell(b[0] - 2.0)..=cell(b[2] + 2.0))
+                        .flat_map(|x| (cell(b[1] - 2.0)..=cell(b[3] + 2.0)).map(move |y| (x, y)))
+                        .filter_map(|k| front_shops.get(&k))
+                        .flatten()
+                        .filter(|s| {
+                            roof::contains(&c.outer, s.at)
+                                || !s.inside && roof::dist_to_ring(&c.outer, s.at) < 2.0
+                        })
+                        .filter(|s| shops_drawn.insert(s.at.map(f64::to_bits)))
+                        .collect();
+                    if !mine.is_empty() {
+                        let mut f = crate::shops::Fronts::default();
+                        let plain = opts.facade_detail == facade::Detail::Low;
+                        let run = |doors: &[[f64; 3]], f: &mut crate::shops::Fronts| {
+                            crate::shops::fronts(&c.outer, &fronts, floor, &mine, doors, plain, f)
+                        };
+                        // clear of the front door and its canopy (shop windows of the style's
+                        // own have none that is drawn, unless one stands open)
+                        let shown = enter || sty.ground != style::Ground::Shopfront;
+                        let doors: Vec<[f64; 3]> = fm
+                            .doors_at
+                            .iter()
+                            .filter(|_| shown)
+                            .map(|d| [d[0], d[1], d[4].max(0.7)])
+                            .collect();
+                        run(&doors, &mut f);
+                        if f.count < mine.len() && !doors.is_empty() && !enter {
+                            // no room for all beside it: people go in through the shop
+                            let mut all = crate::shops::Fronts::default();
+                            run(&[], &mut all);
+                            if all.count > f.count {
+                                f = all;
+                                inp.entrance = false;
+                                fm = FacadeMeshes::default();
+                                fs = facade::build_facade(&inp, &cover, &mut fm);
+                            }
+                        }
+                        for (to, m) in shop_fronts.painted.iter_mut().zip(&mut f.painted) {
+                            m.lift(lift);
+                            to.append(m);
+                        }
+                        for (to, m) in [
+                            (&mut facades.glass, &mut f.glass),
+                            (&mut facades.door, &mut f.door),
+                            (&mut shop_fronts.light, &mut f.light),
+                        ] {
+                            m.lift(lift);
+                            to.append(m);
+                        }
+                        shop_fronts.count += f.count;
+                    }
+                }
                 if enter {
                     door_list = fm.doors_at.clone();
                     room_style = ch.style.clone();
@@ -5988,6 +6075,22 @@ fn build_map(
         mat("concrete_slab", C_SLAB, 0.9),
         facades.slab,
     );
+    for ((name, colour), m) in crate::shops::PAINTS.iter().zip(shop_fronts.painted) {
+        push(
+            &format!("shop_fronts_{name}"),
+            mat(&format!("shop_paint_{name}"), *colour, 0.7),
+            m,
+        );
+    }
+    push(
+        "shop_letters",
+        mat("shop_lettering", [0.93, 0.90, 0.82], 0.8),
+        shop_fronts.light,
+    );
+    if shop_fronts.count > 0 {
+        st.features
+            .insert(crate::shops::COUNT.into(), shop_fronts.count);
+    }
     push("facade_doors", mat("door_wood", C_DOOR, 0.8), facades.door);
     push(
         "garage_doors",
