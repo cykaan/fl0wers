@@ -26,9 +26,56 @@ pub struct Habit {
     /// What the roofs are covered with; which one a house has is drawn by its place.
     pub covers: &'static [[f32; 3]],
     pub garden: Garden,
+    /// Of ten detached houses, how many have two storeys rather than one.
+    pub two: f64,
+}
+
+/// Houses given the storeys usual for them.
+pub const STOREYS: &str = "houses with no height, given one to three storeys as usual in their country, guessed (--no-guessed-styles)";
+
+/// Whether `building=<kind>` is a home for a family or two.
+pub fn is_house(kind: &str) -> bool {
+    matches!(
+        kind,
+        "house"
+            | "detached"
+            | "semidetached_house"
+            | "terrace"
+            | "bungalow"
+            | "villa"
+            | "farm"
+            | "cabin"
+            | "hut"
+    )
+}
+
+/// How many storeys a building the map calls a house has where it does not say. Counted in
+/// eleven suburbs: nearly all have one or two, a loft not among them; which of the two is
+/// more common depends on the country. `u` is the house's own draw, 0..1.
+pub fn storeys_of_house(h: &Habit, kind: &str, area: f64, attached: bool, u: f64) -> f64 {
+    match kind {
+        "bungalow" | "cabin" | "hut" => 1.0,
+        // a row of houses keeps one height
+        "terrace" | "semidetached_house" => 2.0,
+        _ if attached => 2.0,
+        _ => {
+            // a wide house is more often low, a narrow one goes up
+            let two = h.two / 10.0 + ((140.0 - area) / 400.0).clamp(-0.2, 0.2);
+            if u < two {
+                2.0
+            } else {
+                1.0
+            }
+        }
+    }
 }
 
 impl Habit {
+    const fn two(mut self, two: f64) -> Habit {
+        self.two = two;
+        self
+    }
+
     const fn with(mut self, garden: Garden) -> Habit {
         self.garden = garden;
         self
@@ -59,6 +106,7 @@ const fn habit(storeys: f64, area: f64, flats: bool, covers: &'static [[f32; 3]]
         flats,
         covers,
         garden: Garden::None,
+        two: 6.5,
     }
 }
 
@@ -70,23 +118,34 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Ireland and Britain: slate and brown tile
     (
         [49.8, -11.0, 51.15, 1.5],
-        habit(4.0, 600.0, false, &[SLATE, BROWN, OLD_TILE]).with(Garden::Hedges),
+        habit(4.0, 600.0, false, &[SLATE, BROWN, OLD_TILE])
+            .two(10.0)
+            .with(Garden::Hedges),
     ),
     (
         [51.15, -11.0, 61.0, 1.9],
-        habit(4.0, 600.0, false, &[SLATE, SLATE, BROWN, OLD_TILE]).with(Garden::Hedges),
+        habit(4.0, 600.0, false, &[SLATE, SLATE, BROWN, OLD_TILE])
+            .two(10.0)
+            .with(Garden::Hedges),
     ),
     // the Low Countries: orange and black pantiles
     (
         [50.7, 2.5, 53.7, 7.1],
-        habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN]).with(Garden::Hedges),
+        habit(4.0, 700.0, false, &[TILE, TILE, DARK, BROWN])
+            .two(9.0)
+            .with(Garden::Hedges),
     ),
     // France north of the Loire and the Massif: slate and zinc; south of it canal tiles
     (
         [46.0, -5.2, 51.15, 7.5],
-        habit(7.0, 1200.0, true, &[ZINC, SLATE, ZINC, BROWN]).with(Garden::Hedges),
+        habit(7.0, 1200.0, true, &[ZINC, SLATE, ZINC, BROWN])
+            .two(4.0)
+            .with(Garden::Hedges),
     ),
-    ([42.4, -1.8, 46.0, 7.4], habit(5.0, 1200.0, true, OLD_TILES)),
+    (
+        [42.4, -1.8, 46.0, 7.4],
+        habit(5.0, 1200.0, true, OLD_TILES).two(4.0),
+    ),
     // Italy down to Rome; further south old houses have terraces
     (
         [41.3, 6.6, 46.0, 14.2],
@@ -95,7 +154,9 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Germany, the Alps, Bohemia, Poland
     (
         [45.8, 5.9, 55.0, 24.0],
-        habit(6.0, 1200.0, true, &[TILE, OLD_TILE, TILE, BROWN, DARK]).with(Garden::Hedges),
+        habit(6.0, 1200.0, true, &[TILE, OLD_TILE, TILE, BROWN, DARK])
+            .two(5.0)
+            .with(Garden::Hedges),
     ),
     // the Balkans
     (
@@ -105,28 +166,39 @@ const LANDS: &[([f64; 4], Habit)] = &[
     // Scandinavia and Finland
     (
         [54.5, 4.5, 71.5, 31.0],
-        habit(5.0, 1000.0, true, &[TILE, DARK, BROWN, DARK]).with(Garden::Hedges),
+        habit(5.0, 1000.0, true, &[TILE, DARK, BROWN, DARK])
+            .two(6.0)
+            .with(Garden::Hedges),
     ),
     // Iberia inland and north; its town blocks are flat
-    ([36.0, -9.6, 43.9, 3.4], habit(3.0, 500.0, false, OLD_TILES)),
+    (
+        [36.0, -9.6, 43.9, 3.4],
+        habit(3.0, 500.0, false, OLD_TILES).two(5.0),
+    ),
     // the United States and Canada: asphalt shingles
     (
         [32.5, -125.0, 60.0, -52.0],
-        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, DARK, BROWN]).with(Garden::Boards),
+        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, DARK, BROWN])
+            .two(3.5)
+            .with(Garden::Boards),
     ),
     (
         [25.0, -98.0, 32.5, -79.0],
-        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, BROWN]).with(Garden::Boards),
+        habit(3.0, 550.0, false, &[SHINGLE, WARM_SHINGLE, BROWN])
+            .two(3.5)
+            .with(Garden::Boards),
     ),
     // Japan: dark glazed tiles
     (
         [30.0, 129.0, 46.0, 146.5],
-        habit(3.0, 300.0, false, &[SLATE, DARK, BROWN, SLATE]),
+        habit(3.0, 300.0, false, &[SLATE, DARK, BROWN, SLATE]).two(10.0),
     ),
     // Australia and New Zealand
     (
         [-47.5, 112.0, -27.0, 179.0],
-        habit(3.0, 550.0, false, &[TILE, BROWN, SHINGLE, DARK]).with(Garden::Boards),
+        habit(3.0, 550.0, false, &[TILE, BROWN, SHINGLE, DARK])
+            .two(3.0)
+            .with(Garden::Boards),
     ),
     // Turkey
     ([35.8, 25.6, 42.2, 44.9], ELSEWHERE),
@@ -144,6 +216,28 @@ pub fn at(lat: f64, lon: f64) -> Habit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn houses_are_low_and_how_low_depends_on_the_country() {
+        let mean = |lat: f64, lon: f64, area: f64| {
+            let h = at(lat, lon);
+            (0..100)
+                .map(|k| storeys_of_house(&h, "house", area, false, k as f64 / 100.0))
+                .sum::<f64>()
+                / 100.0
+        };
+        let (perth, leeds, seattle) = (
+            mean(-32.0, 115.8, 140.0),
+            mean(53.8, -1.6, 140.0),
+            mean(47.7, -122.4, 140.0),
+        );
+        assert!(perth < 1.5 && seattle < 1.5 && leeds > 1.9);
+        assert!(mean(47.7, -122.4, 250.0) < seattle);
+        let h = at(47.7, -122.4);
+        assert_eq!(storeys_of_house(&h, "bungalow", 90.0, false, 0.0), 1.0);
+        assert_eq!(storeys_of_house(&h, "terrace", 90.0, false, 0.99), 2.0);
+        assert_eq!(storeys_of_house(&h, "house", 90.0, true, 0.99), 2.0);
+    }
 
     #[test]
     fn each_land_has_its_roofs() {
