@@ -727,6 +727,14 @@ mod tests {
         assert_eq!(run(35.6, 139.6, "house", true).0, 0);
         assert_eq!(run(10.0, 106.7, "house", true), (0, 0));
         assert_eq!(run(41.0, -87.9, "house", false), (0, 0));
+        // no driveway, no garage door on a house
+        let o = crate::BuildOptions {
+            guess_gardens: false,
+            ..Default::default()
+        };
+        let map = street(41.0, -87.9, "house");
+        let st = crate::build_from_osm(&map, &o).unwrap().1;
+        assert!(!st.features.contains_key(GARAGES) && st.features.contains_key(CHIMNEYS));
         // a row of garages 12 m long: four doors each, anywhere
         assert_eq!(run(38.4, 38.3, "garages", true), (0, 16 * 4));
     }

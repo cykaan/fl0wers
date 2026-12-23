@@ -4732,7 +4732,9 @@ fn build_map(
                                 crate::roofland::Garden::Boards => 0.85,
                                 _ => 0.5,
                             };
+                            // (a door needs its driveway)
                             opts.guess_house_details
+                                && opts.guess_gardens
                                 && area >= 90.0
                                 && lv_est <= 3.01
                                 && sty.id == "house"
