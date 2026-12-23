@@ -251,6 +251,8 @@ pub struct BuildOptions {
     /// Fit measured heights, and the default for all buildings, to the storeys the map gives
     /// the buildings nearby (street.rs).
     pub nearby_storeys: bool,
+    /// Take a guessed roof from the roofs the map gives the buildings nearby (street.rs).
+    pub nearby_roofs: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -387,6 +389,7 @@ impl Default for BuildOptions {
             default_levels: 3,
             guess_house_storeys: true,
             nearby_storeys: true,
+            nearby_roofs: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -3445,6 +3448,25 @@ fn build_map(
     } else {
         Default::default()
     };
+    let grey_roof = |t: &Tags| {
+        let said = t.get("roof:colour").and_then(|v| parse_colour(v));
+        crate::street::grey(said.or_else(|| roof_material_colour(t.get("roof:material")?)))
+    };
+    let roofs = if opts.nearby_roofs && opts.guess_roofs {
+        let known = cands.iter().zip(&cinfo).filter_map(|(c, (at, area))| {
+            let shape = RoofShape::from_osm(c.tags.get("roof:shape")?)?.0;
+            ordinary(c, *area).then(|| crate::street::Roof {
+                at: *at,
+                area: *area,
+                storeys: parse_num(&c.tags, "building:levels"),
+                shape,
+                grey: grey_roof(&c.tags),
+            })
+        });
+        crate::street::Roofs::new(known.collect())
+    } else {
+        Default::default()
+    };
     // The slim round parts of a mosque that say nothing of their kind (Ankara's
     // Kocatepe has its four minarets so): taken for minarets. Two or more, as a single one
     // may be a stair or a fountain.
@@ -3858,6 +3880,30 @@ fn build_map(
                 // a round part of a mosque, wider than any minaret, is a dome on its drum
                 shape = RoofShape::Dome;
                 guessed = true;
+            } else if let Some(s) = (ordinary(c, area)
+                && area < land.area.max(1200.0)
+                // a style with a roof of its own (TOKI blocks, Ottoman houses) or set by the
+                // caller keeps it
+                && choice.as_ref().is_none_or(|ch| {
+                    !ch.reason.starts_with("set by the caller")
+                        && matches!(
+                            ch.style.as_str(),
+                            "apartment"
+                                | "shop_apartment"
+                                | "town_block"
+                                | "plain"
+                                | "house"
+                                | "public"
+                                | "hotel"
+                                | "office"
+                        )
+                }))
+            .then(|| roofs.shape(cinfo[i].0, area, lv_est, grey_roof(t)))
+            .flatten()
+            {
+                shape = s;
+                guessed = s != RoofShape::Flat;
+                *st.features.entry(crate::street::ROOFS.into()).or_default() += 1;
             } else if let Some((s_, _)) = style_roof {
                 shape = s_;
                 guessed = s_ != RoofShape::Flat;
