@@ -2274,6 +2274,27 @@ fn build_map(
         }));
     }
 
+    // a museum whose parts say how high they are and nothing of their skin
+    if opts.known_landmarks {
+        let whole = cands
+            .iter()
+            .find(|c| !c.is_part && crate::landmarks::is_guggenheim_bilbao(&c.tags))
+            .map(|c| c.outer.clone());
+        if let Some(outer) = whole {
+            let mid = roof::centroid(&outer);
+            for c in cands.iter_mut().filter(|c| c.is_part) {
+                let p = roof::centroid(&c.outer);
+                if roof::contains(&outer, p) {
+                    let out = (p[0] - mid[0]).atan2(p[1] - mid[1]);
+                    crate::landmarks::skin(&c.outer, out, &mut c.tags);
+                }
+            }
+            *st.features
+                .entry(crate::landmarks::COUNT.into())
+                .or_default() += 1;
+        }
+    }
+
     // 2. Outlines that contain building:parts are drawn by their parts instead (S3DB rule).
     let part_centres: Vec<(P2, usize)> = cands
         .iter()
@@ -2616,13 +2637,18 @@ fn build_map(
     let mut famous: Vec<Option<crate::landmarks::Built>> = Vec::new();
     famous.resize_with(cands.len(), || None);
     let mut in_famous = vec![false; cands.len()];
+    let mut additions: Vec<(Vec<P2>, crate::landmarks::Built)> = Vec::new();
     for i in 0..cands.len() {
         let c = &cands[i];
         let Some(what) = crate::landmarks::of(&c.tags) else {
             continue;
         };
         // (the first of that name; a building drawn by its parts knows its own shape)
-        if !opts.known_landmarks || c.is_part || in_famous[i] || parts_in[i].len() > 3 {
+        if !opts.known_landmarks
+            || c.is_part
+            || in_famous[i]
+            || parts_in[i].len() > 3 && !what.over_parts() && !what.adds()
+        {
             continue;
         }
         let within = |r: &[P2]| r.len() > 2 && roof::contains(&c.outer, roof::centroid(r));
@@ -2647,7 +2673,16 @@ fn build_map(
             inside: &inside,
             xy: &|la, lo| proj.xy(la, lo),
         };
-        famous[i] = crate::landmarks::build(what, &site);
+        let built = crate::landmarks::build(what, &site);
+        if what.adds() {
+            let Some(built) = built else { continue };
+            for (j, o) in cands.iter().enumerate() {
+                in_famous[j] |= o.is_part && what.stands_for(&o.tags) && within(&o.outer);
+            }
+            additions.push((c.outer.clone(), built));
+            continue;
+        }
+        famous[i] = built;
         if famous[i].is_some() {
             for (j, o) in cands.iter().enumerate() {
                 in_famous[j] |= j != i && within(&o.outer);
@@ -3472,6 +3507,19 @@ fn build_map(
         for i in lids {
             under[i] = None;
         }
+    }
+    for (outer, built) in additions {
+        let low = outer
+            .iter()
+            .map(|p| gz(p[0], p[1]))
+            .fold(f64::MAX, f64::min);
+        for (skin, mut m) in built.0 {
+            m.lift(low as f32);
+            bins.get(mat(skin.0, skin.1, skin.2)).append(&m);
+        }
+        *st.features
+            .entry(crate::landmarks::COUNT.into())
+            .or_default() += 1;
     }
     for i in order {
         if in_famous[i] {

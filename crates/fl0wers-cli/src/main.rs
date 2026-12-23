@@ -94,8 +94,8 @@ OPTIONS:
       --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
                               block (otherwise: arcaded court, stepped hall, half domes;
                               rows of domes on the oldest)
-      --no-known-landmarks    draw famous buildings (Burj Al Arab, the Golden Temple, the İshak
-                              Paşa palace) as their outline, not in their own shape
+      --no-known-landmarks    draw famous buildings (Burj Al Arab, Sydney Opera House, Taj Mahal,
+                              Galata Tower, ...) as the map has them, not in their own shape
       --no-known-leans        stand towers known to lean (Pisa's) upright
       --no-closed-gaps        leave a building part that hangs in the air over the building
                               below it there (otherwise it is let down onto that)
