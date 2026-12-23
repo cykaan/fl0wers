@@ -1153,6 +1153,9 @@ fn gets_facade(t: &Tags) -> bool {
     if style::old_tower(t) {
         return true;
     }
+    if t.get("window").is_some_and(|w| w == "no") {
+        return false;
+    }
     let b = t
         .get("building")
         .or(t.get("building:part"))
@@ -1176,6 +1179,8 @@ fn gets_facade(t: &Tags) -> bool {
             | "transformer_tower"
             | "service"
             | "balcony"
+            | "column"
+            | "pillar"
             | "tower"
             | "chimney"
             | "bridge"
@@ -1385,8 +1390,13 @@ pub fn clip_line(line: &[P2], q: [f64; 4]) -> Vec<Vec<P2>> {
             cur.clear();
             continue;
         }
-        let p0 = [a[0] + d[0] * t0, a[1] + d[1] * t0];
-        let p1 = [a[0] + d[0] * t1, a[1] + d[1] * t1];
+        // (a point of the line itself, not one a rounding away: a closed line stays closed)
+        let at = |t: f64| match t {
+            _ if t <= 0.0 => a,
+            _ if t >= 1.0 => b,
+            _ => [a[0] + d[0] * t, a[1] + d[1] * t],
+        };
+        let (p0, p1) = (at(t0), at(t1));
         if cur.is_empty() {
             cur.push(p0);
         }
@@ -2344,6 +2354,31 @@ fn build_map(
         }));
     }
 
+    // a fountain under a roof, as in the yard of a mosque: one low storey of stone under lead
+    for c in cands.iter_mut().filter(|c| !c.is_part) {
+        let t = &mut c.tags;
+        let fountain = t.get("historic").is_some_and(|v| v == "fountain")
+            || t.get("amenity").is_some_and(|v| v == "fountain");
+        if !fountain
+            || t.contains_key("height")
+            || t.contains_key("building:levels")
+            || mesh::signed_area(&c.outer).abs() > 90.0
+        {
+            continue;
+        }
+        let round = c.outer.len() > 7;
+        for (k, v) in [
+            ("height", "5.5"),
+            ("windows", "no"),
+            ("roof:shape", if round { "dome" } else { "pyramidal" }),
+            ("roof:height", "1.6"),
+            ("roof:colour", "#8c969e"),
+            ("building:colour", "#d9d4c7"),
+        ] {
+            t.entry(k.into()).or_insert_with(|| v.into());
+        }
+    }
+
     // fortresses and towers of defence: bare stone, flat, with battlements (forts.rs)
     let mut fort = vec![false; cands.len()];
     for (c, fort) in cands.iter_mut().zip(&mut fort) {
@@ -2716,11 +2751,21 @@ fn build_map(
     // famous buildings in their own shape, and what the map has within them, which they draw
     let mut famous: Vec<Option<crate::landmarks::Built>> = Vec::new();
     famous.resize_with(cands.len(), || None);
+    let mut arches = vec![false; cands.len()];
     let mut in_famous = vec![false; cands.len()];
     let mut additions: Vec<(Vec<P2>, crate::landmarks::Built)> = Vec::new();
     for i in 0..cands.len() {
         let c = &cands[i];
         let Some(what) = crate::landmarks::of(&c.tags) else {
+            // an arch of triumph is there to walk through, whichever it is
+            let arch = c
+                .tags
+                .get("building")
+                .is_some_and(|b| b == "triumphal_arch");
+            if arch && !c.is_part && parts_in[i].is_empty() && c.holes.is_empty() {
+                famous[i] = crate::balyan::triumphal(&c.outer, parse_num(&c.tags, "height"));
+                arches[i] = famous[i].is_some();
+            }
             continue;
         };
         // (the first of that name; a building drawn by its parts knows its own shape)
@@ -3640,6 +3685,10 @@ fn build_map(
             if !pieces[i].may || pieces[i].lo < 2.0 {
                 continue;
             }
+            // the arm of a cross or a rod hangs on what is beside it, not on a wall under it
+            if roof::short_long(&cands[i].outer).0 < 0.6 {
+                continue;
+            }
             let b = pieces[i].bbox;
             let (p, q) = (cell(b[0] - 0.5, b[1] - 0.5), cell(b[2] + 0.5, b[3] + 0.5));
             let mut near: Vec<usize> = (p.0..=q.0)
@@ -3765,7 +3814,13 @@ fn build_map(
         let bare = outline_of[i].is_some_and(|k| {
             style::windowless_monument(&cands[k].tags) || style::no_windows(&cands[k].tags)
         });
+        // a beam or a rib in the air, too thin for a room: no windows
+        let (short, long) = roof::short_long(&c.outer);
+        let beam = min_z >= 2.0
+            && (c.is_part && short < 3.0
+                || !t.contains_key("building:levels") && short < 7.0 && long > 5.0 * short);
         let bare = bare
+            || beam
             || !hung.is_empty()
                 && parse_num(t, "height")
                     .is_some_and(|h| hung.iter().any(|b| b.is_tower(roof::centroid(&c.outer), h)));
@@ -4480,9 +4535,12 @@ fn build_map(
                 }
                 bins.get(mat(skin.0, skin.1, skin.2)).append(&m);
             }
-            *st.features
-                .entry(crate::landmarks::COUNT.into())
-                .or_default() += 1;
+            let kind = if arches[i] {
+                "arches of triumph with their ways through"
+            } else {
+                crate::landmarks::COUNT
+            };
+            *st.features.entry(kind.into()).or_default() += 1;
             st.buildings += 1;
             continue;
         }

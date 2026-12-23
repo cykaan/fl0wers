@@ -183,6 +183,21 @@ mod tests {
     }
 
     #[test]
+    fn piers_in_a_river_do_not_hide_it() {
+        // numbers whose sums round: the ring must still be seen as whole (the Thames at
+        // Westminster was left out over the piers of its bridge)
+        let bank = vec![[30.0, -50.0], [33.3, 150.0]];
+        let p = [99.65531672108494 / 2.0, 6.994170546254568];
+        let mut isle: Vec<P2> = (0..6)
+            .map(|k| f64::from(k) * std::f64::consts::TAU / 6.0)
+            .map(|a| [p[0] + 1.7 * a.cos(), p[1] + 3.3 * a.sin()])
+            .collect();
+        isle.push(isle[0]);
+        let (sides, islands) = close(&[bank, isle], Q).unwrap();
+        assert_eq!((sides[0].len(), sides[1].len(), islands.len()), (1, 1, 1));
+    }
+
+    #[test]
     fn a_line_that_stops_inside_says_nothing() {
         assert!(close(&[vec![[-10.0, 50.0], [50.0, 50.0]]], Q).is_none());
         assert!(close(&[vec![[-10.0, 150.0], [50.0, 150.0]]], Q).is_none());
