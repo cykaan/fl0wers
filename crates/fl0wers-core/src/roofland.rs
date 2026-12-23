@@ -261,6 +261,11 @@ const LANDS: &[([f64; 4], Habit)] = &[
             .two(3.0)
             .with(Garden::Boards),
     ),
+    // the Cyclades: terraces
+    (
+        [36.3, 24.3, 37.75, 26.05],
+        habit(0.0, 0.0, false, TILES).chimneys(0.0, Stack::Plaster),
+    ),
     // the south-east of Turkey, Mardin, Midyat, Şanlıurfa: flat roofs of stone and earth
     (
         [36.6, 38.0, 37.75, 42.6],
@@ -301,6 +306,11 @@ pub fn at(lat: f64, lon: f64) -> Habit {
         land.chimneys = 0.0; // no winter
     }
     land
+}
+
+/// The Cyclades, Santorini and Mykonos: whitewashed houses of one or two storeys.
+pub fn white_isles(lat: f64, lon: f64) -> bool {
+    (36.3..37.75).contains(&lat) && (24.3..26.05).contains(&lon)
 }
 
 /// Whether the open ground there is sand and gravel, not grass and soil: Egypt and the Sahara,

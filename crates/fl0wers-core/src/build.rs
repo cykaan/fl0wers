@@ -38,6 +38,7 @@ const C_PLASTER: [f32; 3] = [0.80, 0.76, 0.68];
 const C_STONE: [f32; 3] = [0.86, 0.84, 0.78];
 const C_TILE: [f32; 3] = [0.66, 0.33, 0.22];
 const C_FLAT_ROOF: [f32; 3] = [0.58, 0.57, 0.55];
+const C_WHITEWASH: [f32; 3] = [0.95, 0.95, 0.93];
 const C_LEAD: [f32; 3] = [0.52, 0.55, 0.58];
 const C_TRUNK: [f32; 3] = [0.36, 0.26, 0.17];
 const C_GLASS: [f32; 3] = [0.30, 0.38, 0.45];
@@ -1047,6 +1048,40 @@ fn lattice_faces(
     }
     wall.append(&bars);
     any
+}
+
+fn orthodox(t: &Tags) -> bool {
+    t.get("denomination")
+        .is_some_and(|d| d.contains("orthodox"))
+}
+
+/// Where the tower of a church stands that has only an outline: over the middle in orthodox
+/// ones, else at the west end of its length. A square, about a fifth of the church wide.
+fn church_tower(outer: &[P2], holes: &[Vec<P2>], t: &Tags) -> Option<Vec<P2>> {
+    let f = crate::balyan::Frame::round(outer)?;
+    let half = 0.1 * (4.0 * f.long * f.short).sqrt().clamp(25.0, 80.0);
+    let room = |p: P2| {
+        (roof::contains(outer, p) && !holes.iter().any(|h| roof::contains(h, p)))
+            .then(|| roof::dist_to_ring(outer, p))
+    };
+    let at = if orthodox(t) {
+        roof::deepest_point(outer, holes)?.0
+    } else {
+        let g = if f.long >= f.short { f } else { f.turned() };
+        let west = if g.u[0] < 0.0 { 1.0 } else { -1.0 };
+        (0..30)
+            .map(|k| g.at(west * g.long * (1.0 - k as f64 / 15.0), 0.0))
+            .find(|p| room(*p).is_some_and(|d| d >= half))?
+    };
+    room(at)?;
+    let u = f.u;
+    let on = |s: f64, t: f64| [at[0] + u[0] * s - u[1] * t, at[1] + u[1] * s + u[0] * t];
+    Some(vec![
+        on(-half, -half),
+        on(half, -half),
+        on(half, half),
+        on(-half, half),
+    ])
 }
 
 /// Where a mosque with no mapped dome gets one, and its radius: over the middle of the hall,
@@ -2516,6 +2551,112 @@ fn build_map(
         }
     }
 
+    // A church of which the map has an outline and a height: 81 m is how high its tower goes,
+    // not a block of that height (the Saviour on the Blood in St Petersburg).
+    if opts.guess_styles {
+        let (mut towers, mut churches) = (Vec::new(), 0);
+        for i in 0..cands.len() {
+            let c = &cands[i];
+            let is = |k: &str, v: &[&str]| c.tags.get(k).is_some_and(|x| v.contains(&x.as_str()));
+            let area = mesh::signed_area(&c.outer).abs();
+            if c.is_part
+                || c.laid
+                || !is("building", &["church", "cathedral", "basilica"])
+                || is("religion", &["muslim"])
+                || crate::landmarks::of(&c.tags).is_some()
+                || area < 300.0
+            {
+                continue;
+            }
+            // what a nave of that size may reach
+            let nave = (0.45 * area.sqrt()).clamp(9.0, 26.0);
+            let Some(h) = parse_num(&c.tags, "height").filter(|h| *h > 28.0 && *h > 1.8 * nave)
+            else {
+                continue;
+            };
+            // (domes and towers of its own on the map: only the body is brought down)
+            let with_parts = cands.iter().any(|o| {
+                o.is_part && o.outer.len() > 2 && roof::contains(&c.outer, roof::centroid(&o.outer))
+            });
+            if with_parts {
+                cands[i].tags.insert("height".into(), format!("{nave:.2}"));
+                continue;
+            }
+            let Some(tower) = church_tower(&c.outer, &c.holes, &c.tags) else {
+                continue;
+            };
+            let colour = c.tags.get("building:colour").cloned();
+            let onion = orthodox(&c.tags);
+            let mut raise = |ring: Vec<P2>, h: f64, cap: f64| {
+                let top = if onion { "onion" } else { "pyramidal" };
+                let mut t = Tags::new();
+                for (k, v) in [
+                    ("building:part", "yes".to_string()),
+                    ("height", format!("{h:.2}")),
+                    ("roof:shape", top.to_string()),
+                    ("roof:height", format!("{cap:.2}")),
+                    ("windows", "no".to_string()),
+                ] {
+                    t.insert(k.into(), v);
+                }
+                if let Some(v) = &colour {
+                    t.insert("building:colour".into(), v.clone());
+                }
+                towers.push(Candidate {
+                    way: 0,
+                    bbox: bbox(&ring),
+                    outer: ring,
+                    holes: Vec::new(),
+                    is_part: true,
+                    tags: t,
+                    arena: None,
+                    laid: true,
+                });
+            };
+            if onion {
+                // five domes: a great one over the middle, four small ones round it
+                let m = roof::centroid(&tower);
+                let r = 0.7 * roof::short_long(&tower).0;
+                let eight = |c: P2, r: f64| -> Vec<P2> {
+                    (0..8)
+                        .map(|k| {
+                            let a = (k as f64 + 0.5) * std::f64::consts::FRAC_PI_4;
+                            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+                        })
+                        .collect()
+                };
+                raise(eight(m, r), h, 0.24 * h);
+                for q in &tower {
+                    let c = [0, 1].map(|k| m[k] + 2.1 * (q[k] - m[k]));
+                    let there = roof::contains(&cands[i].outer, c)
+                        && roof::dist_to_ring(&cands[i].outer, c) > 0.5 * r;
+                    if there {
+                        raise(eight(c, 0.55 * r), 0.62 * h, 0.13 * h);
+                    }
+                }
+            } else {
+                raise(tower, h, (0.3 * h).min(0.8 * area.sqrt()));
+            }
+            churches += 1;
+            let t = &mut cands[i].tags;
+            let hips = !t.contains_key("roof:shape");
+            t.insert("height".into(), format!("{nave:.2}"));
+            if hips {
+                t.insert("roof:shape".into(), "hipped".into());
+                t.insert("roof:height".into(), format!("{:.2}", 0.3 * nave));
+            }
+        }
+        if churches > 0 {
+            st.features.insert(
+                "churches whose height is their tower's, on a lower body, guessed \
+                 (--no-guessed-styles)"
+                    .into(),
+                churches,
+            );
+        }
+        cands.extend(towers);
+    }
+
     // fortresses and towers of defence: bare stone, flat, with battlements (forts.rs)
     let mut fort = vec![false; cands.len()];
     for (c, fort) in cands.iter_mut().zip(&mut fort) {
@@ -3715,6 +3856,7 @@ fn build_map(
             at_cliff.extend((-1..=1).flat_map(|i| (-1..=1).map(move |j| (x + i, y + j))));
         }
     }
+    let white_isles = crate::roofland::white_isles(st.centre[0], st.centre[1]);
     let on_grid = |c: &Candidate| -> Result<Option<f64>, ()> {
         let Some(g) = opts.height_grid.as_ref() else {
             return Ok(None);
@@ -3739,7 +3881,12 @@ fn build_map(
         {
             return Err(());
         }
-        Ok(h)
+        // (villages on the edge of a volcano: the cells hold the drop as well)
+        Ok(if white_isles {
+            h.map(|h| h.min(7.5))
+        } else {
+            h
+        })
     };
     // How tall the buildings within 100 m of each one are, measured from above: the median of
     // their storeys on the height grid, the building itself among them. Worked out only where
@@ -4577,10 +4724,16 @@ fn build_map(
                     .and_then(|m| wall_material_colour(m))
             })
             .or_else(|| {
-                sty.filter(|s| !s.palette.is_empty())
+                sty.filter(|s| !s.palette.is_empty() && !white_isles)
                     .map(|s| s.palette[(bseed(c, "palette") % s.palette.len() as u64) as usize])
             })
-            .unwrap_or(if worship { C_STONE } else { C_PLASTER });
+            .unwrap_or(if white_isles {
+                C_WHITEWASH
+            } else if worship {
+                C_STONE
+            } else {
+                C_PLASTER
+            });
         let wall_m = mat(&format!("walls_{}", colour_key(wall_c)), wall_c, 0.9);
 
         let across = t
@@ -4946,6 +5099,7 @@ fn build_map(
             [0.47, 0.47, 0.48],
         ];
         let roof_default = match used {
+            RoofShape::Flat if white_isles => C_WHITEWASH,
             RoofShape::Flat => FLAT_TONES[(bseed(c, "flat-roof") % 4) as usize],
             RoofShape::Dome | RoofShape::Onion | RoofShape::Cone => C_LEAD,
             _ if minaret => C_LEAD,
@@ -7316,6 +7470,87 @@ mod tests {
             ([50.0, 0.0, 4.0, 5.0], &shop),
         ]);
         assert_eq!(st.features.get(rooms), None);
+    }
+
+    #[test]
+    fn the_height_of_a_church_is_its_towers() {
+        let church = [("building", "cathedral"), ("height", "80")];
+        let low = [("building", "church"), ("height", "18")];
+        let st = counts(&[([0.0, 0.0, 30.0, 14.0], &church)]);
+        let n = |st: &Stats| st.features.keys().any(|k| k.starts_with("churches whose"));
+        assert!(
+            n(&st) && (st.size_m[2] - 80.0).abs() < 3.0,
+            "{:?}",
+            st.size_m
+        );
+        assert_eq!(st.building_parts, 1);
+        assert!(!n(&counts(&[([0.0, 0.0, 30.0, 14.0], &low)])));
+    }
+
+    #[test]
+    fn each_canal_is_told_by_its_own_line() {
+        // two canals across the map, each with one of its shores and pieces missing, and the
+        // town between them: the line of one must not make the other's land into water
+        let k = 1.0 / 111_195.0;
+        let kx = k / 60f64.to_radians().cos();
+        let mut nodes = String::new();
+        let mut n = 0;
+        let mut line = |pts: &[(f64, f64)]| -> String {
+            let mut refs = String::new();
+            for (x, y) in pts {
+                n += 1;
+                let (la, lo) = (60.0 + y * k, 30.0 + x * kx);
+                nodes += &format!(r#"<node id="{n}" lat="{la}" lon="{lo}"/>"#);
+                refs += &format!(r#"<nd ref="{n}"/>"#);
+            }
+            refs
+        };
+        let across = |y: f64| [(-300.0, y), (-100.0, y), (0.0, y), (100.0, y), (300.0, y)];
+        let mut ways = String::new();
+        for (id, y) in [(1, 60.0), (2, 70.0), (3, -60.0), (4, -70.0)] {
+            ways += &format!(r#"<way id="{id}">{}</way>"#, line(&across(y)));
+        }
+        for (id, y, name) in [(5, 65.0, "A"), (6, -65.0, "B")] {
+            ways += &format!(
+                r#"<way id="{id}">{}<tag k="waterway" v="canal"/><tag k="name" v="{name}"/></way>"#,
+                line(&across(y))
+            );
+        }
+        for i in 0..6 {
+            let (x, y) = (-75.0 + 30.0 * i as f64, 0.0);
+            let house = [
+                (x, y),
+                (x + 9.0, y),
+                (x + 9.0, y + 9.0),
+                (x, y + 9.0),
+                (x, y),
+            ];
+            let id = 10 + i;
+            ways += &format!(
+                r#"<way id="{id}">{}<tag k="building" v="yes"/></way>"#,
+                line(&house)
+            );
+        }
+        let mut water = String::new();
+        for (id, a, b, name) in [(20, 1, 2, "A"), (21, 3, 4, "B")] {
+            water += &format!(
+                r#"<relation id="{id}"><member type="way" ref="{a}" role="outer"/><member type="way" ref="{b}" role="outer"/><member type="way" ref="999" role="outer"/><tag k="type" v="multipolygon"/><tag k="natural" v="water"/><tag k="name" v="{name}"/></relation>"#
+            );
+        }
+        let (s, w) = (60.0 - 100.0 * k, 30.0 - 100.0 * kx);
+        let (nn, e) = (60.0 + 100.0 * k, 30.0 + 100.0 * kx);
+        let xml = format!(
+            r#"<osm><bounds minlat="{s}" minlon="{w}" maxlat="{nn}" maxlon="{e}"/>{nodes}{ways}{water}</osm>"#
+        );
+        let (scene, _) = crate::build_from_osm(&xml, &Default::default()).unwrap();
+        let wet: f64 = scene
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with("ground_water"))
+            .map(|p| crate::contour::area(&p.mesh))
+            .sum();
+        // two strips of 10 by 200 m and the lines in them, not the 24000 m² between them
+        assert!((3000.0..12_000.0).contains(&wet), "{wet}");
     }
 
     #[test]
