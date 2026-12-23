@@ -44,7 +44,7 @@ const GRASS: f64 = 0.56;
 const DRY: f64 = 0.42;
 
 /// Smooth value noise in 0..1 with features about `scale` metres across, over one area.
-struct Noise {
+pub(crate) struct Noise {
     scale: f64,
     lo: [i64; 2],
     nx: usize,
@@ -52,7 +52,7 @@ struct Noise {
 }
 
 impl Noise {
-    fn new(scale: f64, lo: P2, hi: P2) -> Noise {
+    pub fn new(scale: f64, lo: P2, hi: P2) -> Noise {
         let a = lo.map(|x| (x / scale).floor() as i64);
         let b = hi.map(|x| (x / scale).floor() as i64 + 2);
         let v = (a[1]..=b[1])
@@ -72,7 +72,7 @@ impl Noise {
         }
     }
 
-    fn at(&self, x: f64, y: f64) -> f64 {
+    pub fn at(&self, x: f64, y: f64) -> f64 {
         let (fx, fy) = (x / self.scale, y / self.scale);
         let (tx, ty) = (fx - fx.floor(), fy - fy.floor());
         let s = |t: f64| t * t * (3.0 - 2.0 * t);
@@ -201,6 +201,30 @@ impl Taken {
     }
 
     fn of(scene: &Scene, lo: P2, hi: P2) -> Taken {
+        Taken::but(scene, lo, hi, None)
+    }
+
+    /// Whether something covers the ground here; so does what lies beyond the edge.
+    pub fn at(&self, p: P2) -> bool {
+        let c = [0, 1].map(|k| ((p[k] - self.lo[k]) / CELL).floor());
+        c[0] < 0.0
+            || c[1] < 0.0
+            || c[0] >= self.nx as f64
+            || c[1] >= self.ny as f64
+            || self.cells[c[1] as usize * self.nx + c[0] as usize]
+    }
+
+    /// The cells the part called `name` lies on.
+    pub fn only(scene: &Scene, lo: P2, hi: P2, name: &str) -> Taken {
+        let mut t = Taken::blank(lo, hi);
+        for part in scene.parts.iter().filter(|p| p.name == name) {
+            t.mark_mesh(&part.mesh);
+        }
+        t
+    }
+
+    /// What covers the ground, but for the part called `free`.
+    pub fn but(scene: &Scene, lo: P2, hi: P2, free: Option<&str>) -> Taken {
         let mut t = Taken::blank(lo, hi);
         for part in &scene.parts {
             // the ground itself, and trees (grass grows under them), do not take ground
@@ -208,7 +232,7 @@ impl Taken {
             // wires) is skipped: the walls and roads below it mark the same ground. Roofs do
             // take it: seen from above a wall is only a line, so without its roof a building's
             // inside was left open to grass
-            const ABOVE: [&str; 9] = [
+            const ABOVE: [&str; 10] = [
                 "rooftop_",
                 "facade_",
                 "parapets",
@@ -218,8 +242,11 @@ impl Taken {
                 "lane_markings",
                 "zebra",
                 "domes",
+                // (the bed under lowered water spans the whole level, below the ground)
+                "water_bed",
             ];
             if part.name == "ground"
+                || Some(part.name.as_str()) == free
                 || part.name.starts_with("tree")
                 || part.name.starts_with("ground_grass")
                 || part.name.starts_with("ground_dry_grass")
@@ -789,5 +816,33 @@ mod scan_vs_sat {
             );
             assert!(cells.contains(&c), "{c:?}");
         }
+    }
+
+    #[test]
+    fn the_bed_under_lowered_water_takes_no_ground() {
+        let mut bed = Mesh::default();
+        bed.quad(
+            [0.0, 0.0, -2.4],
+            [40.0, 0.0, -2.4],
+            [40.0, 40.0, -2.4],
+            [0.0, 40.0, -2.4],
+        );
+        let part = |name: &str| Scene {
+            parts: vec![crate::build::Part {
+                name: name.into(),
+                material: crate::build::Material {
+                    name: "x".into(),
+                    color: [0.5; 3],
+                    roughness: 1.0,
+                },
+                mesh: bed.clone(),
+            }],
+            ..Default::default()
+        };
+        let (lo, hi) = ([0.0, 0.0], [40.0, 40.0]);
+        assert!(!Taken::of(&part("water_bed"), lo, hi).at([20.0, 20.0]));
+        assert!(Taken::of(&part("roads"), lo, hi).at([20.0, 20.0]));
+        // beyond the edge nothing is free
+        assert!(Taken::of(&part("water_bed"), lo, hi).at([-1.0, 20.0]));
     }
 }

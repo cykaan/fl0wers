@@ -231,6 +231,8 @@ Early (v0.8). This is the first working slice:
 - [x] stalls on open-air markets (`amenity=marketplace` that is no building), guessed: rows facing each other over an aisle, off the roads and paths through the market, at most 160 on one (`--no-guessed-stalls`)
 - [x] bus stops as the map describes them (shelter, bench, bin, the name along the roof), facing the road beside them, once where the map has the stop and its platform or shelter apart; taxi stands face the road, and subway entrances lead down the way their stairs do
 - [x] flower beds (`landuse=flowerbed`) in bloom, three colours to a bed, shrubberies and scrub (`natural=shrubbery`, `scrub`, `heath`) with bushes, off the paths and houses (they were plain grass, or not drawn at all)
+- [x] trees in parks the map has few or none of (144 of the 182 parks over 2,000 m² looked at), guessed: about one on 160 m² of lawn, in groves with open grass between, off paths, water and beds; parks with enough mapped trees are left alone, and none with `--canopy` (`--no-guessed-park-trees`)
+- [x] wild grass on the open ground of levels with water too (the bed under lowered water was taken for something that covers all of it)
 - [x] every kind of street object keeps its own colour (stop signs, hydrants, post boxes and posters took that of whatever was drawn first, often the black of traffic lights)
 - [x] houses get a chimney, as often as is usual in their country, and in the lands of front lawns a garage door where the driveway meets the wall; buildings mapped as garages get their doors on the side of the road (guesses, counted apart; `--no-guessed-house-details`)
 - [x] on a coast the level, and its sea, reach the edge of the area asked for, not only the last thing drawn
