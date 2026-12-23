@@ -253,6 +253,8 @@ pub struct BuildOptions {
     pub nearby_storeys: bool,
     /// Take a guessed roof from the roofs the map gives the buildings nearby (street.rs).
     pub nearby_roofs: bool,
+    /// Turn the ridges of houses built wall to wall along the street (row.rs).
+    pub row_roofs: bool,
     /// Metres per storey.
     pub level_height: f64,
     /// Default tree height in metres.
@@ -390,6 +392,7 @@ impl Default for BuildOptions {
             guess_house_storeys: true,
             nearby_storeys: true,
             nearby_roofs: true,
+            row_roofs: true,
             level_height: 3.0,
             tree_height: 7.0,
             guess_roofs: true,
@@ -3834,6 +3837,7 @@ fn build_map(
             .map(|j| j.depth)
             .unwrap_or(0.0);
         let (mut shape, mut guessed) = (RoofShape::Flat, false);
+        let mut hips_nearby = false;
         if let Some((s, approx)) = t.get("roof:shape").and_then(|v| RoofShape::from_osm(v)) {
             shape = s;
             st.roofs_from_tag += 1;
@@ -3903,6 +3907,7 @@ fn build_map(
             {
                 shape = s;
                 guessed = s != RoofShape::Flat;
+                hips_nearby = s == RoofShape::Hipped;
                 *st.features.entry(crate::street::ROOFS.into()).or_default() += 1;
             } else if let Some((s_, _)) = style_roof {
                 shape = s_;
@@ -3938,9 +3943,44 @@ fn build_map(
             st.roofs_guessed += 1;
         }
 
+        // in a row the ridge runs from neighbour to neighbour, unless the map says how
+        let pitched =
+            shape == RoofShape::Gabled || guessed && !hips_nearby && shape == RoofShape::Hipped;
+        let said = ["roof:orientation", "roof:direction", "roof:ridge"]
+            .iter()
+            .any(|k| t.contains_key(*k));
+        let ridge = (opts.row_roofs
+            && pitched
+            && !said
+            && !worship
+            && crate::row::wells(&c.outer, &c.holes)
+            && ordinary(c, area))
+        .then(|| {
+            crate::row::ridge(&c.outer, &|p| {
+                grid.get(&cell(p[0], p[1])).is_some_and(|v| {
+                    v.iter().any(|&j| {
+                        let o = &cands[j];
+                        j != i
+                            && !o.is_part
+                            && (o.bbox[0]..=o.bbox[2]).contains(&p[0])
+                            && (o.bbox[1]..=o.bbox[3]).contains(&p[1])
+                            && roof::contains(&o.outer, p)
+                    })
+                })
+            })
+        })
+        .flatten();
+        if ridge.is_some() {
+            shape = RoofShape::Gabled;
+            *st.features.entry(crate::row::COUNT.into()).or_default() += 1;
+        }
+
         let mut roof_h = parse_num(t, "roof:height")
             .or_else(|| parse_num(t, "roof:levels").map(|l| l * lh))
             .unwrap_or_else(|| {
+                if let Some(r) = ridge {
+                    return crate::row::height(&c.outer, r);
+                }
                 let plain = c.holes.is_empty() && roof::is_quad(&c.outer);
                 if shape == RoofShape::Hipped && !plain {
                     roof::hip_height(&c.outer, &c.holes)
@@ -3968,7 +4008,11 @@ fn build_map(
                 // pyramid, two thirds of a dome), at least 1.5 m (parapets, roof clutter),
                 // and round to whole storeys: the walls carry exactly that many floors.
                 // (the shape actually built: a sloped roof may fall back on this footprint)
-                let built = roof::shape_on(&c.outer, &c.holes, shape, roof_h);
+                let built = if ridge.is_some() {
+                    shape
+                } else {
+                    roof::shape_on(&c.outer, &c.holes, shape, roof_h)
+                };
                 let roof_mean = roof_h
                     * match built {
                         RoofShape::Flat => 0.0,
@@ -4385,7 +4429,13 @@ fn build_map(
                 0.0
             },
         };
-        let used = roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh);
+        let used = if let Some(r) = ridge.filter(|_| roof_h > 0.01) {
+            let (w, m) = (&mut wall_mesh, &mut roof_mesh);
+            crate::row::saddle(&c.outer, &c.holes, r, min_z, wall_top, roof_h, w, m);
+            shape
+        } else {
+            roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh)
+        };
         // seen from below, a part in the air has an underside (engines draw one side of a face)
         if min_z >= 2.0 && under[i].is_none() && !(shp.sheet > 0.0 && used == RoofShape::Skillion) {
             roof::flat_under(&c.outer, &c.holes, min_z, &mut wall_mesh);
