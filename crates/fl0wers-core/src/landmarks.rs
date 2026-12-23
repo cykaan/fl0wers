@@ -9,6 +9,7 @@
 
 use crate::balyan::Work;
 use crate::mesh::{self, Mesh};
+use crate::monuments::Monument;
 use crate::ortakoy::Shore;
 use crate::osm::Tags;
 use crate::palaces::Palace;
@@ -29,18 +30,25 @@ pub enum Landmark {
     Balyan(Work),
     Shore(Shore),
     RumeliHisari,
+    Monument(Monument),
 }
 
 impl Landmark {
     /// Whether it is drawn in place of the parts the map has, however many: they give its
     /// plan (the opera house) but not its form.
     pub fn over_parts(self) -> bool {
-        self == Landmark::SydneyOpera
+        matches!(
+            self,
+            Landmark::SydneyOpera | Landmark::Monument(Monument::Anitkabir)
+        )
     }
 
     /// Whether it only adds to what the map draws, which stays.
     pub fn adds(self) -> bool {
-        self == Landmark::TajMahal
+        matches!(
+            self,
+            Landmark::TajMahal | Landmark::Monument(Monument::Liberty)
+        )
     }
 
     /// Parts of the map that what it adds stands in for.
@@ -109,14 +117,18 @@ pub fn is_gate(t: &Tags) -> bool {
             .is_some_and(|n| crate::balyan::named(n).is_some_and(gate))
 }
 
-/// Known, but mapped with no `building`: the sea kiosks of Beylerbeyi, museums to the map, and
-/// the fountain of Küçüksu.
+/// Known, but mapped with no `building`: the sea kiosks of Beylerbeyi, museums to the map,
+/// the fountain of Küçüksu, and the Redeemer of Rio.
 pub fn unmarked(t: &Tags) -> bool {
     !t.contains_key("building")
         && (t.contains_key("tourism") || t.contains_key("amenity"))
         && matches!(
             of(t),
-            Some(Landmark::Balyan(Work::SeaKiosk) | Landmark::Shore(Shore::Fountain))
+            Some(
+                Landmark::Balyan(Work::SeaKiosk)
+                    | Landmark::Shore(Shore::Fountain)
+                    | Landmark::Monument(Monument::Redeemer)
+            )
         )
 }
 
@@ -135,10 +147,24 @@ pub fn of(t: &Tags) -> Option<Landmark> {
     if let Some(w) = crate::balyan::named(name) {
         return Some(Landmark::Balyan(w));
     }
+    if name == "Anıtkabir Şeref Holü" {
+        return Some(Landmark::Monument(Monument::Anitkabir));
+    }
+    // (the chapel in the pedestal is what has an outline)
+    if t.get("seamark:name")
+        .is_some_and(|n| n == "Cristo Redentor")
+        && t.get("religion").is_some_and(|r| r == "christian")
+    {
+        return Some(Landmark::Monument(Monument::Redeemer));
+    }
+    if t.get("castle_type").is_some_and(|c| c == "shiro") && t.contains_key("building") {
+        return Some(Landmark::Monument(Monument::Keep));
+    }
     if name == "Mihrişah Sultan Çeşmesi" && t.get("amenity").is_some_and(|a| a == "fountain") {
         return Some(Landmark::Shore(Shore::Fountain));
     }
     match t.get("wikidata")?.as_str() {
+        "Q9202" => Some(Landmark::Monument(Monument::Liberty)),
         "Q90801" => Some(Landmark::RumeliHisari),
         "Q176380" => Some(Landmark::Shore(Shore::Mosque)),
         "Q2073624" => Some(Landmark::Shore(Shore::Mansion)),
@@ -167,6 +193,8 @@ pub struct Site<'a> {
     pub xy: &'a dyn Fn(f64, f64) -> P2,
     /// The height of the ground there.
     pub ground: &'a dyn Fn(P2) -> f64,
+    /// How high it is, where the map says so.
+    pub height: Option<f64>,
 }
 
 /// A part: material name, colour, roughness.
@@ -202,6 +230,7 @@ pub fn build(what: Landmark, site: &Site) -> Option<Built> {
         Landmark::Balyan(w) => crate::balyan::build(w, site),
         Landmark::Shore(w) => crate::ortakoy::build(w, site),
         Landmark::RumeliHisari => crate::forts::rumeli(site),
+        Landmark::Monument(w) => crate::monuments::build(w, site),
     }
 }
 
@@ -1268,6 +1297,7 @@ pub fn unknown_shape(t: &Tags, outer: &[P2]) -> bool {
         inside: &[],
         xy: &|_, _| [0.0, 0.0],
         ground: &|_| 0.0,
+        height: None,
     };
     unmarked(t) && of(t).is_none_or(|w| build(w, &site).is_none())
 }
@@ -1294,6 +1324,7 @@ mod tests {
             inside: &[],
             xy: &|la, lo| [(lo - 44.129) * 85_880.0, (la - 39.5204) * 111_195.0],
             ground: &|_| 0.0,
+            height: None,
         }
     }
 
@@ -1391,6 +1422,7 @@ mod tests {
             inside: &[],
             xy: &|la, lo| [(lo - 151.2151) * 92_400.0, (la + 33.8570) * 111_195.0],
             ground: &|_| 0.0,
+            height: None,
         };
         let b = build(Landmark::SydneyOpera, &at).unwrap();
         // 63 m over ground that is 4 m above the sea

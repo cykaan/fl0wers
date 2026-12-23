@@ -112,7 +112,7 @@ impl Frame {
         })
     }
 
-    fn out(&self) -> P2 {
+    pub fn out(&self) -> P2 {
         [self.u[1], -self.u[0]]
     }
 
@@ -552,8 +552,9 @@ fn sultans_gate(f: &Frame) -> Built {
 
 /// Any arch of triumph on an outline of four sides: one way through, or three in a broad one,
 /// columns between them on both fronts, a cornice and an attic. The sizes of the ways and the
-/// order of the front are from the look of the Roman ones.
-pub fn triumphal(outer: &[P2], height: Option<f64>) -> Option<Built> {
+/// order of the front are from the look of the Roman ones. `equal`: three ways of one size
+/// (Hadrian's gate in Antalya).
+pub fn triumphal(outer: &[P2], height: Option<f64>, equal: bool) -> Option<Built> {
     let f = Frame::over(outer)?;
     let (w, d) = (2.0 * f.long, 2.0 * f.short);
     if !(5.0..60.0).contains(&w) || !(1.5..30.0).contains(&d) {
@@ -567,10 +568,18 @@ pub fn triumphal(outer: &[P2], height: Option<f64>) -> Option<Built> {
     let out = (0.03 * w).min(0.2 * d);
     let (deep, half) = (f.short - out, f.long - 0.5 * out);
     let attic = h * 0.72;
-    let three = w > 16.0 && w > 1.05 * h;
-    let open = if three { 0.125 * w } else { 0.2 * w };
+    let three = equal || w > 16.0 && w > 1.05 * h;
+    let open = match (equal, three) {
+        (true, _) => 0.105 * w,
+        (_, true) => 0.125 * w,
+        _ => 0.2 * w,
+    };
     let spring = (0.55 * h - open).max(0.2 * h);
-    let small = (0.31 * w, 0.065 * w, (0.33 * h - 0.065 * w).max(0.12 * h));
+    let small = if equal {
+        (0.31 * w, open, spring)
+    } else {
+        (0.31 * w, 0.065 * w, (0.33 * h - 0.065 * w).max(0.12 * h))
+    };
     if three {
         // the middle and the two sides, each a wall with its own way
         let edge = open + (small.0 - small.1 - open) / 2.0;
@@ -632,6 +641,28 @@ pub fn triumphal(outer: &[P2], height: Option<f64>) -> Option<Built> {
             h * 0.92,
         );
     }
+    Some(b)
+}
+
+/// The gate of a town in its wall: a plain house of stone with a way through and battlements.
+pub fn town_gate(outer: &[P2], height: Option<f64>) -> Option<Built> {
+    const WALL: Skin = ("landmark_rubble", [0.66, 0.60, 0.51], 0.95);
+    let f = Frame::over(outer)?;
+    let (w, d) = (2.0 * f.long, 2.0 * f.short);
+    if !(4.0..45.0).contains(&w) || !(1.5..30.0).contains(&d) {
+        return None;
+    }
+    let h = height.filter(|h| (4.0..45.0).contains(h)).unwrap_or(9.0);
+    let mut b = Built::default();
+    let open = (0.2 * w).clamp(1.2, 2.4);
+    let spring = (0.5 * h).min(4.2) - 0.4 * open;
+    f.passage(b.of(WALL), f.long, f.short, h, open, spring);
+    for g in [f, f.turned().turned()] {
+        g.arch_band(b.of(WALL), open + 0.1, spring, f.short);
+    }
+    let ring = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)]
+        .map(|(s, t)| f.at(s * f.long, t * f.short));
+    crate::forts::merlons(b.of(WALL), &ring, &|_| h);
     Some(b)
 }
 
@@ -757,6 +788,7 @@ mod tests {
             inside: &[],
             xy: &|_, _| [0.0, 0.0],
             ground: &|_| 0.0,
+            height: None,
         };
         build(what, &site)
     }
@@ -811,7 +843,7 @@ mod tests {
             (25.7, 7.4, 21.0, vec![0.0, 0.31, -0.31], vec![0.19, 0.44]),
             (13.5, 4.75, 15.4, vec![0.0, 0.15], vec![0.3, -0.4]),
         ] {
-            let b = triumphal(&oblong(w, d, 0.0), Some(h)).unwrap();
+            let b = triumphal(&oblong(w, d, 0.0), Some(h), false).unwrap();
             assert!((high(&b) - h as f32).abs() < 1e-3);
             // a wall stands at that place along the front, a man's height up
             let wall = |s: f64| {

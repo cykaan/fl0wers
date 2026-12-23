@@ -326,6 +326,7 @@ mod tests {
             inside: &[],
             xy: &|_, _| [0.0, 0.0],
             ground: &|p| 0.1 * p[1],
+            height: None,
         };
         // (four towers only: not this fortress)
         assert!(rumeli(&site).is_none());

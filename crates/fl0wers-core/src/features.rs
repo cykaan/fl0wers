@@ -2062,6 +2062,24 @@ pub fn build(
         let Some(line) = line_of(&w.refs) else {
             continue;
         };
+        // a single stone with an outline stands: a menhir as a man or higher, a boulder lower
+        if is(t, "natural", &["stone"]) && line.len() > 3 && w.refs.first() == w.refs.last() {
+            let ring = &line[..line.len() - 1];
+            let wide = mesh::signed_area(ring).abs().sqrt();
+            let c = crate::roof::centroid(ring);
+            if wide > 0.4 && in_clip(c) {
+                let set_up = t.contains_key("historic") || t.contains_key("megalith_type");
+                let high = num(t, "height").unwrap_or(if set_up {
+                    (2.0 * wide).clamp(0.8, 4.2)
+                } else {
+                    (0.6 * wide).clamp(0.4, 3.0)
+                });
+                let m = bins.get("stones", "rock", crate::landforms::ROCK, 1.0);
+                crate::monuments::stone(m, ring, gz(c[0], c[1]), high);
+                *f.counts.entry("single stones").or_default() += 1;
+            }
+            continue;
+        }
         if is(t, "natural", &["cliff"]) {
             for piece in cut(line.clone()) {
                 let m = bins.get("cliffs", "rock", crate::landforms::ROCK, 1.0);
@@ -2396,11 +2414,8 @@ pub fn build(
                 let (bin, mat, col) = crate::paving::surface(t);
                 return Some((bin, mat, col, crate::paving::SQUARE, "squares"));
             }
-            if is(
-                t,
-                "natural",
-                &["bare_rock", "scree", "shingle", "rock", "stone"],
-            ) || is(t, "man_made", &["breakwater", "groyne"])
+            if is(t, "natural", &["bare_rock", "scree", "shingle", "rock"])
+                || is(t, "man_made", &["breakwater", "groyne"])
             {
                 return Some((
                     "ground_outcrop",

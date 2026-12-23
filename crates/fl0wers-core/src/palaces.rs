@@ -712,6 +712,7 @@ mod tests {
                 inside: &[],
                 xy: &|_, _| [0.0, 0.0],
                 ground: &|_| 0.0,
+                height: None,
             },
         )
     }
