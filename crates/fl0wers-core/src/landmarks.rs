@@ -422,9 +422,9 @@ fn burj(site: &Site) -> Option<Built> {
 /// square room in the middle, and on it a low fluted dome on a lotus (bharatonline.com;
 /// designingbuildings.co.uk). The kiosks' and the room's sizes are from the look of it.
 fn golden_temple(site: &Site) -> Option<Built> {
-    const MARBLE: Skin = ("landmark_marble", [0.93, 0.91, 0.86], 0.5);
+    const MARBLE: Skin = ("landmark_marble", [0.94, 0.93, 0.90], 0.5);
     const GOLD: Skin = ("landmark_gold", [0.88, 0.66, 0.17], 0.25);
-    const DARK: Skin = ("landmark_opening", [0.32, 0.22, 0.10], 0.6);
+    const DARK: Skin = ("landmark_opening_brown", [0.32, 0.22, 0.10], 0.6);
     const MID: f64 = 4.2;
     const ROOF: f64 = 8.15;
     let ring = site.outer;
@@ -762,7 +762,7 @@ struct Shell {
 fn sydney_opera(site: &Site) -> Option<Built> {
     const TILES: Skin = ("landmark_tiles", [0.95, 0.94, 0.90], 0.35);
     const RIBS: Skin = ("landmark_ribs", [0.72, 0.68, 0.61], 0.8);
-    const GLASS: Skin = ("landmark_glass", [0.33, 0.27, 0.22], 0.15);
+    const GLASS: Skin = ("landmark_glass_bronze", [0.33, 0.27, 0.22], 0.15);
     const GRANITE: Skin = ("landmark_granite", [0.70, 0.58, 0.51], 0.9);
     const DARK: Skin = ("landmark_opening", [0.16, 0.13, 0.11], 0.7);
     const BALL: f64 = 75.2;
@@ -1000,7 +1000,7 @@ fn arch(m: &mut Mesh, c: P2, u: P2, wide: f64, (z0, top): (f64, f64), off: f64) 
 fn taj_mahal(site: &Site) -> Option<Built> {
     const MARBLE: Skin = ("landmark_marble", [0.94, 0.93, 0.90], 0.5);
     const SHADE: Skin = ("landmark_niche", [0.70, 0.69, 0.68], 0.7);
-    const DARK: Skin = ("landmark_opening", [0.36, 0.35, 0.36], 0.7);
+    const DARK: Skin = ("landmark_opening_grey", [0.36, 0.35, 0.36], 0.7);
     const GOLD: Skin = ("landmark_gold", [0.88, 0.66, 0.17], 0.25);
     // the platform the tomb stands on, its own roof, and the frames of the great arches
     const FOOT: f64 = 5.0;
@@ -1277,6 +1277,19 @@ mod tests {
         assert!((top(&b) - 33.1).abs() < 0.1);
         assert!(b.0.iter().any(|(s, _)| s.0 == "landmark_darkstone"));
         assert!(build(Landmark::IshakPasha, &site(&ring, &[])).is_none());
+    }
+
+    /// The scene keys its parts by name: one name, one look, whichever building uses it.
+    #[test]
+    fn a_skin_of_one_name_looks_the_same_everywhere() {
+        let mut seen: std::collections::HashMap<&str, &str> = Default::default();
+        let start = concat!("Skin = (\"", "landmark_");
+        for skin in include_str!("landmarks.rs").split(start).skip(1) {
+            let (name, rest) = skin.split_once('"').unwrap();
+            let look = rest.split_once(';').unwrap().0;
+            assert_eq!(*seen.entry(name).or_insert(look), look, "{name}");
+        }
+        assert!(seen.len() > 15);
     }
 
     #[test]
