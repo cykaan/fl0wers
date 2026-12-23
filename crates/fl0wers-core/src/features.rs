@@ -1664,6 +1664,7 @@ pub fn build(
     extra: &[([f64; 2], Tags)],
     guess_paving: bool,
     guess_tables: bool,
+    guess_stalls: bool,
     low_bridges: Option<f64>,
     claim: &mut dyn FnMut(crate::props::Spot) -> bool,
 ) -> Features {
@@ -3384,7 +3385,7 @@ pub fn build(
         let span = node_id.and_then(|id| line_dir.get(&id).copied());
         simple.push((p, away, t, size, span));
     }
-    if guess_tables {
+    if guess_tables || guess_stalls {
         use crate::terrace::ROOM;
         // what else the map has there: lamps, bins, trees and their like
         let mut kept: Vec<P2> = simple.iter().map(|s| s.0).collect();
@@ -3463,7 +3464,8 @@ pub fn build(
         // the areas drawn for it
         let mut areas: Vec<P2> = Vec::new();
         for w in &osm.ways {
-            if !is(&w.tags, "leisure", &["outdoor_seating"])
+            if !guess_tables
+                || !is(&w.tags, "leisure", &["outdoor_seating"])
                 || w.refs.len() < 4
                 || w.refs.first() != w.refs.last()
             {
@@ -3561,6 +3563,117 @@ pub fn build(
         // (with props switched off none are laid, for want of a model and not of room)
         if none > 0 && laid > 0 {
             f.counts.insert(crate::terrace::NONE, none);
+        }
+        if guess_stalls {
+            // the markets: drawn areas (of one way or several), and points
+            let mut markets: Vec<Vec<crate::market::Place>> = Vec::new();
+            for w in &osm.ways {
+                if w.refs.len() > 3
+                    && w.refs.first() == w.refs.last()
+                    && crate::market::open_air(&w.tags)
+                {
+                    let ring = line_of(&w.refs[..w.refs.len() - 1]);
+                    markets.extend(ring.map(|r| crate::market::over(&r)));
+                }
+            }
+            for r in &osm.relations {
+                if !crate::market::open_air(&r.tags) {
+                    continue;
+                }
+                let outer = r
+                    .members
+                    .iter()
+                    .filter(|m| m.kind == "way" && m.role != "inner")
+                    .filter_map(|m| way_refs.get(&m.id).map(|w| w.to_vec()))
+                    .collect();
+                for ids in crate::build::assemble_rings_pub(outer) {
+                    let ring = line_of(&ids[..ids.len().saturating_sub(1)]);
+                    markets.extend(
+                        ring.filter(|r| r.len() > 2)
+                            .map(|r| crate::market::over(&r)),
+                    );
+                }
+            }
+            for n in osm.nodes.values() {
+                if !crate::market::open_air(&n.tags) {
+                    continue;
+                }
+                let p = proj.xy(n.lat, n.lon);
+                // along the street nearest to it
+                let along = around(p)
+                    .filter_map(|k| streets.get(&k))
+                    .flatten()
+                    .map(|(a, b)| (seg_d(p, *a, *b), *a, *b))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, a, b)| [b[0] - a[0], b[1] - a[1]])
+                    .filter(|d| d[0].hypot(d[1]) > 0.1)
+                    .map_or([1.0, 0.0], |d| {
+                        let l = d[0].hypot(d[1]);
+                        [d[0] / l, d[1] / l]
+                    });
+                markets.push(crate::market::round(p, along));
+            }
+            // paths through a market stay open
+            let mut paths: std::collections::HashMap<(i64, i64), Vec<(P2, P2)>> =
+                Default::default();
+            for w in osm.ways.iter().filter(|w| {
+                !markets.is_empty()
+                    && w.tags.contains_key("highway")
+                    && !is(&w.tags, "area", &["yes"])
+                    && !w.tags.contains_key("tunnel")
+            }) {
+                for s in line_of(&w.refs).unwrap_or_default().windows(2) {
+                    let (a, b) = (key(s[0]), key(s[1]));
+                    for x in a.0.min(b.0)..=a.0.max(b.0) {
+                        for y in a.1.min(b.1)..=a.1.max(b.1) {
+                            paths.entry((x, y)).or_default().push((s[0], s[1]));
+                        }
+                    }
+                }
+            }
+            let mut stalls = crate::market::Stalls::default();
+            let mut n = 0;
+            for places in markets {
+                let all = places.len();
+                let open: Vec<_> = places
+                    .into_iter()
+                    .filter(|(p, _)| {
+                        let r = crate::market::ROOM;
+                        clear(*p, r)
+                            && near_solid(*p, crate::market::OFF_WALLS).is_none()
+                            && around(*p)
+                                .filter_map(|k| paths.get(&k))
+                                .flatten()
+                                .all(|(a, b)| seg_d(*p, *a, *b) > r + 1.0)
+                    })
+                    .collect();
+                let open = crate::market::in_company(open);
+                let mut stand: Vec<crate::market::Place> = crate::market::thin(open);
+                // (two markets on one square)
+                stand.retain(|(p, _)| !room.crowded(*p, crate::market::ROOM, 0.1));
+                // built over but for a corner or two: a bazaar of shops
+                if stand.len() < 3 || all > 60 && stand.len() * 12 < all.min(crate::market::MOST) {
+                    continue;
+                }
+                for (p, out) in stand {
+                    room.take(p, crate::market::ROOM);
+                    stalls.add((p, out), gz(p[0], p[1]));
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                f.counts.insert(crate::market::COUNT, n);
+                use crate::market::{CLOTH, WARES, WOOD};
+                bins.get("market_stalls", WOOD.0, WOOD.1, 0.85)
+                    .append(&stalls.wood);
+                for (list, made) in [(WARES, stalls.wares), (CLOTH, stalls.cloth)] {
+                    for ((name, colour), m) in list.into_iter().zip(made) {
+                        if !m.indices.is_empty() {
+                            bins.get(name, name, colour, 0.8).append(&m);
+                        }
+                    }
+                }
+            }
         }
     }
     // Pass 2: the simple shapes, except where a prop already stands.

@@ -398,8 +398,14 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
         "railing_metal" | "street_metal" | "shelter_metal" | "rail_steel" | "pylon_steel"
         | "wire" | "play_red" => "celik".into(),
         "play_yellow" | "play_blue" => "pano".into(),
-        p if p.starts_with("shop_paint") => "pano".into(),
-        "sign_paint" | "kiosk_paint" | "shop_lettering" => "pano".into(),
+        // (each colour a section of its own: signs and awnings are told apart by it)
+        p if ["shop_paint", "shop_lettering", "stall_cloth", "goods_"]
+            .iter()
+            .any(|k| p.starts_with(k)) =>
+        {
+            format!("pano_{p}")
+        }
+        "sign_paint" | "kiosk_paint" => "pano".into(),
         _ => m.to_string(),
     }
 }
@@ -407,7 +413,7 @@ fn section_for(material: &str, colour: [f32; 3]) -> String {
 /// The family a section's texture is picked by, where many sections share one: their colours
 /// tell them apart, so two of one family and one colour are the same section.
 fn family(section: &str) -> Option<&'static str> {
-    ["cati_", "prop_", "duvar_walls"]
+    ["cati_", "prop_", "pano_", "duvar_walls"]
         .into_iter()
         .find(|f| section.starts_with(f) && section != "duvar_walls_ruin")
 }
@@ -1356,6 +1362,22 @@ mod tests {
         ] {
             assert_eq!(section_for(m, [0.5, 0.5, 0.5]), want, "{m}");
         }
+    }
+
+    #[test]
+    fn signs_awnings_and_wares_keep_their_colours() {
+        let names: std::collections::BTreeSet<String> = crate::shops::PAINTS
+            .iter()
+            .map(|(n, c)| (format!("shop_paint_{n}"), *c))
+            .chain(
+                (crate::market::WARES.iter())
+                    .chain(&crate::market::CLOTH)
+                    .map(|(n, c)| (n.to_string(), *c)),
+            )
+            .map(|(n, c)| section_for(&n, c))
+            .collect();
+        assert_eq!(names.len(), 20);
+        assert!(names.iter().all(|n| family(n) == Some("pano_")));
     }
 
     #[test]

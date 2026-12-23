@@ -228,6 +228,7 @@ Early (v0.8). This is the first working slice:
 - [x] dormers on the pitched roofs of town buildings of three storeys and more, guessed, as common as in the country (none where the map says `roof:levels=0`; `--no-guessed-dormers`)
 - [x] shops, cafes and banks mapped as points get a front of their own in the street wall nearest to them, with a door, a sign as long as their name and, for some trades, an awning (place, trade and name from the map, looks guessed; not those on other floors or empty; `--no-guessed-shop-fronts`)
 - [x] rows of tables with umbrellas before cafes and restaurants that have `outdoor_seating=*`, and on `leisure=outdoor_seating` areas, off the carriageway and clear of what the map has there (how many is a guess unless the map counts the seats; `--no-guessed-tables`)
+- [x] stalls on open-air markets (`amenity=marketplace` that is no building), guessed: rows facing each other over an aisle, off the roads and paths through the market, at most 160 on one (`--no-guessed-stalls`)
 - [x] houses get a chimney, as often as is usual in their country, and in the lands of front lawns a garage door where the driveway meets the wall; buildings mapped as garages get their doors on the side of the road (guesses, counted apart; `--no-guessed-house-details`)
 - [x] on a coast the level, and its sea, reach the edge of the area asked for, not only the last thing drawn
 - [x] outlines that satellite footprint data (Microsoft) gives for bridges over water are left out
