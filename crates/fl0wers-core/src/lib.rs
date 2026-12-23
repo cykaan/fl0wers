@@ -43,6 +43,7 @@ pub mod lattice;
 mod leaning;
 mod market;
 pub mod mesh;
+mod monuments;
 pub mod openings;
 mod ortakoy;
 pub mod osm;

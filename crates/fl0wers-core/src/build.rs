@@ -2379,6 +2379,78 @@ fn build_map(
         }
     }
 
+    let keeps: Vec<P2> = cands
+        .iter()
+        .filter(|c| c.tags.get("castle_type").is_some_and(|k| k == "shiro"))
+        .filter(|c| c.tags.contains_key("building") && c.outer.len() > 2)
+        .map(|c| roof::centroid(&c.outer))
+        .collect();
+    for c in cands.iter_mut().filter(|c| !c.is_part && !c.laid) {
+        let t = &mut c.tags;
+        let is = |t: &Tags, k: &str, v: &[&str]| t.get(k).is_some_and(|x| v.contains(&x.as_str()));
+        let no_height = !t.contains_key("height") && !t.contains_key("building:levels");
+        // walls that still stand, and no roof (Machu Picchu)
+        if (is(t, "building", &["ruins"]) || is(t, "ruins", &["yes"]))
+            && no_height
+            && c.holes.is_empty()
+        {
+            let within = crate::skeleton::roof(&c.outer, &[], 0.7);
+            if let Some([ring]) = within.as_ref().map(|r| &r.top[..]) {
+                if mesh::signed_area(ring) > 4.0 {
+                    let mut hole = ring.clone();
+                    hole.reverse();
+                    c.holes.push(hole);
+                    t.insert("height".into(), "2.8".into());
+                    t.insert("windows".into(), "no".into());
+                    t.insert("roof:shape".into(), "flat".into());
+                    *st.features
+                        .entry("ruins, their walls without a roof".into())
+                        .or_default() += 1;
+                }
+            }
+        }
+        // a monument has no rooms (Queen Victoria's in London)
+        if is(t, "historic", &["monument", "memorial"])
+            && is(t, "building", &["yes", "monument", "memorial"])
+            && !is(t, "tourism", &["museum", "gallery"])
+            && !t.contains_key("building:levels")
+            && !t.contains_key("amenity")
+            && mesh::signed_area(&c.outer).abs() < 500.0
+        {
+            t.entry("windows".into()).or_insert_with(|| "no".into());
+            t.entry("roof:shape".into())
+                .or_insert_with(|| "flat".into());
+        }
+        // the towers and galleries on the walls of a Japanese castle (yagura) and whatever
+        // else stands by the keep: two white storeys under tiles
+        let by_keep = || {
+            let q = roof::centroid(&c.outer);
+            keeps
+                .iter()
+                .any(|k| (k[0] - q[0]).hypot(k[1] - q[1]) < 80.0)
+        };
+        if no_height
+            && is(t, "building", &["yes"])
+            && (t.get("name").is_some_and(|n| n.contains('櫓')) || by_keep())
+        {
+            for (k, v) in [
+                ("height", "7.5"),
+                ("building:colour", "#ecebe6"),
+                ("roof:colour", "#5c636b"),
+                ("roof:shape", "hipped"),
+            ] {
+                t.entry(k.into()).or_insert_with(|| v.into());
+            }
+        }
+        // the pyramids of Egypt are of the stone of the desert, not of bright brick
+        if is(t, "historic:civilization", &["ancient_egyptian"])
+            && is(t, "roof:shape", &["pyramidal"])
+        {
+            t.insert("roof:colour".into(), "#cdb58a".into());
+            t.insert("building:colour".into(), "#cdb58a".into());
+        }
+    }
+
     // fortresses and towers of defence: bare stone, flat, with battlements (forts.rs)
     let mut fort = vec![false; cands.len()];
     for (c, fort) in cands.iter_mut().zip(&mut fort) {
@@ -2522,6 +2594,27 @@ fn build_map(
             has_parts[i] = false;
             *st.features
                 .entry("buildings drawn whole, as their parts cover less than half".into())
+                .or_default() += 1;
+        }
+    }
+
+    // A tower of which the map has only the top as parts, all of them high in the air (Giotto's
+    // campanile): the outline is its body, up to the lowest of them.
+    for i in 0..cands.len() {
+        if !has_parts[i] || parts_in[i].iter().any(|&p| cands[p].laid) {
+            continue;
+        }
+        let low = parts_in[i]
+            .iter()
+            .map(|&p| parse_num(&cands[p].tags, "min_height").unwrap_or(0.0))
+            .fold(f64::MAX, f64::min);
+        let top = parse_num(&cands[i].tags, "height").unwrap_or(0.0);
+        if low >= 8.0 && low > 0.4 * top && low <= top + 1.0 {
+            has_parts[i] = false;
+            cands[i].tags.insert("height".into(), format!("{low:.2}"));
+            cands[i].tags.insert("roof:shape".into(), "flat".into());
+            *st.features
+                .entry("towers drawn up to the parts at their top".into())
                 .or_default() += 1;
         }
     }
@@ -2758,17 +2851,24 @@ fn build_map(
         let c = &cands[i];
         let Some(what) = crate::landmarks::of(&c.tags) else {
             // an arch of triumph is there to walk through, whichever it is
-            let arch = c
-                .tags
-                .get("building")
-                .is_some_and(|b| b == "triumphal_arch");
+            // (three ways of one size in Hadrian's gate, a building of no kind to the map)
+            let is = |k: &str, v: &str| c.tags.get(k).is_some_and(|x| x == v);
+            let hadrian = is("wikidata", "Q1283114");
+            let arch = is("building", "triumphal_arch") || hadrian;
+            let gate = is("historic", "city_gate") || is("building", "city_gate");
             if opts.known_landmarks
-                && arch
+                && (arch || gate)
                 && !c.is_part
                 && parts_in[i].is_empty()
                 && c.holes.is_empty()
+                && !in_famous[i]
             {
-                famous[i] = crate::balyan::triumphal(&c.outer, parse_num(&c.tags, "height"));
+                let h = parse_num(&c.tags, "height").or(hadrian.then_some(8.5));
+                famous[i] = if arch {
+                    crate::balyan::triumphal(&c.outer, h, hadrian)
+                } else {
+                    crate::balyan::town_gate(&c.outer, h)
+                };
                 arches[i] = famous[i].is_some();
             }
             continue;
@@ -2803,6 +2903,7 @@ fn build_map(
             inside: &inside,
             xy: &|la, lo| proj.xy(la, lo),
             ground: &|p| gz(p[0], p[1]),
+            height: parse_num(&c.tags, "height"),
         };
         let built = crate::landmarks::build(what, &site);
         if what.adds() {
@@ -4541,7 +4642,7 @@ fn build_map(
                 bins.get(mat(skin.0, skin.1, skin.2)).append(&m);
             }
             let kind = if arches[i] {
-                "arches of triumph with their ways through"
+                "arches of triumph and town gates with their ways through"
             } else {
                 crate::landmarks::COUNT
             };
@@ -6894,6 +6995,67 @@ mod tests {
     }
 
     use super::*;
+
+    /// A map of rectangles: middle (m east, m north), half width and depth, tags.
+    #[allow(clippy::type_complexity)]
+    fn counts(things: &[([f64; 4], &[(&str, &str)])]) -> Stats {
+        let dlat = 1.0 / 111_195.0;
+        let dlon = 1.0 / (111_195.0 * 38.35f64.to_radians().cos());
+        let (mut nodes, mut ways, mut id) = (String::new(), String::new(), 1);
+        for ([x, y, w, d], tags) in things {
+            let first = id;
+            for (s, t) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let (la, lo) = (38.35 + (y + t * d) * dlat, 38.31 + (x + s * w) * dlon);
+                nodes += &format!(r#"<node id="{id}" lat="{la}" lon="{lo}"/>"#);
+                id += 1;
+            }
+            ways += &format!(r#"<way id="{}">"#, 1000 + id);
+            for k in 0..5 {
+                ways += &format!(r#"<nd ref="{}"/>"#, first + k % 4);
+            }
+            for (k, v) in *tags {
+                ways += &format!(r#"<tag k="{k}" v="{v}"/>"#);
+            }
+            ways += "</way>";
+        }
+        let xml = format!("<osm>{nodes}{ways}</osm>");
+        crate::build_from_osm(&xml, &Default::default()).unwrap().1
+    }
+
+    #[test]
+    fn a_tower_mapped_only_at_its_top_has_a_body() {
+        let tower = [("building", "yes"), ("man_made", "tower"), ("height", "85")];
+        let top = |z| {
+            [
+                ("building:part", "yes"),
+                ("height", "85"),
+                ("min_height", z),
+            ]
+        };
+        let towers = "towers drawn up to the parts at their top";
+        let map = |z| {
+            let t = top(z);
+            counts(&[([0.0, 0.0, 7.0, 7.0], &tower), ([0.0, 0.0, 6.5, 6.5], &t)])
+        };
+        assert_eq!(map("80").features.get(towers), Some(&1));
+        // a part that comes down near the ground is the body itself
+        assert_eq!(map("3").features.get(towers), None);
+    }
+
+    #[test]
+    fn ruins_stand_without_a_roof_and_stones_stand_up() {
+        let ruin = [("building", "ruins")];
+        let known = [("building", "ruins"), ("height", "9")];
+        let stone = [("natural", "stone")];
+        let st = counts(&[
+            ([0.0, 0.0, 6.0, 5.0], &ruin),
+            ([40.0, 0.0, 6.0, 5.0], &known),
+            ([20.0, 0.0, 0.8, 0.5], &stone),
+        ]);
+        let n = |k: &str| st.features.get(k).copied();
+        assert_eq!(n("ruins, their walls without a roof"), Some(1));
+        assert_eq!(n("single stones"), Some(1));
+    }
 
     #[test]
     fn clip_line_cuts_at_the_square() {
