@@ -27,8 +27,8 @@ pub struct Dormers {
     pub count: usize,
 }
 
-/// Dormers along the walls that the roof slopes up from. `free`: does this wall (its middle and
-/// direction outwards) look onto open ground? `apart`: from one to the next, about.
+/// Dormers along the walls that the roof slopes up from. `free`: does the wall look onto
+/// open ground here (a point on it, and the direction outwards)? `apart`: from one to the next, about.
 pub fn along(
     outer: &[P2],
     roof: &Mesh,
@@ -49,15 +49,15 @@ pub fn along(
         }
         let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
         let out = [u[1], -u[0]];
-        if !free([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], out) {
-            continue;
-        }
         // `s` along the wall, `x` in from it
         let at = |s: f64, x: f64| [a[0] + u[0] * s - out[0] * x, a[1] + u[1] * s - out[1] * x];
         let slope = |s: f64, x: f64| roof_at(roof, at(s, x));
         let bays = ((l - 1.0) / apart).floor().max(1.0);
         for bay in 0..bays as usize {
             let s = l / 2.0 + (bay as f64 - (bays - 1.0) / 2.0) * apart;
+            if !free(at(s, 0.0), out) {
+                continue;
+            }
             let (Some(z1), Some(z2)) = (slope(s, 0.2), slope(s, 0.6)) else {
                 continue;
             };
@@ -169,6 +169,8 @@ mod tests {
         for (p, n) in all.glass.positions.iter().zip(&all.glass.normals) {
             assert!((p[1] - 6.0) * n[1] > 0.0);
         }
+        // a neighbour against part of a wall
+        assert_eq!(run(3.5, &|p, o| o[1] > 0.0 || p[0] < 8.0).count, 6);
         // smaller ones in a lower roof
         let low = run(2.45, &|_, _| true);
         assert_eq!(low.count, 8);
