@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn tables_stand_before_the_cafe_off_the_road() {
         // a cafe in a house 60 m long, the street 9 m or 4 m before it
-        let run = |street: f64, on: bool| {
+        let run_at = |at: P2, street: f64, on: bool| {
             let mut map = String::from("<osm version=\"0.6\">");
             let mut node = |id: usize, x: f64, y: f64, tags: &str| {
                 map += &format!(
@@ -163,8 +163,8 @@ mod tests {
             node(12, 80.0, -street, "");
             node(
                 21,
-                30.0,
-                4.0,
+                at[0],
+                at[1],
                 "<tag k=\"amenity\" v=\"cafe\"/><tag k=\"outdoor_seating\" v=\"yes\"/>\
                  <tag k=\"outdoor_seating:capacity\" v=\"20\"/>",
             );
@@ -192,11 +192,17 @@ mod tests {
                 .flat_map(|s| s.instances.iter().map(|i| i.pos))
                 .collect::<Vec<_>>()
         };
+        let run = |street: f64, on: bool| run_at([30.0, 4.0], street, on);
         let wide = run(9.0, true);
         assert_eq!(wide.len(), 5);
         // in one row along the wall
         assert!(wide.iter().all(|p| (p[1] - wide[0][1]).abs() < 0.05));
         assert_eq!(run(9.0, false).len(), 1);
+        // mapped just outside the wall, wherever along it: before the wall all the same
+        for x in 0..12 {
+            let n = run_at([4.0 + 4.6 * x as f64, -0.7], 9.0, true).len();
+            assert!(n >= 3, "{x}: {n}");
+        }
         // the road runs along the wall: nowhere to sit
         assert_eq!(run(3.2, true).len(), 0);
     }

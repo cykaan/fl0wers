@@ -3489,7 +3489,13 @@ pub fn build(
             }
             // the wall nearest to it with a street before it
             let mut best: Option<(f64, P2, P2)> = None;
-            for i in bgrid.get(&key(p)).into_iter().flatten() {
+            // (its wall may be in the next cell; a building in several is looked at once)
+            let near: std::collections::BTreeSet<usize> = around(p)
+                .filter_map(|k| bgrid.get(&k))
+                .flatten()
+                .copied()
+                .collect();
+            for i in &near {
                 let r = &bld[*i];
                 if !inside(r, p)
                     && !(0..r.len()).any(|k| seg_d(p, r[k], r[(k + 1) % r.len()]) < 4.0)
