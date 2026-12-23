@@ -2762,7 +2762,12 @@ fn build_map(
                 .tags
                 .get("building")
                 .is_some_and(|b| b == "triumphal_arch");
-            if arch && !c.is_part && parts_in[i].is_empty() && c.holes.is_empty() {
+            if opts.known_landmarks
+                && arch
+                && !c.is_part
+                && parts_in[i].is_empty()
+                && c.holes.is_empty()
+            {
                 famous[i] = crate::balyan::triumphal(&c.outer, parse_num(&c.tags, "height"));
                 arches[i] = famous[i].is_some();
             }
