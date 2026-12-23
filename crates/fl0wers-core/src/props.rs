@@ -1336,6 +1336,7 @@ impl<'a> Placer<'a> {
                 z = z.min((self.ground)(q[0] as f64, q[1] as f64));
             }
         }
+        let i = self.umbrella(i, &s.osm);
         self.sets[i].instances.push(PropInstance {
             pos: [s.p[0], s.p[1], z],
             yaw,
@@ -1343,6 +1344,43 @@ impl<'a> Placer<'a> {
         });
         *self.report.placed.entry(rule.name.clone()).or_default() += 1;
         true
+    }
+
+    /// The tables of one place have umbrellas of one colour, which differs from place to place:
+    /// the set of that colour, made from the red one when first asked for.
+    fn umbrella(&mut self, i: usize, osm: &str) -> usize {
+        const CLOTH: [(&str, [f32; 3]); 3] = [
+            ("cream", [0.90, 0.86, 0.75]),
+            ("green", [0.16, 0.38, 0.27]),
+            ("blue", [0.20, 0.34, 0.52]),
+        ];
+        let key = osm.bytes().fold(7u64, |h, b| {
+            (h ^ b as u64).wrapping_mul(0x100_0000_01b3).rotate_left(5)
+        });
+        // cream is as common as red
+        let pick = [None, None, Some(0), Some(0), Some(1), Some(2)][(key >> 7) as usize % 6];
+        let (Some(k), true) = (pick, self.sets[i].rule == "masa_takimi") else {
+            return i;
+        };
+        let (cloth, c) = CLOTH[k];
+        let name = format!("{}_{cloth}", self.sets[i].name);
+        if let Some(j) = self.sets.iter().position(|s| s.name == name) {
+            return j;
+        }
+        let mut set = self.sets[i].clone();
+        set.name = name;
+        set.instances.clear();
+        for p in &mut set.parts {
+            if p.material.name.starts_with("semsiye") {
+                p.material.name = format!("semsiye_{cloth}");
+                p.material.color = c;
+                p.gltf_material["name"] = p.material.name.clone().into();
+                p.gltf_material["pbrMetallicRoughness"]["baseColorFactor"] =
+                    serde_json::json!([c[0], c[1], c[2], 1.0]);
+            }
+        }
+        self.sets.push(set);
+        self.sets.len() - 1
     }
 
     pub fn finish(self) -> (Vec<PropSet>, Report) {

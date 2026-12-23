@@ -94,6 +94,7 @@ OPTIONS:
       --no-guessed-mosques    leave great Turkish mosques mapped as an outline a plain
                               block (otherwise: arcaded court, stepped hall, half domes;
                               rows of domes on the oldest)
+      --no-guessed-tables     one set of tables for each cafe with seating outside, not rows of them
       --no-guessed-shop-fronts  no fronts with sign and awning for the shops mapped as points
       --no-guessed-dormers    leave out the dormers on the pitched roofs of town buildings
       --no-row-roofs          keep the ridge along the longer side in houses built wall to wall
@@ -747,6 +748,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "--no-guessed-big-roofs" => opts.guess_big_roofs = false,
             "--low-bridges" => opts.low_bridges = true,
             "--no-known-leans" => opts.known_leans = false,
+            "--no-guessed-tables" => opts.guess_tables = false,
             "--no-guessed-shop-fronts" => opts.guess_shop_fronts = false,
             "--no-guessed-dormers" => opts.guess_dormers = false,
             "--no-row-roofs" => opts.row_roofs = false,

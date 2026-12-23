@@ -67,6 +67,7 @@ mod street;
 pub mod style;
 pub mod substation;
 pub mod switches;
+mod terrace;
 pub mod terrain;
 pub mod theatres;
 pub mod towers;
