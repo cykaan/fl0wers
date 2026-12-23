@@ -2282,16 +2282,20 @@ fn build_map(
             .map(|c| c.outer.clone());
         if let Some(outer) = whole {
             let mid = roof::centroid(&outer);
+            let mut skinned = 0;
             for c in cands.iter_mut().filter(|c| c.is_part) {
                 let p = roof::centroid(&c.outer);
                 if roof::contains(&outer, p) {
                     let out = (p[0] - mid[0]).atan2(p[1] - mid[1]);
                     crate::landmarks::skin(&c.outer, out, &mut c.tags);
+                    skinned += 1;
                 }
             }
-            *st.features
-                .entry(crate::landmarks::COUNT.into())
-                .or_default() += 1;
+            if skinned > 0 {
+                *st.features
+                    .entry(crate::landmarks::COUNT.into())
+                    .or_default() += 1;
+            }
         }
     }
 

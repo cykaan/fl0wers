@@ -57,7 +57,7 @@ pub fn skin(ring: &[P2], out: f64, t: &mut Tags) {
         t.entry(k.into()).or_insert(v);
     };
     put("windows", "no".into());
-    if roof::simplify(ring).len() <= 7 {
+    if is_square(ring) {
         put("building:colour", "#d3bd94".into());
         put("roof:colour", "#b9ab90".into());
     } else {
@@ -71,6 +71,27 @@ pub fn skin(ring: &[P2], out: f64, t: &mut Tags) {
             format!("{:.0}", out.to_degrees().rem_euclid(360.0)),
         );
     }
+}
+
+/// Whether nearly all of an outline runs along or across its longest wall, however many corners
+/// it was traced with.
+fn is_square(ring: &[P2]) -> bool {
+    let ring = roof::simplify(ring);
+    let n = ring.len();
+    let sides: Vec<(P2, f64)> = (0..n).map(|k| unit(ring[k], ring[(k + 1) % n])).collect();
+    let Some((u, _)) = sides.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+        return false;
+    };
+    let (mut all, mut squared) = (0.0, 0.0);
+    for (v, l) in &sides {
+        all += l;
+        let (c, s) = (u[0] * v[0] + u[1] * v[1], u[0] * v[1] - u[1] * v[0]);
+        // (within 8 degrees)
+        if c.abs().min(s.abs()) < 0.14 {
+            squared += l;
+        }
+    }
+    squared > 0.8 * all
 }
 
 pub fn of(t: &Tags) -> Option<Landmark> {
@@ -832,17 +853,16 @@ fn sydney_opera(site: &Site) -> Option<Built> {
                 along(p, sub(c, p), thick / BALL).map(|v| v as f32)
             };
             let m = b.of(if thick > 0.0 { RIBS } else { TILES });
-            for i in 0..grid.len() - 1 {
-                for j in 0..grid[i].len() - 1 {
-                    let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
-                    let n = mesh::normal(q[0], q[2], q[3]);
-                    let out = sub(grid[i][j], c);
-                    let faces_out = (0..3).map(|k| n[k] as f64 * out[k]).sum::<f64>() > 0.0;
-                    if faces_out == (thick == 0.0) {
-                        m.quad(q[0], q[1], q[2], q[3]);
-                    } else {
-                        m.quad(q[3], q[2], q[1], q[0]);
-                    }
+            let (rows, columns) = (grid.len() - 1, grid[0].len() - 1);
+            for (i, j) in (0..rows).flat_map(|i| (0..columns).map(move |j| (i, j))) {
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                let n = mesh::normal(q[0], q[2], q[3]);
+                let out = sub(grid[i][j], c);
+                let faces_out = (0..3).map(|k| n[k] as f64 * out[k]).sum::<f64>() > 0.0;
+                if faces_out == (thick == 0.0) {
+                    m.quad(q[0], q[1], q[2], q[3]);
+                } else {
+                    m.quad(q[3], q[2], q[1], q[0]);
                 }
             }
         }
@@ -1312,6 +1332,19 @@ mod tests {
         let square = [[0.0, 0.0], [9.0, 0.0], [9.0, 9.0], [0.0, 9.0]];
         skin(&square, 1.0, &mut t);
         assert!(!t.contains_key("roof:shape"));
+        // a petal traced with six corners is still curved, a hall with eight still square
+        assert!(!is_square(&roof::circle([0.0, 0.0], 12.0, 6)));
+        let hall = [
+            [0.0, 0.0],
+            [6.0, 0.0],
+            [6.0, 1.0],
+            [12.0, 1.0],
+            [12.0, 9.0],
+            [5.0, 9.0],
+            [5.0, 7.0],
+            [0.0, 7.0],
+        ];
+        assert!(is_square(&hall));
         // what the map says stays
         assert_eq!(t["building:colour"], "red");
     }
