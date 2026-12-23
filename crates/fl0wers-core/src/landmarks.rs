@@ -1255,8 +1255,30 @@ fn galata_tower(site: &Site) -> Option<Built> {
     Some(b)
 }
 
+/// `unmarked`, but with an outline that its builder does not take.
+pub fn unknown_shape(t: &Tags, outer: &[P2]) -> bool {
+    let site = Site {
+        outer,
+        holes: &[],
+        inside: &[],
+        xy: &|_, _| [0.0, 0.0],
+    };
+    unmarked(t) && of(t).is_none_or(|w| build(w, &site).is_none())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_fountain_of_another_size_is_no_house() {
+        let t: Tags = [("name", "Mihrişah Sultan Çeşmesi"), ("amenity", "fountain")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+        let square = |a: f64| [[0.0, 0.0], [a, 0.0], [a, a], [0.0, a]];
+        assert!(unmarked(&t));
+        assert!(!unknown_shape(&t, &square(5.5)));
+        assert!(unknown_shape(&t, &square(12.0)));
+    }
+
     use super::*;
 
     fn site<'a>(outer: &'a [P2], holes: &'a [Vec<P2>]) -> Site<'a> {

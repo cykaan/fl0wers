@@ -1902,10 +1902,22 @@ fn build_map(
             tags: t.clone(),
         })
     };
+    // famous ones that are no building to the map, where the outline is what we know by that name
+    // (any other stays what the map says it is, everywhere)
+    let known: std::collections::HashSet<&String> = osm
+        .ways
+        .iter()
+        .filter(|w| opts.known_landmarks && crate::landmarks::unmarked(&w.tags))
+        .filter(|w| {
+            ring_over(&w.refs, true, 1.0)
+                .is_some_and(|o| !crate::landmarks::unknown_shape(&w.tags, &o))
+        })
+        .filter_map(|w| w.tags.get("name"))
+        .collect();
     let is_bld = |t: &Tags| {
         (t.contains_key("building")
             || t.contains_key("building:part")
-            || opts.known_landmarks && crate::landmarks::unmarked(t))
+            || t.get("name").is_some_and(|n| known.contains(n)) && crate::landmarks::unmarked(t))
             && !underground(t)
     };
     let ways_by_id: BTreeMap<i64, &crate::osm::Way> = osm.ways.iter().map(|w| (w.id, w)).collect();
