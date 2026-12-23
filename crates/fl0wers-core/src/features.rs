@@ -3812,14 +3812,14 @@ pub fn build(
             let stop = crate::busstop::is_stop(t);
             let roofed = !stop || t.get("shelter").is_some_and(|v| v == "yes");
             // (its bin may be in the map by itself)
-            let own_bin = !osm.nodes.values().any(|n| {
+            let basket_near = osm.nodes.values().any(|n| {
                 is(&n.tags, "amenity", &["waste_basket"]) && {
                     let q = proj.xy(n.lat, n.lon);
                     (p[0] - q[0]).hypot(p[1] - q[1]) < 7.0
                 }
             });
             let mut t = t.clone();
-            if !own_bin {
+            if basket_near {
                 t.remove("bin");
             }
             let m = crate::busstop::draw(&t, p, yaw, g, roofed, stop);

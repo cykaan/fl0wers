@@ -50,7 +50,7 @@ pub fn doubles(all: &[(P2, &Tags)], apart: &dyn Fn(P2, P2) -> bool) -> Vec<Optio
                 again = Some(Again::Nothing);
                 break;
             }
-            if roofed(t) && roofed(o) {
+            if is_shelter(o) && roofed(t) {
                 again = Some(if is_shelter(t) {
                     Again::Nothing
                 } else {
@@ -279,6 +279,9 @@ mod tests {
             run(&[([0.0, 0.0], &pole), ([6.0, 0.0], &shelter)]),
             [None, None]
         );
+        // two stops one after the other, each with its shelter
+        let two = [([0.0, 0.0], &platform), ([8.0, 0.0], &platform)];
+        assert_eq!(run(&two), [None, None]);
         // across the street, or further on, is another stop
         assert_eq!(
             run(&[([0.0, 0.0], &pole), ([30.0, 0.0], &platform)]),
