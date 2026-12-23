@@ -3952,29 +3952,33 @@ fn build_map(
         let said = ["roof:orientation", "roof:direction", "roof:ridge"]
             .iter()
             .any(|k| t.contains_key(*k));
-        let ridge = (opts.row_roofs
-            && pitched
-            && !said
-            && !worship
-            && crate::row::wells(&c.outer, &c.holes)
-            && ordinary(c, area))
-        .then(|| {
-            crate::row::ridge(&c.outer, &|p| {
-                grid.get(&cell(p[0], p[1])).is_some_and(|v| {
-                    v.iter().any(|&j| {
-                        let o = &cands[j];
-                        j != i
-                            && !o.is_part
-                            && (o.bbox[0]..=o.bbox[2]).contains(&p[0])
-                            && (o.bbox[1]..=o.bbox[3]).contains(&p[1])
-                            && roof::contains(&o.outer, p)
-                    })
+        let in_row = opts.row_roofs && pitched && !said && !worship && ordinary(c, area);
+        let joined = |p: P2| {
+            grid.get(&cell(p[0], p[1])).is_some_and(|v| {
+                v.iter().any(|&j| {
+                    let o = &cands[j];
+                    j != i
+                        && !o.is_part
+                        && (o.bbox[0]..=o.bbox[2]).contains(&p[0])
+                        && (o.bbox[1]..=o.bbox[3]).contains(&p[1])
+                        && roof::contains(&o.outer, p)
                 })
             })
-        })
-        .flatten();
-        if ridge.is_some() {
-            shape = RoofShape::Gabled;
+        };
+        let ridge = (in_row && crate::row::wells(&c.outer, &c.holes))
+            .then(|| crate::row::ridge(&c.outer, &joined))
+            .flatten();
+        // round a corner or with wings: up to the neighbours at the end of each
+        let wings = (in_row && ridge.is_none())
+            .then(|| crate::row::ends(&c.outer, &joined))
+            .flatten()
+            .and_then(|e| crate::row::Wings::new(&c.outer, &c.holes, &e));
+        if ridge.is_some() || wings.is_some() {
+            shape = if ridge.is_some() {
+                RoofShape::Gabled
+            } else {
+                RoofShape::Hipped
+            };
             *st.features.entry(crate::row::COUNT.into()).or_default() += 1;
         }
 
@@ -3983,6 +3987,9 @@ fn build_map(
             .unwrap_or_else(|| {
                 if let Some(r) = ridge {
                     return crate::row::height(&c.outer, r);
+                }
+                if let Some(w) = &wings {
+                    return w.height();
                 }
                 let plain = c.holes.is_empty() && roof::is_quad(&c.outer);
                 if shape == RoofShape::Hipped && !plain {
@@ -4011,7 +4018,7 @@ fn build_map(
                 // pyramid, two thirds of a dome), at least 1.5 m (parapets, roof clutter),
                 // and round to whole storeys: the walls carry exactly that many floors.
                 // (the shape actually built: a sloped roof may fall back on this footprint)
-                let built = if ridge.is_some() {
+                let built = if ridge.is_some() || wings.is_some() {
                     shape
                 } else {
                     roof::shape_on(&c.outer, &c.holes, shape, roof_h)
@@ -4435,6 +4442,10 @@ fn build_map(
         let used = if let Some(r) = ridge.filter(|_| roof_h > 0.01) {
             let (w, m) = (&mut wall_mesh, &mut roof_mesh);
             crate::row::saddle(&c.outer, &c.holes, r, min_z, wall_top, roof_h, w, m);
+            shape
+        } else if let Some(g) = wings.as_ref().filter(|_| roof_h > 0.01) {
+            let (w, m) = (&mut wall_mesh, &mut roof_mesh);
+            g.build(&c.outer, &c.holes, min_z, wall_top, roof_h, w, m);
             shape
         } else {
             roof::build_shape(&shp, &mut wall_mesh, &mut roof_mesh)
