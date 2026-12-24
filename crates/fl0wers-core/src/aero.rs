@@ -154,7 +154,7 @@ fn letter_h(m: &mut Mesh, c: P2, u: P2, h: f64, gz: &dyn Fn(f64, f64) -> f64) {
 fn unit(a: P2, b: P2) -> Option<P2> {
     let (x, y) = (b[0] - a[0], b[1] - a[1]);
     let l = x.hypot(y);
-    (l > 1e-6).then(|| [x / l, y / l])
+    (l > 1e-6).then_some([x / l, y / l])
 }
 
 /// Draw the airfield. `guess` adds the standard markings.

@@ -1137,12 +1137,16 @@ pub(crate) mod tests {
         for i in 0..9 {
             let lon = 38.3015 + 0.0002 * i as f64;
             osm += &format!(
-                r#"<node id="{}" lat="38.3495" lon="{lon}"/><node id="{}" lat="38.3505" lon="{lon}"/>"#,
+                r#"<node id="{}" lat="38.3500" lon="{lon}"/><node id="{}" lat="38.3505" lon="{lon}"/>"#,
                 10 + i,
                 30 + i
             );
         }
-        osm += r#"<way id="1"><nd ref="1"/><nd ref="3"/><nd ref="2"/><tag k="highway" v="primary"/>
+        osm += r#"<way id="1"><nd ref="1"/><nd ref="3"/>"#;
+        for i in 0..9 {
+            osm += &format!(r#"<nd ref="{}"/>"#, 10 + i);
+        }
+        osm += r#"<nd ref="2"/><tag k="highway" v="primary"/>
 <tag k="lanes" v="2"/><tag k="surface" v="asphalt"/><tag k="sidewalk" v="both"/></way>"#;
         for (i, (hw, surface)) in [
             ("footway", "asphalt"),
@@ -1166,7 +1170,9 @@ pub(crate) mod tests {
             );
         }
         osm += "</osm>";
-        let (sc, _) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        let (sc, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        // each of them ends on the avenue: its round joint lies in the avenue's surface
+        assert_eq!(st.road_joints, 9);
         let height = |name: &str| {
             let part = sc.parts.iter().find(|p| p.name == name);
             let z = part.unwrap_or_else(|| panic!("no {name}")).mesh.bounds();
