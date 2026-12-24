@@ -21,6 +21,8 @@ type Tags = HashMap<String, String>;
 
 /// Height of the kerb above the road surface.
 pub const KERB: f64 = 0.15;
+/// The gutter lies this far above the road surface.
+const GUTTER_UP: f64 = crate::build::GUTTER - crate::build::ROAD_TOP;
 
 /// What the map says about one side: Some(true) drawn, Some(false) not (none, or mapped
 /// separately), None when it says nothing.
@@ -324,7 +326,7 @@ pub fn round_corners(
                 let (i0, i1) = (on(a.inner, ci, b.inner, k), on(a.inner, ci, b.inner, k + 1));
                 let (o0, o1) = (on(a.outer, co, b.outer, k), on(a.outer, co, b.outer, k + 1));
                 top.quad(p(o0, KERB), p(o1, KERB), p(i1, KERB), p(i0, KERB));
-                kerb.quad(p(i1, 0.0), p(i0, 0.0), p(i0, KERB), p(i1, KERB));
+                kerb.quad(p(i1, -0.05), p(i0, -0.05), p(i0, KERB), p(i1, KERB));
                 kerb.quad(p(o0, -0.05), p(o1, -0.05), p(o1, KERB), p(o0, KERB));
                 done += (i1[0] - i0[0]).hypot(i1[1] - i0[1]);
             }
@@ -449,18 +451,28 @@ pub fn draw(
                 // the gutter: a strip of concrete on the road along the kerb
                 let (g0, g1) = (xy(t0 + si, half - 0.35), xy(t1 - ei, half - 0.35));
                 if sign > 0.0 {
-                    gutter.quad(p(g0, 0.008), p(g1, 0.008), p(i1, 0.008), p(i0, 0.008));
+                    gutter.quad(
+                        p(g0, GUTTER_UP),
+                        p(g1, GUTTER_UP),
+                        p(i1, GUTTER_UP),
+                        p(i0, GUTTER_UP),
+                    );
                 } else {
-                    gutter.quad(p(g1, 0.008), p(g0, 0.008), p(i0, 0.008), p(i1, 0.008));
+                    gutter.quad(
+                        p(g1, GUTTER_UP),
+                        p(g0, GUTTER_UP),
+                        p(i0, GUTTER_UP),
+                        p(i1, GUTTER_UP),
+                    );
                 }
                 // top, wound counter-clockwise seen from above on either side
                 if sign > 0.0 {
                     top.quad(p(i0, KERB), p(i1, KERB), p(o1, KERB), p(o0, KERB));
-                    kerb.quad(p(i0, 0.0), p(i1, 0.0), p(i1, KERB), p(i0, KERB));
+                    kerb.quad(p(i0, -0.05), p(i1, -0.05), p(i1, KERB), p(i0, KERB));
                     kerb.quad(p(o1, -0.05), p(o0, -0.05), p(o0, KERB), p(o1, KERB));
                 } else {
                     top.quad(p(i1, KERB), p(i0, KERB), p(o0, KERB), p(o1, KERB));
-                    kerb.quad(p(i1, 0.0), p(i0, 0.0), p(i0, KERB), p(i1, KERB));
+                    kerb.quad(p(i1, -0.05), p(i0, -0.05), p(i0, KERB), p(i1, KERB));
                     kerb.quad(p(o0, -0.05), p(o1, -0.05), p(o1, KERB), p(o0, KERB));
                 }
             }
@@ -551,7 +563,7 @@ fn corners(
             // the kerb faces the road; the outer edge faces away from it
             face(
                 kerb,
-                [p(i0, 0.0), p(i1, 0.0), p(i1, KERB), p(i0, KERB)],
+                [p(i0, -0.05), p(i1, -0.05), p(i1, KERB), p(i0, KERB)],
                 inw,
             );
             face(

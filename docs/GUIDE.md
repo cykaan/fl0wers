@@ -253,6 +253,7 @@ Early (v0.8). This is the first working slice:
 - [x] `--low-bridges` lays bridge decks at street level, for games that walk on one level
 - [x] PIAP export: the walking grid is open on roads and decks over water; castles, town walls, towers, silos and tanks are no building records; roof and prop sections of one colour are one section
 - [x] which houses are pitched, and under what (tile, slate, zinc, shingle), goes by where they stand (roofland.rs; part of the roof guess): Tuscany, California, London, Paris; terraces from the Sahara to the Gulf
+- [x] every road surface and the paint on it has a height of its own (unpaved, gravel, footway, wood, concrete, metal, paving, sett, asphalt, gutters, lane markings, crossings; `surface_height` in build.rs), so nothing flickers where they meet at a junction
 
 ![Rooms of a shop and flats, preview cut at 2.6 m](interiors_cutaway.png)
 

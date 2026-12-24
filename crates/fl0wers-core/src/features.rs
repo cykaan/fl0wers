@@ -1524,6 +1524,8 @@ const C_PARKING: [f32; 3] = [0.42, 0.42, 0.43];
 /// Marsh, mud, sand and rock: just over the sea (0.05), which the coastline lets run under
 /// a beach, as it is the line of high water.
 const SHOAL_Z: f64 = 0.055;
+/// Top of a track's ballast: over a road that crosses it, paint and all.
+const BED: f64 = 0.16;
 const C_SAND: [f32; 3] = [0.86, 0.78, 0.6];
 const C_RAIL: [f32; 3] = [0.3, 0.29, 0.28];
 const C_BALLAST: [f32; 3] = [0.5, 0.47, 0.44];
@@ -2029,7 +2031,7 @@ pub fn build(
             let g: Vec<f64> = d.iter().map(|p| gz(p[0], p[1])).collect();
             let tram = is(t, "railway", &["tram"]);
             if !tram {
-                let m = strip(&d, 3.2, &|i| g[i] - 0.1, &|i| g[i] + 0.12);
+                let m = strip(&d, 3.2, &|i| g[i] - 0.1, &|i| g[i] + BED);
                 bins.get("railway_beds", "ballast", C_BALLAST, 1.0)
                     .append(&m);
             }

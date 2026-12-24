@@ -33,11 +33,11 @@ pub struct Drawn {
 pub const MARKINGS: &str =
     "airfield markings, guessed (standard paint; --no-guessed-airfield-markings)";
 
-// heights above the ground, so the layers never fight
+// heights above the ground, so the layers never fight (a service road lies on the apron, under the rest)
 const APRON: f64 = 0.04;
-const PAD: f64 = 0.06;
-const TAXI: f64 = 0.07;
-const RUNWAY: f64 = 0.08;
+const PAD: f64 = 0.115;
+const TAXI: f64 = 0.125;
+const RUNWAY: f64 = 0.135;
 const PAINT: f64 = 0.03;
 
 fn on(t: &Tags, k: &str, v: &[&str]) -> bool {

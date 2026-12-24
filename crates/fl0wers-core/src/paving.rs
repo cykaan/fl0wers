@@ -18,7 +18,7 @@ type P2 = [f64; 2];
 
 pub const BANDS: &str = "squares with stone bands, guessed (--no-guessed-paving)";
 
-/// Height of a square, and of what lies on it, over the ground. Roads (0.06) lie over both.
+/// Height of a square, and of what lies on it, over the ground. Roads (0.065 and up) lie over both.
 pub const SQUARE: f64 = 0.04;
 pub const ON_SQUARE: f64 = 0.05;
 
