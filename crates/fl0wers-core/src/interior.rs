@@ -945,10 +945,9 @@ pub fn floors(
     let stairs = storeys >= 2 && len_t >= run + 3.2 && len_s >= 6.0 && max_floors >= 2;
     let n_floors = if stairs { storeys.min(max_floors) } else { 1 };
     // the stair hall: a 2.6 m strip behind the entrance, front wall to back wall
-    let (c0, c1) = (
-        (sd - 1.3).clamp(0.0, len_s - 2.6),
-        (sd - 1.3).clamp(0.0, len_s - 2.6) + 2.6,
-    );
+    // (a kiosk or a passage may be narrower than that)
+    let c0 = (sd - 1.3).clamp(0.0, (len_s - 2.6).max(0.0));
+    let c1 = (c0 + 2.6).min(len_s);
     let (ts, te) = (len_t - 1.1 - run, len_t - 1.1); // the flight, rising towards a landing at the back
     let (h0, h1) = (c0, c0 + 1.3); // its width in the strip
     let mut rng = Rng::new(seed ^ 0x1D0_0125);
@@ -2692,6 +2691,27 @@ mod tests {
                 "{p:?}"
             );
             assert!(((p[0] - 6.0).powi(2) + p[1].powi(2)).sqrt() > 0.9, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_shop_narrower_than_a_stair_hall() {
+        for w in [1.5, 2.4, 2.8] {
+            let q = [[0.0, 0.0], [w, 0.0], [w, 9.0], [0.0, 9.0]];
+            let doors = [[w / 2.0, 0.0, 0.0, -1.0, 0.45, 2.1]];
+            let it = floors(
+                &q,
+                0.0,
+                3.0,
+                9.0,
+                &doors,
+                "shop_apartment",
+                1,
+                7,
+                3,
+                Some("tobacco"),
+            );
+            assert!(it.walls.tri_count() > 0, "{w} m");
         }
     }
 

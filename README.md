@@ -21,7 +21,7 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
 
 <p align="center">
   <img src="docs/fl0wers_demo.gif" alt="Fl0wers levels rendered straight from OpenStreetMap: Sultanahmet, Dolmabahçe, Rumeli Hisarı, Mevlâna, Anıtkabir, Kadıköy, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City" width="480"><br>
-  <sub>Sultanahmet, Dolmabahçe, Rumeli Hisarı and Kadıköy in Istanbul, Mevlâna in Konya, Anıtkabir in Ankara, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City. Once the map is downloaded, a place takes 0.1-0.3 s to build; the two whole districts, Kadıköy and Porto with 3,400 buildings each, 1.7-2 s. Map data © OpenStreetMap contributors.</sub>
+  <sub>Sultanahmet, Dolmabahçe, Rumeli Hisarı and Kadıköy in Istanbul, Mevlâna in Konya, Anıtkabir in Ankara, Porto, Tower Bridge, the Statue of Liberty, Himeji Castle and the Forbidden City. Once its map is downloaded, a place takes a fraction of a second to build; a whole district like Kadıköy or Porto, about 3,400 buildings, a few seconds. Map data © OpenStreetMap contributors.</sub>
 </p>
 
 > **Status: complete.** v0.12.0 is the finished version of Fl0wers. It is kept working (fixes and
@@ -29,73 +29,102 @@ trees, street furniture and the real ground under it all. No GPU, no editor, no 
 > [ROADMAP.md](ROADMAP.md) (Turkey's modern styles, learning style from street photos) is left to
 > other contributors: pick it up, pull requests are welcome. Replies may take a while.
 
-```sh
-fl0wers build --place "Kızılay, Ankara" --radius 300 --terrain auto -o kizilay.glb
-```
+**On this page:** [Start here](#start-here) · [Places everyone knows](#places-everyone-knows) ·
+[Ordinary streets](#ordinary-streets) · [How it works](#how-it-works) ·
+[What it draws](#what-it-draws) · [Insides](#insides-you-can-walk-into) ·
+[Seasons and ruins](#same-place-another-time) · [Into your game](#into-your-game) ·
+[For AI agents](#for-ai-agents) · [Speed](#a-real-run) · [Commands](#commands) ·
+[Limits](#what-it-wont-do) · [Install](#install)
 
-Or ask your AI agent:
+## Start here
+
+1. Download `fl0wers` for Windows, macOS or Linux from the
+   [Releases](https://github.com/cykaan/fl0wers/releases) page and unpack it. It is one small
+   program: no installer, no account, no graphics card needed.
+2. Name a place:
+
+   ```sh
+   fl0wers build --place "Galata Tower, Istanbul" --radius 200 -o galata.glb -p galata.png
+   ```
+
+   It finds the place, downloads its map, builds the level and writes two files: `galata.glb`,
+   the 3D level, and `galata.png`, a picture of it. The first run for a place takes some seconds,
+   mostly for the download; the map is kept for a week.
+3. Open `galata.glb` in Blender, Godot, Unity, Unreal or any glTF viewer.
+
+Know the coordinates instead? `--at 41.0256,28.9742`. Want the real hills under the streets?
+Add `--terrain auto`. Or don't type commands at all and [ask your AI agent](#for-ai-agents):
 
 > *Build a 250 m level around Sultanahmet Mosque and show me the courtyard.*
 
-Opens in Unreal, Unity, Godot and Blender ([engines](docs/GUIDE.md#game-engines-unreal-first)).
-Agents drive it through MCP: Claude, Cursor, Codex and any other MCP client
-([setup](docs/GUIDE.md#use-it-from-an-ai-agent-mcp)).
+## Places everyone knows
 
-![Ankara, nine 500 m tiles built by Fl0wers and opened as one World Partition level in Unreal Engine 5.7](docs/unreal_open_world_ankara.png)
+![Nine places in Türkiye: Dolmabahçe, Hagia Sophia, the Galata Tower, Rumeli Hisarı, the Maiden's Tower, Selimiye, Anıtkabir, Mevlâna and the library of Celsus](docs/famous_turkiye.jpg)
 
-*Ankara: nine 500 m tiles, opened as one open-world level in Unreal Engine 5.7.*
+![Nine places in the world: the Eiffel Tower, the Colosseum, Tower Bridge, the Statue of Liberty, the Sydney Opera House, the Taj Mahal, Himeji Castle, the Forbidden City and the Sheikh Zayed Mosque](docs/famous_world.jpg)
 
-![Malatya, a jeweller's street. Left: the Mapillary street photo. Middle: Fl0wers from the map's rules alone. Right: Fl0wers with the photo as evidence: the right number of storeys, windows and shop fronts](docs/karsilastirma_kuyumcu.jpg)
+A map knows where the Statue of Liberty stands, not what she looks like. So some thirty buildings
+no tag can describe are drawn in their own shape, their main measures taken from published
+sources:
 
-*Malatya. Left: the street photo. Middle: the map alone. Right: the map plus the photo as
-evidence, with its storeys, windows and shop fronts where they really are.*
+- **Istanbul:** Dolmabahçe with its gates and clock tower, Çırağan and Beylerbeyi palaces, the
+  Ortaköy mosque, Esma Sultan, the Küçüksu pavilion, Rumeli Hisarı, the Galata Tower.
+- **Türkiye:** Anıtkabir, Mevlâna's green dome, Atakule, the library of Celsus, Hadrian's gate,
+  the Red Tower of Alanya, İshak Paşa Palace.
+- **The world:** the Statue of Liberty, Christ the Redeemer, the Sydney Opera House, the Taj Mahal,
+  Burj Al Arab, the Golden Temple, the Hall of Prayer in Beijing, Wat Arun, Himeji and other
+  Japanese keeps.
+
+The rest comes from the map and general rules. The Colosseum, Tower Bridge and the Forbidden City
+are there because people mapped them part by part. Fine details are drawn by eye, and
+`--no-known-landmarks` leaves every famous building as mapped.
+
+## Ordinary streets
+
+![Kadıköy, Venice, Porto, Lisbon, Brooklyn and Santorini](docs/streets.jpg)
+
+Most of a city is not famous, and that is where the work went. Buildings stand on their real
+footprints. Roofs follow the street: ridges run along a row of houses, hips turn the corners,
+dormers and chimneys sit where that country has them. Roofs and storeys change with the place: red
+tiles in Lisbon, brownstone rows in Brooklyn, white terraces on Santorini, flat roofs in Mardin,
+corrugated iron in Nairobi, sand instead of grass in Abu Dhabi.
+
+## How it works
+
+1. **The map.** OpenStreetMap gives footprints, roads, water, trees, shops and whatever else
+   people have mapped, down to single benches.
+2. **The heights.** From the map where it says. Where it does not, measured from satellite data
+   (GEM-15, on by default), then judged by the neighbours.
+3. **The style.** Each building gets one of 32 styles, from Ottoman house to Soviet panel block,
+   by its tags, size, age and country. `--styles-report why.json` writes down which, how sure it is
+   and why.
+4. **The building.** Rules, not pictures, put windows, doors, balconies and shop fronts on the
+   walls. The same place and options give the same level every time, and the recipe is
+   stored inside the `.glb`.
+5. **The level.** Out come a `.glb`, a preview and, if you ask, rooms, spawn points, cover, loot
+   and a package for your engine.
+
+Fl0wers runs no AI model and uses no textures: it is geometry and arithmetic on one CPU core.
 
 ## A real run
 
-Measured on 23 December 2026, release build, one 2.3 GHz cloud CPU core, nothing tuned. The
-made-up samples run with `--height-grid off` (they are not real places, so the satellite
-heights under them mean nothing); Malatya runs with the defaults, its GEM-15 tiles already
-cached:
+Measured on 24 December 2026, release build, on a 2.1 GHz cloud CPU without a graphics card.
+Best of several runs, from a map file already on disk to a finished `.glb`:
 
-| Place | What came out | Time |
-| --- | --- | --- |
-| Sample neighbourhood ([`examples/ornek_mahalle.osm`](examples/ornek_mahalle.osm)) | 72 buildings, 9 roads (3.4 km), 80 trees, 50,309 triangles, a 3.3 MB `.glb` | **21 ms** |
-| Same, with `--interiors` | 67 buildings you can walk into: 281 floors, 1,704 rooms, shops fitted for their trade | 61 ms, an 11.2 MB `.glb` |
-| Malatya, on the real ground ([`examples/malatya_pilot.osm`](examples/malatya_pilot.osm)) | 42 buildings, 58 roads (6.1 km), 175,240 triangles, 85 m of height, heights the map lacks measured from above | **79 ms** |
-| Konak Square, İzmir, with props (19 December) | clock tower, two fountains, a sebil, a monument, a statue and a kiosk, each modelled with Sculta-TR | **6 ms** |
+| Place | What came out | File | Time |
+| --- | --- | --- | --- |
+| Sultanahmet, Istanbul | 81 buildings, 4.6 km of roads and paths, 83 trees, 148,000 triangles | 9 MB | **0.13 s** |
+| Times Square, New York | 74 buildings up to 227 m, 6.6 km of roads and paths, 272,000 triangles | 16 MB | **0.24 s** |
+| Colosseum, Rome | 83 buildings, 12.3 km of roads and paths, 129,000 triangles | 8 MB | **0.24 s** |
+| Eiffel Tower, Paris | 64 buildings, 10.7 km of roads and paths, 515 trees, 284,000 triangles | 17 MB | **0.36 s** |
+| Himeji Castle, Japan | 135 buildings, 9.2 km of roads and paths, 866 trees, 268,000 triangles | 17 MB | **0.36 s** |
+| St Mark's Square, Venice | 184 buildings, 5.9 km of streets and paths, 259,000 triangles | 16 MB | **0.37 s** |
+| Kadıköy, Istanbul: a whole district, 1.4 km across | 3,491 buildings, 62.6 km of roads and paths, 1.45 million triangles | 85 MB | **2.7 s** |
+| Galata, Istanbul, with `--interiors` | 33 buildings you can walk into: 183 floors, 1,241 rooms, 13 shops fitted for their trade | 8 MB | **0.10 s** |
 
-Building a whole city for a game (measured on 14 December): all of Malatya as one game scene went from **27 MB to 9.5 MB**. In Levent (1 km², 841
-buildings), fitting out only the buildings within 150 m of the player took the level from
-**1.16 M to 0.43 M triangles**.
-
-## Pick the city's state
-
-Same streets, years later. `--ruin aged|abandoned|apocalyptic` turns the real place into an older
-or ruined one: faded walls, broken windows, ivy, collapsed upper storeys, potholes, rusting
-cars and dolmuş minibuses across the lanes, barricades. Wrecks and rubble become cover for the
-gameplay layer.
-
-```sh
-fl0wers build --place "Kızılay, Ankara" --radius 300 --ruin apocalyptic -o kizilay_2040.glb
-```
-
-| `--ruin apocalyptic` | In Unreal |
-| --- | --- |
-| ![Kızılay, post-apocalyptic](docs/ruin_apocalyptic_kizilay.png) | ![A ruined street in Unreal](docs/unreal_ruin_street.png) |
-
-Also: `--season autumn|winter`, `--settled auto` (a district's age as a style hint),
-`--built-by 1990` (leave out what was built later), `--tile i,j` (seamless 500 m tiles).
-
-## Places everyone knows
-
-![Nine places built from the map: Dolmabahçe, Mevlâna, Anıtkabir, Tower Bridge, the Statue of Liberty, the Eiffel Tower, Himeji Castle, Rumeli Hisarı and the Forbidden City](docs/famous_places.jpg)
-
-A map knows where the Statue of Liberty stands, not what she looks like. Some thirty buildings no
-tag can describe are drawn in their own shape, from published measures: Dolmabahçe and the
-other palaces of the Bosphorus, Mevlâna's green dome, Anıtkabir, Rumeli Hisarı, the library of
-Celsus, the Sydney Opera House, the Taj Mahal, Christ the Redeemer, the Hall of Prayer in
-Beijing... What the map does describe (Tower Bridge, the Eiffel Tower, the Forbidden City) comes
-from the map alone. `--no-known-landmarks` leaves all of them as mapped.
+Too heavy for a phone? `--facade-detail low` keeps panes and balcony slabs only,
+`--drop-flat-normals` makes the file about a quarter smaller, and `--interiors-near lat,lon,150`
+fits out only the buildings round the player.
 
 ## What it draws
 
@@ -104,9 +133,6 @@ from the map alone. `--no-known-landmarks` leaves all of them as mapped.
   TOKİ blocks, plazas, workshops with sawtooth roofs. Around Turkey, each country's own houses:
   Greek *polykatoikia*, Lebanese triple arches, Armenian tuff, Soviet panels. Every building tells
   you which style it got and why.
-- **Insides you can walk into.** Rooms split by walls with a door into each one, stairs,
-  furniture kept clear of doorways. Shops get their trade: a bakery has ovens, a barber has chairs.
-  Ministries get a minister's office.
 - **Everything else on the map.** Bridges and viaducts, footbridges, rail and tram lines, kiosks,
   bus stops, benches, lamps, signs, walls, parks, water, real trees by species and season.
 - **Sport and play.** Stadiums with football markings, goals, tartan tracks and roofed stands
@@ -134,49 +160,126 @@ from the map alone. `--no-known-landmarks` leaves all of them as mapped.
 - **A level for a game, not just a picture.** Walkable grid, cover points along walls, loot at
   doors, spawn points, streamable rooms, data for Unreal PCG.
 
-| | |
-| --- | --- |
-| ![İTÜ Stadium, Maslak, İstanbul: a marked pitch, goals and stepped stands](docs/preview_stadium_itu.png) | ![Tulga airfield, Malatya: runway thresholds, centre lines and a taxiway](docs/preview_airfield_malatya.png) |
-| *İTÜ Stadium, Maslak, İstanbul* | *Tulga airfield, Malatya* |
-| ![Blocks of flats on Kuzey Kuşak Yolu, Malatya: solar water heaters and tanks on the roofs, a pylon carrying a transmission line](docs/preview_roofs_malatya.png) | ![The Fevzipaşa–Kurtalan railway crossing Anayurt Bulvarı, Malatya: crossing signs, overhead line masts and wire](docs/preview_level_crossing_malatya.png) |
-| *Kuzey Kuşak Yolu, Malatya, under a transmission line* | *Fevzipaşa–Kurtalan railway at Anayurt Bulvarı, Malatya* |
+![İstanbul Airport, the San Siro stadium in Milan and a freeway in Los Angeles](docs/details.jpg)
 
-![Sultanahmet, built by an agent with one call](docs/sultanahmet_mcp.png)
+*İstanbul Airport with its skylights and jet bridges, San Siro with its red roof beams, and the
+freeway through downtown Los Angeles.*
+
+## Insides you can walk into
+
+![Rooms in Galata and Kadıköy with the upper storeys cut away](docs/interiors.jpg)
+
+`--interiors` opens the doors. Behind them are rooms split by walls with a doorway into each, stairs
+from floor to floor, and furniture that keeps clear of the way. Flats get kitchens and
+bedrooms; shops get their trade: ovens in a bakery, chairs at a barber's. Ministries get a minister's
+office. The picture is made with `--cutaway 2.7`, which cuts everything above that height off.
+
+## Same place, another time
+
+![Himeji Castle in summer, autumn and winter](docs/seasons.jpg)
+
+`--season autumn|winter` turns the leaves by species: evergreens stay green.
+
+![Galata today and after the end of the world](docs/ruin.jpg)
+
+`--ruin aged|abandoned|apocalyptic` turns the real place into an older or ruined one: faded walls,
+broken windows, ivy, collapsed upper storeys, potholes, rusting cars and dolmuş minibuses across
+the lanes, barricades. `--ruin-level 0.5` goes half as far, `--ruin-seed 7` gives another ruin of
+the same place. Wrecks and rubble become cover for the gameplay layer.
+
+`--built-by 1990` goes the other way and leaves out what was built later.
+
+## Into your game
+
+| Engine | How | What you get |
+| --- | --- | --- |
+| **Unreal 5** | `--unreal out_ue`, then run the script in it, or use the Fl0wers menu in the editor | walkable level, PlayerStarts, cover, loot and rooms as tagged points, NavMesh volume, PCG data, World Partition tiles. Tested in 5.7 |
+| **Godot 4** | `--godot out_godot` | collision, a baked navigation region, `Marker3D` nodes in groups. Run in 4.3 on every change |
+| **Unity** | `--unity out_unity` | a menu that imports the level with the same markers (needs glTFast or UnityGLTF). Not yet tried in the editor |
+| **Blender and others** | the `.glb` itself | standard glTF 2.0 with named parts and materials |
+
+`--gameplay game.json` writes the same facts for any other engine: a walkable grid, cover points along
+walls, loot at doors, spawn points. For worlds bigger than one level, `--tile i,j` builds squares
+that meet edge to edge and `--chunk 250` splits a level into cells an engine can stream.
+Details: [game engines](docs/GUIDE.md#game-engines-unreal-first).
+
+## For AI agents
+
+`fl0wers-mcp`, in the same download, lets Claude, Cursor, Codex or any other MCP client build levels in a
+conversation. For Claude Desktop, put this in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "fl0wers": { "command": "C:\\tools\\fl0wers\\fl0wers-mcp.exe" }
+  }
+}
+```
+
+| Tool | What the agent does with it |
+| --- | --- |
+| `build_level` | builds a place and sees the picture |
+| `render_level` | looks again: from above, from another side, close up |
+| `list_levels` | finds the levels it has built |
+| `list_styles`, `define_style`, `preview_style` | describes a building style it has never seen, checks it on a small street and uses it |
+
+It writes only inside its own output folder. Other clients: [setup](docs/GUIDE.md#use-it-from-an-ai-agent-mcp).
 
 ## Commands
 
 ```text
-fl0wers build --place "<name>" --radius 300      a level from a place name
+fl0wers build --place "<name>" --radius 300       a level from a place name
+fl0wers build --at 41.0256,28.9742 --radius 300   the same from coordinates
 fl0wers build area.osm -o level.glb -p level.png  from your own map extract, with a preview
-fl0wers build ... --unreal out_ue                 an Unreal package with an editor menu
-fl0wers build ... --interiors                     buildings you can walk into
-fl0wers build ... --gameplay game.json            walk grid, cover, loot and spawn points
-fl0wers build ... --styles-report why.json        which style every building got, and why
+fl0wers build --recipe level.glb -o again.glb     the same level again, from its own recipe
+fl0wers locate "<name>"                           the coordinates of a place
 fl0wers --list-styles                             every building style it can draw
+fl0wers --help                                    everything
 ```
 
-Agents get the same through MCP: `build_level`, `render_level`, `list_styles`, `define_style`,
-`preview_style`. An agent can describe a style it has never seen, preview it and use it in one
-conversation. Every option is in the [full guide](docs/GUIDE.md).
+The options people reach for first, all added to `fl0wers build`:
+
+| Option | What it does |
+| --- | --- |
+| `--terrain auto` | the real ground: hills, slopes and steps (Copernicus, 30 m) |
+| `--canopy` | trees the map lacks and the real height of every tree (Meta/WRI, 1 m) |
+| `--footprints auto` | buildings the map lacks, from satellite pictures (Microsoft) |
+| `--view iso:200`, `--focus lat,lon,80` | the preview from another side, close to a point |
+| `--interiors`, `--gameplay game.json` | rooms; walk grid, cover, loot and spawn points |
+| `--unreal`, `--godot`, `--unity <dir>` | a package for your engine |
+| `--season`, `--ruin` | autumn, winter; aged, abandoned, apocalyptic |
+| `--style <id>`, `--style-for <way>=<id>` | your choice of style for all buildings or one |
+| `--facade-evidence photos.json` | windows and shop fronts where street photos show them |
+| `--styles-report why.json` | which style each building got, and why |
+
+Every option is in the [full guide](docs/GUIDE.md).
 
 ## What it won't do
 
 - **It can't invent what nobody mapped.** Fl0wers is as good as OpenStreetMap is in that place.
   Where the map says too little, a building is drawn plain (no balconies or shop fronts that
-  could be wrong), and the report says so. A few common things are guessed on purpose: Turkish
-  blocks of flats the map leaves blank, the heaters on their roofs, lane paint and sidewalks on
-  streets, crossing and speed limit signs, airfield paint, fuel pumps, what stands in a
-  substation yard, switch machines, and houses or warehouses for buildings measured low from
-  above. Each guess is counted apart in the report and has a switch
-  to turn it off (`--no-guessed-styles`, `--no-lane-markings`,
-  `--no-sidewalks`, `--no-guessed-crossing-signs`, `--no-guessed-speed-signs`,
-  `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`,
-  `--no-guessed-substations`, `--no-guessed-switch-machines`,
-  `--no-closed-gaps`, `--no-guessed-minarets`, `--no-guessed-paving`, `--no-guessed-big-roofs`, `--no-known-leans`, `--no-known-landmarks`, `--no-nearby-storeys`, `--no-nearby-roofs`, `--no-row-roofs`, `--no-guessed-dormers`, `--no-guessed-shop-fronts`, `--no-guessed-tables`, `--no-guessed-stalls`, `--no-guessed-park-trees`, `--no-guessed-mosques`, `--no-guessed-gardens`, `--no-guessed-house-details`).
+  could be wrong), and the report says so. Some common things are guessed on purpose, because a
+  street without them looks wrong. Each guess is counted apart in the report and has a switch:
+
+  | Guessed | Leave it out with |
+  | --- | --- |
+  | Blocks of flats the map leaves blank, church towers | `--no-guessed-styles` |
+  | Roof shapes, by the neighbours and by rows | `--no-roof-guess`, `--no-nearby-roofs`, `--no-row-roofs` |
+  | Storeys, by the neighbours | `--no-nearby-storeys` |
+  | Dormers; chimneys and garage doors; gardens | `--no-guessed-dormers`, `--no-guessed-house-details`, `--no-guessed-gardens` |
+  | Shop fronts, café tables, market stalls | `--no-guessed-shop-fronts`, `--no-guessed-tables`, `--no-guessed-stalls` |
+  | Lane paint, sidewalks, paving, park trees | `--no-lane-markings`, `--no-sidewalks`, `--no-guessed-paving`, `--no-guessed-park-trees` |
+  | Speed and crossing signs, switch machines | `--no-guessed-speed-signs`, `--no-guessed-crossing-signs`, `--no-guessed-switch-machines` |
+  | Airfield paint, fuel pumps, substations, units on big roofs | `--no-guessed-airfield-markings`, `--no-guessed-fuel-stations`, `--no-guessed-substations`, `--no-guessed-big-roofs` |
+  | Domes and minarets of great mosques | `--no-guessed-mosques`, `--no-guessed-minarets` |
+  | Famous buildings in their own shape, towers that lean, parts let down onto the roof below | `--no-known-landmarks`, `--no-known-leans`, `--no-closed-gaps` |
+
 - **Heights it can't see, it measures from above.** Where the map gives a building no height,
   Google's GEM-15 grid (15 m, satellite surface minus terrain, CC BY 4.0) does: on by default,
   credited in the output, `--height-grid off` to leave it out. With no network, the map's
   heights and the guesses are used.
+- **It isn't a photo.** Shapes and colours are clean and simple, without textures. Details nobody
+  mapped (a carved door, graffiti) are not there.
 - **It isn't a modelling tool.** Special objects come from [Sculta-TR](https://github.com/cykaan/sculta-tr);
   Fl0wers places them.
 - **It isn't a game engine.** It writes standard `.glb` files and engine packages. Your engine
@@ -197,7 +300,7 @@ page, or build it:
 cargo install --git https://github.com/cykaan/fl0wers fl0wers-cli
 ```
 
-One small binary (about 5 MB), nothing else to install. For street photos, get a free
+One small binary (about 6 MB), nothing else to install. For street photos, get a free
 [Mapillary token](https://www.mapillary.com/dashboard/developers) and put it in
 `~/.config/fl0wers/mapillary_token.txt` (Windows: `%APPDATA%\Fl0wers\mapillary_token.txt`),
 outside any project you share.

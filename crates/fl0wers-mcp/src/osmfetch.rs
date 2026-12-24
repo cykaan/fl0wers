@@ -448,9 +448,10 @@ pub fn geocode(q: &str) -> Result<(f64, f64, String), String> {
         "https://nominatim.openstreetmap.org/search?format=json&limit=1&q={}",
         enc(q)
     );
-    let text = get_text(&agent(), &url).map_err(|e| format!("place search failed: {e}"))?;
-    let v: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("place search: {e}"))?;
+    // (a busy moment there gives a page instead of an answer: wait a little, ask again)
+    let v = answer(3, std::time::Duration::from_secs(2), || {
+        get_text(&agent(), &url).map_err(|e| e.to_string())
+    })?;
     let hit = v.get(0).ok_or(format!("no place found for '{q}'"))?;
     let num = |k: &str| -> Result<f64, String> {
         hit[k]
@@ -465,6 +466,30 @@ pub fn geocode(q: &str) -> Result<(f64, f64, String), String> {
     ))
 }
 
+/// What a search says, asked up to `times` times while there is no answer in JSON.
+fn answer(
+    times: usize,
+    pause: std::time::Duration,
+    mut ask: impl FnMut() -> Result<String, String>,
+) -> Result<serde_json::Value, String> {
+    let mut why = String::new();
+    for k in 0..times {
+        if k > 0 {
+            std::thread::sleep(pause);
+        }
+        match ask() {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(v) => return Ok(v),
+                Err(_) => why = "the search site is busy".into(),
+            },
+            Err(e) => why = e,
+        }
+    }
+    Err(format!(
+        "place search failed: {why}. Try again in a minute, or give the place as --at lat,lon"
+    ))
+}
+
 fn host(url: &str) -> String {
     url.split('/').nth(2).unwrap_or(url).to_string()
 }
@@ -472,6 +497,19 @@ fn host(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_search_is_asked_again() {
+        let none = std::time::Duration::ZERO;
+        let mut n = 0;
+        let v = answer(3, none, || {
+            n += 1;
+            Ok(if n < 3 { "<html>" } else { "[]" }.to_string())
+        });
+        assert_eq!((v, n), (Ok(serde_json::json!([])), 3));
+        let e = answer(2, none, || Ok("<html>".into())).unwrap_err();
+        assert!(e.contains("busy") && e.contains("--at"), "{e}");
+    }
 
     #[test]
     fn mirrors_rank_by_record() {
