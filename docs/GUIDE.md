@@ -554,8 +554,34 @@ five runs of `build <map>.osm --height-grid auto -o level.glb`, heights cached, 
 | Himeji Castle | 34.8394,134.6939, 230 m | `34.8394,134.6939,50`, `iso:210` | 135 | 0.27 s |
 | Forbidden City | 39.9163,116.3907, 220 m | `39.9160,116.3907,130`, `iso:200` | 231 | 0.23 s |
 
-The nine places in [famous_places.jpg](famous_places.jpg) are the same pictures, with the Eiffel
-Tower (48.8584,2.2945, `--focus 48.8584,2.2945,110 --view iso:40`, 64 buildings, 0.25 s).
+### The other pictures in the README
+
+Rendered on 23 and 24 Dec 2026 with v0.12.0 and the defaults, `--size 1080`, then put side by side.
+The places not in the table above:
+
+| Picture | `--focus` | `--view` | More |
+| --- | --- | --- | --- |
+| Hagia Sophia | `41.0085,28.9800,62` | `iso:200` | |
+| Galata Tower | `41.0256,28.9741,42` | `iso:200` | |
+| Maiden's Tower | `41.0211,29.0041,35` | `iso:60` | |
+| Selimiye, Edirne | `41.6781,26.5594,62` | `iso:200` | |
+| Library of Celsus | `37.9391,27.3408,26` | `iso:110` | cropped |
+| Eiffel Tower | `48.8584,2.2945,75` | `iso:40` | |
+| Colosseum | `41.8902,12.4922,95` | `iso:30` | |
+| Sydney Opera House | `-33.8568,151.2153,85` | `iso:30` | |
+| Taj Mahal | `27.1751,78.0421,75` | `iso:200` | |
+| Sheikh Zayed Mosque | `24.4128,54.4750,95` | `iso:30` | |
+| Venice | `45.4342,12.3390,85` | `iso:200` | |
+| Lisbon | `38.7135,-9.1265,100` | `iso:200` | |
+| Brooklyn | `40.6780,-73.9680,90` | `iso:200` | |
+| Oia, Santorini | `36.4618,25.3753,60` | `iso:30` | |
+| İstanbul Airport | `41.2608,28.7430,260` | `iso:200` | |
+| San Siro, Milan | the stadium, 105 m | `iso:30` | |
+| Los Angeles | `34.0610,-118.2510,120` | `iso:200` | |
+| Himeji, seasons | `34.8394,134.6939,60` | `iso:210` | `--season autumn`, `winter` |
+| Galata, ruined | `41.0255,28.9741,38` | `iso:200` | `--ruin apocalyptic` |
+| Galata, inside | `41.02532,28.97425,13` | `iso:200` | `--interiors --cutaway 2.7` |
+| Kadıköy, inside | `40.9905,29.0243,20` | `iso:30` | `--interiors-near 40.9905,29.0245,60 --cutaway 2.7` |
 
 ## Usage
 

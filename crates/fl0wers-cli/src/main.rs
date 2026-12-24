@@ -629,6 +629,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
             return Ok(());
         }
         Some("build") => {}
+        // (an option of build that needs no map)
+        Some("--list-styles") => {
+            let mut build = vec!["build".to_string()];
+            build.extend(args);
+            return run(build);
+        }
         Some("locate") => {
             // fl0wers locate <place name>: prints lat,lon (for editor tools laying out tiles)
             let q = args[1..].join(" ");
@@ -1710,6 +1716,13 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn the_styles_are_listed_without_a_map() {
+        assert!(run(s(&["--list-styles"])).is_ok());
+        assert!(run(s(&["build", "--list-styles"])).is_ok());
+        assert!(run(s(&["--no-such-thing"])).is_err());
     }
 
     #[test]
