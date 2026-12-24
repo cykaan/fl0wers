@@ -1127,6 +1127,123 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_meets_at_a_junction_never_shares_a_height() {
+        // an avenue with a marked crossing, met by a street or path of every other surface
+        let mut osm = String::from(
+            r#"<osm version="0.6"><node id="1" lat="38.3500" lon="38.3000"/>
+<node id="2" lat="38.3500" lon="38.3040"/><node id="3" lat="38.3500" lon="38.3010">
+<tag k="highway" v="crossing"/><tag k="crossing" v="zebra"/></node>"#,
+        );
+        for i in 0..9 {
+            let lon = 38.3015 + 0.0002 * i as f64;
+            osm += &format!(
+                r#"<node id="{}" lat="38.3500" lon="{lon}"/><node id="{}" lat="38.3505" lon="{lon}"/>"#,
+                10 + i,
+                30 + i
+            );
+        }
+        osm += r#"<way id="1"><nd ref="1"/><nd ref="3"/>"#;
+        for i in 0..9 {
+            osm += &format!(r#"<nd ref="{}"/>"#, 10 + i);
+        }
+        osm += r#"<nd ref="2"/><tag k="highway" v="primary"/>
+<tag k="lanes" v="2"/><tag k="surface" v="asphalt"/><tag k="sidewalk" v="both"/></way>"#;
+        for (i, (hw, surface)) in [
+            ("footway", "asphalt"),
+            ("service", "concrete"),
+            ("footway", "paving_stones"),
+            ("residential", "sett"),
+            ("track", "dirt"),
+            ("track", "gravel"),
+            ("footway", "wood"),
+            ("footway", "metal"),
+            ("residential", "asphalt"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            osm += &format!(
+                r#"<way id="{}"><nd ref="{}"/><nd ref="{}"/><tag k="highway" v="{hw}"/><tag k="surface" v="{surface}"/></way>"#,
+                50 + i,
+                10 + i,
+                30 + i
+            );
+        }
+        osm += "</osm>";
+        let (sc, st) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+        // each of them ends on the avenue: its round joint lies in the avenue's surface
+        assert_eq!(st.road_joints, 9);
+        let height = |name: &str| {
+            let part = sc.parts.iter().find(|p| p.name == name);
+            let z = part.unwrap_or_else(|| panic!("no {name}")).mesh.bounds();
+            let (lo, hi) = z.unwrap();
+            assert!(hi[2] - lo[2] < 1e-4, "{name} is not flat");
+            hi[2]
+        };
+        // from the bottom up, and those of a town about 1 cm apart
+        let order = [
+            "roads_unpaved",
+            "roads_gravel",
+            "roads_footway",
+            "roads_wood",
+            "roads_concrete",
+            "roads_metal",
+            "roads_paving",
+            "roads_sett",
+            "roads",
+            "road_gutters",
+            "lane_markings",
+            "zebra_crossings",
+        ];
+        for w in order.windows(2) {
+            let (a, b) = (height(w[0]), height(w[1]));
+            assert!(b - a > 0.0045, "{} {a}, {} {b}", w[0], w[1]);
+        }
+        for w in [
+            "roads_footway",
+            "roads_concrete",
+            "roads_paving",
+            "roads",
+            "road_gutters",
+            "lane_markings",
+            "zebra_crossings",
+        ]
+        .windows(2)
+        {
+            assert!(height(w[1]) - height(w[0]) > 0.0095, "{w:?}");
+        }
+        // and over whatever covers the ground
+        for p in sc.parts.iter().filter(|p| p.name.starts_with("ground_")) {
+            let top = p.mesh.bounds().unwrap().1[2];
+            assert!(
+                top < height("roads_unpaved") || top > 0.2,
+                "{} {top}",
+                p.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_dirt_road_has_a_kerb_but_no_gutter() {
+        let has = |surface: &str, name: &str| {
+            let osm = format!(
+                r#"<osm version="0.6"><node id="1" lat="38.35" lon="38.30"/>
+<node id="2" lat="38.35" lon="38.302"/><way id="1"><nd ref="1"/><nd ref="2"/>
+<tag k="highway" v="residential"/><tag k="sidewalk" v="both"/><tag k="surface" v="{surface}"/>
+</way></osm>"#
+            );
+            let (sc, _) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+            sc.parts
+                .iter()
+                .any(|p| p.name == name && p.mesh.tri_count() > 0)
+        };
+        assert!(has("asphalt", "road_gutters") && has("sett", "road_gutters"));
+        for s in ["dirt", "gravel"] {
+            assert!(has(s, "sidewalk_kerbs") && !has(s, "road_gutters"), "{s}");
+        }
+    }
+
+    #[test]
     fn roads_are_paved_as_the_map_says_or_by_their_type() {
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
 <node id="1" lat="38.3500" lon="38.3000"/><node id="2" lat="38.3500" lon="38.3020"/>

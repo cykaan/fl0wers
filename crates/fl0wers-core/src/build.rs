@@ -899,6 +899,33 @@ fn zebra(p: P2, dir: P2, width: f64, z: &dyn Fn(f64, f64) -> f32, m: &mut Mesh) 
     true
 }
 
+/// Heights over the ground on a level without terrain. Everything that can lie across something
+/// else has one of its own, or the two flicker through each other where they meet: at a
+/// junction the asphalt covers the paving, the paving the concrete, the concrete the footway,
+/// and the paint lies over them all.
+pub const ROAD_TOP: f64 = 0.11;
+pub const GUTTER: f64 = 0.12;
+pub const LANE_PAINT: f64 = 0.13;
+pub const ZEBRA_PAINT: f64 = 0.14;
+/// On terrain the ground grid is coarser than the road, so all of them float this much higher.
+const OVER_TERRAIN: f64 = 0.19;
+
+/// The height of a road surface, by the part it goes in (see `road_surface`). The lowest lies
+/// over every ground cover (0.06 at most).
+pub fn surface_height(part: &str) -> f64 {
+    match part {
+        "roads_unpaved" => 0.065,
+        "roads_gravel" => 0.07,
+        "roads_footway" => 0.075,
+        "roads_wood" => 0.08,
+        "roads_concrete" => 0.085,
+        "roads_metal" => 0.09,
+        "roads_paving" => 0.095,
+        "roads_sett" => 0.1,
+        _ => ROAD_TOP,
+    }
+}
+
 /// What a road is paved with, for its look: the part it goes in, its material and colour.
 /// The map's `surface` first; without one, footways, pedestrian streets and steps are paved
 /// with stone slabs, paths, tracks and bridleways are bare earth, everything else asphalt.
@@ -3363,9 +3390,9 @@ fn build_map(
         opts.guess_paving,
         opts.guess_tables,
         opts.guess_stalls,
-        // (just over the roads, which lie at 0.06 m, 0.25 m on terrain)
+        // (just over the roads)
         opts.low_bridges
-            .then_some(if base.is_some() { 0.27 } else { 0.08 }),
+            .then_some(ROAD_TOP + 0.02 + if base.is_some() { OVER_TERRAIN } else { 0.0 }),
         &mut claim,
     );
     let (prop_sets, prop_report) = match placer {
@@ -6202,6 +6229,7 @@ fn build_map(
         }
     }
     let mut lanes = Mesh::default();
+    let over = if base.is_some() { OVER_TERRAIN } else { 0.0 };
     // road surfaces, one part each: (material, colour, mesh) by part name
     let mut roads: BTreeMap<&'static str, (&'static str, [f32; 3], Mesh)> = BTreeMap::new();
     let mut zebras = Mesh::default();
@@ -6224,8 +6252,7 @@ fn build_map(
                     .map(|s| ((s[1][0] - s[0][0]).powi(2) + (s[1][1] - s[0][1]).powi(2)).sqrt())
                     .sum::<f64>()
                     / 1000.0;
-                // on terrain the ground grid is coarser than the road, so float roads a bit higher
-                let lift = if base.is_some() { 0.25 } else { 0.06 };
+                let lift = surface_height(surface.0) + over;
                 if opts.gameplay {
                     g_roads.push((line.clone(), width));
                 }
@@ -6325,7 +6352,8 @@ fn build_map(
                             at_node.push(k);
                         }
                     }
-                    let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + lift;
+                    // (the same whatever the road is paved with, so corners meet)
+                    let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + ROAD_TOP + over;
                     for (side, sign) in [(sw.left, 1.0), (sw.right, -1.0)] {
                         let draw = match side {
                             Some(d) => d,
@@ -6340,6 +6368,9 @@ fn build_map(
                         };
                         if draw {
                             let cuts = &cuts[usize::from(sign < 0.0)];
+                            // bare earth and gravel run up to the kerb with no gutter
+                            let loose = matches!(surface.0, "roads_unpaved" | "roads_gravel");
+                            let mut none = Mesh::default();
                             let m = crate::sidewalks::draw(
                                 &line,
                                 half,
@@ -6349,7 +6380,7 @@ fn build_map(
                                 &z,
                                 &mut walk_top,
                                 &mut walk_kerb,
-                                &mut gutters,
+                                if loose { &mut none } else { &mut gutters },
                             );
                             crate::sidewalks::ends(
                                 &line,
@@ -6384,7 +6415,7 @@ fn build_map(
                             cuts.push((s - r, s + r));
                         }
                     }
-                    let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.012) as f32;
+                    let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + LANE_PAINT + over) as f32;
                     let m = crate::lanes::paint(&line, &plan, &cuts, &z, &mut lanes);
                     if m > 0.0 {
                         st.lane_marking_km += m / 1000.0;
@@ -6409,7 +6440,6 @@ fn build_map(
             ) && !w.tags.contains_key("bridge")
                 && !w.tags.contains_key("tunnel");
             if drivable {
-                let lift = if base.is_some() { 0.25 } else { 0.06 };
                 for k in 0..w.refs.len() {
                     let Some(nd) = osm.nodes.get(&w.refs[k]) else {
                         continue;
@@ -6440,7 +6470,7 @@ fn build_map(
                     if l < 0.5 {
                         continue;
                     }
-                    let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + lift + 0.015) as f32;
+                    let z = |x: f64, y: f64| (gz(x, y) + ramp(x, y) + ZEBRA_PAINT + over) as f32;
                     // done only once painted: another road through the node may still paint it
                     if zebra(p, [dx / l, dy / l], width, &z, &mut zebras) {
                         zebra_done.insert(w.refs[k]);
@@ -6451,8 +6481,7 @@ fn build_map(
         }
     }
     {
-        let lift = if base.is_some() { 0.25 } else { 0.06 };
-        let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + lift;
+        let z = |x: f64, y: f64| gz(x, y) + ramp(x, y) + ROAD_TOP + over;
         let m = crate::sidewalks::round_corners(
             &walk_ends,
             &walk_arms,

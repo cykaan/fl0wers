@@ -495,7 +495,7 @@ pub fn apply(scene: &mut Scene, r: &Ruin, inp: &Input) -> Report {
             let (a, b) = (d[n - 2], d[n - 1]);
             (b, (b[1] - a[1]).atan2(b[0] - a[0]))
         };
-        let surf = |p: P2| gz(p[0], p[1]) + lift + 0.012;
+        let surf = |p: P2| gz(p[0], p[1]) + lift + 0.015;
         let major = *width >= 5.0;
         // cracks: zigzags across the lane
         let mut s = rng.unit() * 6.0;

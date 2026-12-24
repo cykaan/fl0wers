@@ -33,11 +33,11 @@ pub struct Drawn {
 pub const MARKINGS: &str =
     "airfield markings, guessed (standard paint; --no-guessed-airfield-markings)";
 
-// heights above the ground, so the layers never fight
+// heights above the ground, so the layers never fight (a service road lies on the apron, under the rest)
 const APRON: f64 = 0.04;
-const PAD: f64 = 0.06;
-const TAXI: f64 = 0.07;
-const RUNWAY: f64 = 0.08;
+const PAD: f64 = 0.115;
+const TAXI: f64 = 0.125;
+const RUNWAY: f64 = 0.135;
 const PAINT: f64 = 0.03;
 
 fn on(t: &Tags, k: &str, v: &[&str]) -> bool {
@@ -154,7 +154,7 @@ fn letter_h(m: &mut Mesh, c: P2, u: P2, h: f64, gz: &dyn Fn(f64, f64) -> f64) {
 fn unit(a: P2, b: P2) -> Option<P2> {
     let (x, y) = (b[0] - a[0], b[1] - a[1]);
     let l = x.hypot(y);
-    (l > 1e-6).then(|| [x / l, y / l])
+    (l > 1e-6).then_some([x / l, y / l])
 }
 
 /// Draw the airfield. `guess` adds the standard markings.
