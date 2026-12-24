@@ -1224,6 +1224,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_dirt_road_has_a_kerb_but_no_gutter() {
+        let has = |surface: &str, name: &str| {
+            let osm = format!(
+                r#"<osm version="0.6"><node id="1" lat="38.35" lon="38.30"/>
+<node id="2" lat="38.35" lon="38.302"/><way id="1"><nd ref="1"/><nd ref="2"/>
+<tag k="highway" v="residential"/><tag k="sidewalk" v="both"/><tag k="surface" v="{surface}"/>
+</way></osm>"#
+            );
+            let (sc, _) = build_from_osm(&osm, &BuildOptions::default()).unwrap();
+            sc.parts
+                .iter()
+                .any(|p| p.name == name && p.mesh.tri_count() > 0)
+        };
+        assert!(has("asphalt", "road_gutters") && has("sett", "road_gutters"));
+        for s in ["dirt", "gravel"] {
+            assert!(has(s, "sidewalk_kerbs") && !has(s, "road_gutters"), "{s}");
+        }
+    }
+
+    #[test]
     fn roads_are_paved_as_the_map_says_or_by_their_type() {
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
 <node id="1" lat="38.3500" lon="38.3000"/><node id="2" lat="38.3500" lon="38.3020"/>

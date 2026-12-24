@@ -6368,6 +6368,9 @@ fn build_map(
                         };
                         if draw {
                             let cuts = &cuts[usize::from(sign < 0.0)];
+                            // bare earth and gravel run up to the kerb with no gutter
+                            let loose = matches!(surface.0, "roads_unpaved" | "roads_gravel");
+                            let mut none = Mesh::default();
                             let m = crate::sidewalks::draw(
                                 &line,
                                 half,
@@ -6377,7 +6380,7 @@ fn build_map(
                                 &z,
                                 &mut walk_top,
                                 &mut walk_kerb,
-                                &mut gutters,
+                                if loose { &mut none } else { &mut gutters },
                             );
                             crate::sidewalks::ends(
                                 &line,
