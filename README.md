@@ -300,7 +300,7 @@ page, or build it:
 cargo install --git https://github.com/cykaan/fl0wers fl0wers-cli
 ```
 
-One small binary (about 6 MB), nothing else to install. For street photos, get a free
+One small binary (about 10 MB), nothing else to install. For street photos, get a free
 [Mapillary token](https://www.mapillary.com/dashboard/developers) and put it in
 `~/.config/fl0wers/mapillary_token.txt` (Windows: `%APPDATA%\Fl0wers\mapillary_token.txt`),
 outside any project you share.
