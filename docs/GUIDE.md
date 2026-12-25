@@ -529,7 +529,7 @@ Tested in Unreal 5.7: Kızılay, 150 m radius, gives 66 building and 52 road spl
 
 | Measure | Result |
 | --- | --- |
-| Binary size | ~5 MB |
+| Binary size | ~10 MB |
 | 1 km2 synthetic grid, 2,304 buildings, no facades: build / with `.glb` | ~20 ms / ~30 ms |
 | Same with full facades (1.38 M triangles, 79 MB `.glb`) | ~170 ms / ~0.7 s |
 | Same with `--facade-detail low` (456 k triangles, 26 MB `.glb`) | ~67 ms / ~0.23 s |
